@@ -425,7 +425,7 @@ async def plan_for(goal: str, scout: dict | None) -> tuple[Pack, bool]:
         if asyncio.iscoroutine(out):
             out = await asyncio.wait_for(out, PLAN_TIMEOUT)
         if isinstance(out, Pack) and out.sources:
-            return out, True
+            return out, bool(getattr(out, "planned", True))   # the planner marks its own fallbacks
     except Exception:
         pass
     names = list_packs()
