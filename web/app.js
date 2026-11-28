@@ -3,6 +3,7 @@
 
 import { WIDGETS } from '/web/widgets.js';
 import { micButton, micSupported, speakButton } from '/web/voice.js';
+import { createMascot } from '/web/mascot.js';
 
 const qs = new URLSearchParams(location.search);
 // Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
@@ -22,6 +23,7 @@ let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
 const $right = document.getElementById('topbar-right');
+const mascot = createMascot();
 
 const state = {
   pack: null, packs: [], session: null, invitation: null, progress: { asked: 0, total: 0 },
@@ -85,6 +87,7 @@ const STEPS = [['start', 'Your goal'], ['scout', 'Homework'], ['survey', 'Questi
 const visited = {};   // step -> the screen last shown for it; a step that is not here cannot be jumped to
 function setDots(active) {
   const i = STEPS.findIndex(([k]) => k === active);
+  $dots.hidden = active === 'start';      // the steps along the top mean nothing until a journey has started
   $dots.replaceChildren(...STEPS.map(([k, label], j) => {
     const can = !!visited[k] && j !== i;
     return h('button', {
@@ -122,6 +125,8 @@ function show(screenEl, dotKey, revisit) {
   screenEl.dataset.screen = dotKey;
   setDots(dotKey);
   syncBrief(dotKey);
+  if (dotKey === 'start') mascot.roam();
+  else if (dotKey !== 'scout') mascot.hide();
   const old = $app.firstElementChild;
   const put = () => {
     screenEl.classList.remove('leave');
@@ -230,7 +235,6 @@ function renderStart() {
           class: 'example',
           onclick: (e) => { ta.value = text; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); },
         }, `“${text}”`))),
-      h('div', { class: 'hint' }, 'Press ', h('kbd', {}, 'R'), ' to watch the run recorded earlier today'),
     ));
   show(el, 'start');
   setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 600);
@@ -255,7 +259,6 @@ function screenScout(scoutRun) {
   if (stopStream) stopStream();
   const stagesEl = h('div', { class: 'stages scout-tiles', 'data-slot': 'agents' });
   const factsEl = h('ul', { class: 'facts-live', 'data-slot': 'facts' });
-  const status = h('div', { class: 'scout-status' }, h('span', { class: 'spinner sm' }), 'Looking around');
   const dummy = () => h('span');
   const run = { id: scoutRun, kind: 'scout', stages: new Map(), agents: new Map(), t0: Date.now(), planned: false,
     els: { stagesEl, checkpoints: h('div'), modePill: dummy(), sub: dummy(), timer: dummy(), results: dummy() } };
@@ -265,37 +268,38 @@ function screenScout(scoutRun) {
     if (visited.scout !== el) { advanced = true; clearInterval(poll); stop && stop(); return; }   // started over since
     if (state.planning && !planShownAt) return;          // the plan comes first, then the questions
     advanced = true;
-    status.replaceChildren('Your questions are ready');
-    status.classList.add('ok');
-    const readFor = planShownAt ? Math.max(0, planShownAt + (FAST ? 800 : 4500) - Date.now()) : 0;   // let the plan be read
+    // The questions' topics are the last things it thinks about before it comes down.
+    mascot.think((surveyReady.questions || []).map((q) => humanKey(q.dimension || '')).filter((w) => w && w.length < 28 && !/^(other|notes?|extra|anything else)$/i.test(w)));
+    const thinkFor = Math.max(0, thinkingSince + (FAST ? 1200 : 4200) - Date.now());
     // Move on only while this homework is still the one on the path, and only when the user is looking at it.
-    const goOn = () => {
+    const goOn = async () => {
       if (visited.scout !== el) return;
       if (state.screen !== 'scout') { setTimeout(goOn, 400); return; }
+      caption.replaceChildren(h('p', {}, 'Your questions are ready'));
+      await mascot.land('Your questions are ready!', FAST ? 500 : 1500);
+      if (visited.scout !== el || state.screen !== 'scout') return;
       screenSurvey(surveyReady);
     };
-    setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1600 : 400, readFor));
+    setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1200 : 400, thinkFor));
   };
   const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
   const memSlot = h('div', { class: 'memory-slot', 'data-slot': 'memory' });
   let planShownAt = 0;
+  // The homework happens out of sight: the mascot floats to the middle, gathers energy and thinks out loud.
+  // The plan, agent tiles and facts are still built (the questions and the run use them), just not shown.
+  const caption = h('div', { class: 'scout-caption', role: 'status' },
+    h('p', {}, 'Doing a little homework first…'),
+    state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`));
   const el = h('section', { class: 'screen scout' },
     memSlot,
-    planSlot,
-    h('div', { class: 'scout-head' },
-      h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
-      h('h1', {}, 'Doing a little homework first…'),
-      state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`),
-      status),
-    stagesEl,
-    h('div', { class: 'facts-panel' }, h('h3', {}, 'What we’re finding'), factsEl));
+    h('h1', { class: 'sr-only' }, 'Doing a little homework first'),
+    h('div', { class: 'scout-stage' }, caption));
   show(el, 'scout');
-  factsEl.append(h('li', { class: 'fact-empty' }, 'Nothing yet. The agents have just set off.'));
+  const thinkingSince = Date.now();
+  mascot.focus(['Hmm…', 'Where to start?']);
+  const thinkOf = (d) => { if (!d) return; const w = [d.lens, d.name].filter((x) => x && String(x).length < 28 && !String(x).includes('{')); if (w.length) mascot.think(w); };
 
-  const addFacts = (facts) => {
-    factsEl.querySelector('.fact-empty')?.remove();
-    facts.forEach((f, i) => setTimeout(() => factsEl.append(factItem(f)), i * 260));
-  };
+  const addFacts = (facts) => facts.forEach((f) => factsEl.append(factItem(f)));
   let stop = null;
   setTimeout(() => {
     stop = streamRun(scoutRun, (ev) => {
@@ -308,16 +312,19 @@ function screenScout(scoutRun) {
         const pd = ev.data || {};
         planSlot.replaceChildren(planCard(pd)); planShownAt = Date.now();
         if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
-        if (state.planning) { status.replaceChildren(h('span', { class: 'spinner sm' }), 'Writing your questions'); }
-        planSlot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        (Array.isArray(pd.lenses) ? pd.lenses : []).forEach(thinkOf);
+        if (state.planning) caption.firstChild.textContent = 'Writing your questions…';
         if (surveyReady) setTimeout(advance, 50);
         return;
       }
-      if (ev.type === 'scout.done' && state.planning) {
-        status.replaceChildren(h('span', { class: 'spinner sm' }), 'Planning how to tackle this');
+      if (ev.type === 'scout.done' && state.planning) caption.firstChild.textContent = 'Planning how to tackle this…';
+      if (ev.type === 'scout.done') {
+        scoutDone = true; addFacts(ev.data?.facts || []);
+        mascot.think((ev.data?.facts || []).map((f) => f.source).filter(Boolean));
+        setTimeout(advance, 400); return;
       }
-      if (ev.type === 'scout.done') { scoutDone = true; addFacts(ev.data?.facts || []); setTimeout(advance, (ev.data?.facts || []).length * 260 + 400); return; }
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
+      thinkOf(ev.data);
       onEvent(run, ev);
     }, state.planning ? { until: 'plan.ready' } : {});
   }, 260);
@@ -388,7 +395,9 @@ function buildWidget(inv) {
           e.currentTarget.classList.add('picked');
           e.currentTarget.closest('.qcard')?.classList.add('answered');
         },
-      }, tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : i < 26 ? h('span', { class: 'key-hint', 'aria-hidden': 'true' }, String.fromCharCode(65 + i)) : null, o));
+      }, tot && Array.isArray(inv.images) && inv.images[i] ? h('img', { class: 'tot-img', src: inv.images[i], alt: '', loading: 'lazy' }) : null,
+      tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : i < 26 ? h('span', { class: 'key-hint', 'aria-hidden': 'true' }, String.fromCharCode(65 + i)) : null,
+      tot ? h('span', { class: 'tot-label' }, o) : o));
       body = tot ? h('div', { class: 'tot' }, btns, h('span', { class: 'tot-or' }, 'or')) : h('div', { class: 'choices' }, btns);
       getValue = () => picked;
       break;
@@ -401,27 +410,41 @@ function buildWidget(inv) {
       const fuzzEl = h('div', { class: 'fuzz', 'aria-hidden': 'true' });
       // Double-click the handle to make the answer fuzzy: a soft band either side, sent as a range.
       let fuzzy = false;
-      const band = (v) => {
-        const f = Math.max(step, Math.round((v * 0.1) / step) * step);
+      let fz = 0, fzRaf = 0;          // 0 = exact, 1 = fully fuzzy; eased between so the change is smooth
+      const band = (v, k = 1) => {
+        const f = Math.max(step, Math.round((v * 0.1) / step) * step) * k;
         return { lo: Math.max(min, v - f), hi: Math.min(max, v + f) };
       };
       const paint = () => {
         const v = Number(range.value);
         const at = (x) => ((x - min) / (max - min || 1)) * 100;
-        const pct = at(v);
-        range.style.background = `linear-gradient(to right, var(--accent) ${pct}%, var(--line) ${pct}%)`;
         const unit = inv.unit || '';
         const big = (x) => (CURRENCY.has(unit) || !unit ? fmtNum(x, unit) : [Number(x).toLocaleString('en-GB'), h('small', {}, unit)]);
+        const { lo, hi } = band(v, fz);
+        // the filled bar fades out across the band instead of stopping at the handle
+        range.style.background = `linear-gradient(to right, var(--accent) ${at(lo)}%, var(--line) ${at(hi) + 0.01}%)`;
+        fuzzEl.style.left = `${at(lo)}%`; fuzzEl.style.width = `${at(hi) - at(lo)}%`;
+        wrap.style.setProperty('--fz', fz.toFixed(3));
         wrap.classList.toggle('is-fuzzy', fuzzy);
         if (fuzzy) {
-          const { lo, hi } = band(v);
-          fuzzEl.style.left = `${at(lo)}%`; fuzzEl.style.width = `${at(hi) - at(lo)}%`;
+          const full = band(v);
           num.replaceChildren(h('span', { class: 'about' }, 'about '), ...[big(v)].flat(),
-            h('span', { class: 'fuzz-range' }, `${fmtNum(lo, unit)} to ${fmtNum(hi, unit)}`));
+            h('span', { class: 'fuzz-range' }, `${fmtNum(full.lo, unit)} to ${fmtNum(full.hi, unit)}`));
         } else num.replaceChildren(...[big(v)].flat());
       };
+      const ease = () => {
+        cancelAnimationFrame(fzRaf);
+        const from = fz, to = fuzzy ? 1 : 0, t0 = performance.now(), dur = 520;
+        const stepF = (now) => {
+          const p = Math.min(1, (now - t0) / dur);
+          fz = from + (to - from) * (1 - Math.pow(1 - p, 3));
+          paint();
+          if (p < 1) fzRaf = requestAnimationFrame(stepF);
+        };
+        fzRaf = requestAnimationFrame(stepF);
+      };
       range.addEventListener('input', paint);
-      range.addEventListener('dblclick', () => { fuzzy = !fuzzy; paint(); toast(fuzzy ? 'Fuzzy: a rough range around this.' : 'Back to an exact figure.'); });
+      range.addEventListener('dblclick', () => { fuzzy = !fuzzy; ease(); toast(fuzzy ? 'Fuzzy: a rough range around this.' : 'Back to an exact figure.'); });
       const wrap = h('div', { class: 'slider-wrap' }, num, h('div', { class: 'range-track' }, fuzzEl, range),
         h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, inv.unit)), h('span', {}, fmtNum(max, inv.unit))));
       paint();
@@ -461,7 +484,7 @@ function buildWidget(inv) {
       const picked = new Set(Array.isArray(inv.default) ? inv.default : []);
       let none = false;
       // A list of things to rule out marks each pick with a cross, not a tick.
-      const rulesOut = /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+      const rulesOut = isRuleOut(inv);
       const mark = rulesOut ? '✕' : '✓';
       const wrap = h('div', { class: 'chips' + (rulesOut ? ' rules-out' : '') });
       const draw = () => {
@@ -601,6 +624,9 @@ async function mountMap(inv, mapEl, input, pin) {
 }
 
 // ---------------------------------------------------------------- screen 3: survey
+// A question whose picks are things to rule out (deal-breakers): its picks get a cross and read as "no …".
+const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 // A short phrase for an answer, for the reply line and the brief sentence. Domain-free: it reads only the value's shape.
 function phraseOf(inv, v) {
   const unit = inv.unit || '';
@@ -611,6 +637,7 @@ function phraseOf(inv, v) {
   if (Array.isArray(v)) {
     if (!v.length) return '';
     if (inv.widget === 'rank') return `${v[0]} first`;
+    if (isRuleOut(inv)) return clip('no ' + v.slice(0, 3).map(lowerFirst).join(', no ') + (v.length > 3 ? '…' : ''));
     return clip(v.slice(0, 3).join(', ') + (v.length > 3 ? '…' : ''));
   }
   if (typeof v === 'object') {
@@ -624,7 +651,6 @@ function phraseOf(inv, v) {
   return '';
 }
 
-const REPLIES = ['Got it', 'Noted', 'Good to know', 'Makes sense'];
 const SINGLE_PICK = new Set(['this_or_that', 'choice']);
 
 // The brief sentence along the bottom: grows a phrase per answer during the questions, then carries the
@@ -671,7 +697,6 @@ function screenSurvey(survey) {
 
   const cards = widgets.map((w, i) => {
     const { inv, body } = w;
-    const reply = h('p', { class: 'reply', 'aria-live': 'polite' });
     const card = h('article', { class: 'qcard', 'data-id': inv.id, hidden: i !== 0 },
       h('div', { class: 'qmain' },
         inv.remembered && h('span', { class: 'remembered-tag', title: unmask(inv.remembered) }, 'Remembered'),
@@ -679,15 +704,13 @@ function screenSurvey(survey) {
         inv.widget === 'slider'
           ? h('p', { class: 'why' }, h('b', {}, 'Not sure exactly? '), 'Double-click the handle to make it fuzzy.')
           : inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
-        h('div', { class: 'widget' }, body),
-        reply));
+        h('div', { class: 'widget' }, body)));
     w.card = card;
     // Any touch on the widget counts as an answer: reply, grow the brief, and move on for a single pick.
     w.refresh = () => {
       const phrase = phraseOf(inv, w.getValue());
       if (!phrase) return false;
       card.classList.add('answered');
-      reply.textContent = `${REPLIES[i % REPLIES.length]}: ${phrase}.`;
       if (briefPhrases.get(inv.id) !== phrase) { briefPhrases.set(inv.id, phrase); briefNew = inv.id; }
       syncBrief('survey');
       return true;
@@ -699,7 +722,7 @@ function screenSurvey(survey) {
         advanceT = setTimeout(() => { if (at === i) go(i + 1); }, 900);
       }
     }, 0);
-    ['click', 'input', 'change', 'keyup', 'pointerup'].forEach((t) => body.addEventListener(t, touched));
+    ['click', 'dblclick', 'input', 'change', 'keyup', 'pointerup'].forEach((t) => body.addEventListener(t, touched));
     return card;
   });
 
@@ -754,11 +777,9 @@ function screenSurvey(survey) {
     h('div', { class: 'survey-main' },
       head,
       cards,
-      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn),
-      h('p', { class: 'note survey-note' }, 'Nothing is sent anywhere yet.')),
+      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)),
     grounded.length > 0 && h('aside', { class: 'found' },
       h('h3', {}, 'What we found'),
-      h('p', { class: 'found-sub' }, 'Real facts from the sites, so the questions fit your situation.'),
       h('ul', { class: 'facts-live' }, grounded.map(factItem))));
 
   // Keys: A, B, C pick an option on a single-pick question; Enter moves on. Neither fires while typing.
@@ -798,33 +819,40 @@ async function goPlayback(given) {
     try { pb = await api('GET', `/api/session/${state.session}/playback`); } catch (e) { toast('Could not load the summary.'); return; }
   }
   state.playback = pb;
-  const sections = PB_FIELDS.map(([key, label, ordered]) => {
-    const items = pb[key] || [];
-    const list = h(ordered ? 'ol' : 'ul', { 'data-field': key },
-      (items.length ? items : ['']).map((t) => {
-        const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: t ? '' : 'empty' }, t || 'Nothing here, click to add');
-        li.addEventListener('focus', () => { if (li.classList.contains('empty')) { li.textContent = ''; li.classList.remove('empty'); } });
-        li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
-        li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
-        return li;
-      }));
-    return h('div', { class: `pb-sec ${key}${key === 'priorities' ? ' wide' : ''}` }, h('h3', {}, h('i'), label), list);
-  });
+  // The brief, pared down: the headline, then the mascot with what matters and the hard nos on its left
+  // and where it will look first on its right. Every line can still be changed by clicking it.
+  const editable = (t, cls = '') => {
+    const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: cls }, t);
+    li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
+    return li;
+  };
+  const prios = (pb.priorities || []).filter(Boolean);
+  const nos = (pb.deal_breakers || []).filter(Boolean);
+  const f = pb.focus && Array.isArray(pb.focus.items) && pb.focus.items.length ? pb.focus : null;
+  const left = h('div', { class: 'pb-side left' },
+    prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
+      h('ol', { class: 'pb-prios', 'data-field': 'priorities' }, prios.map((t) => editable(t)))),
+    nos.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'Hard nos'),
+      h('ul', { class: 'pb-nos', 'data-field': 'deal_breakers' }, nos.map((t) => editable(t)))));
+  const right = h('div', { class: 'pb-side right' },
+    f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
+      h('ul', { class: 'pb-areas', 'data-field': f.field || 'focus' }, f.items.map((t) => editable(t))),
+      f.why && h('p', { class: 'pb-why' }, f.why)));
+  const perch = h('div', { class: 'pb-perch', 'aria-hidden': 'true' });
 
   const goBtn = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
-  const el = h('section', { class: 'screen playback enter' },
-    h('div', { class: 'pb-card' },
-      h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
-      h('div', { class: 'pb-head' }, h('h1', {}, pb.headline),
-        state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
-      pb.summary && h('p', { class: 'summary' }, pb.summary),
-      focusLine(pb.focus),
-      rememberedLines(pb.remembered),
-      h('div', { class: 'pb-grid' }, sections),
-      h('div', { class: 'pb-foot' },
-        h('span', { class: 'note' }, 'Anything not quite right? Click any line to change it.'),
-        goBtn)));
+  const el = h('section', { class: 'screen playback' },
+    h('div', { class: 'pb-head' }, h('h1', {}, pb.headline),
+      state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
+    h('div', { class: 'pb-orbit' }, left, perch, right),
+    rememberedLines(pb.remembered),
+    h('div', { class: 'pb-foot' },
+      h('span', { class: 'note' }, 'Not quite right? Click any line to change it.'),
+      goBtn));
+  goBtn.classList.add('xl');
   show(el, 'brief');
+  mascot.perch(perch, 1.7);
 }
 
 function focusLine(f) {
@@ -896,8 +924,7 @@ function startRunView(runId, isReplay) {
   const title = h('h1', {}, (state.pack && state.pack.title) || 'Your agents');
   const sub = h('div', { class: 'sub' }, 'A team of agents is working the sites for you. They’ll only come back if they really need you.');
   const timer = h('span', { class: 'timer' }, '0:00');
-  const modePill = h('span', { class: 'pill live' }, 'Live');
-  const privacyPill = PRIVACY && h('span', { class: 'pill privacy', title: 'Your details and the agents’ screens are hidden' }, 'Privacy on');
+  const modePill = h('span', { class: 'pill live', hidden: true }, 'Live');
   const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
   const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
   const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
@@ -910,7 +937,7 @@ function startRunView(runId, isReplay) {
     agents: h('section', { class: 'step', 'data-screen': 'agents' },
       h('div', { class: 'run-head' },
         h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
-        h('div', { class: 'run-meta' }, privacyPill, modePill, timer)),
+        h('div', { class: 'run-meta' }, modePill)),   // privacy, live and timer held back for now
       summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist)),
     shortlist: h('section', { class: 'step', 'data-screen': 'shortlist', hidden: true },
       back('agents', 'Agents at work'), results, h('div', { class: 'step-foot' }, toAct)),
@@ -986,6 +1013,7 @@ function markRecorded(run) {
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
   run.els.modePill.textContent = 'Recorded earlier today';
+  run.els.modePill.hidden = false;
 }
 
 function ensureStage(run, name) {
@@ -1427,13 +1455,10 @@ function renderResults(run, d) {
   const el = h('section', { class: 'results' },
     h('div', { class: 'results-head' },
       h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' ')),
-        d.headline && h('p', { class: 'headline' }, d.headline)),
-      h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
-    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))),
-    h('div', { class: 'more-row', 'data-slot': 'details' },
-      areas.length > 0 && more(`Why these ${areas.length} areas?`, areasTable(areas, scale), priorityTable(areas)),
-      ruled.length > 0 && more(`Ruled out (${ruled.length})`, ruledList(ruled)),
-      checks.length > 0 && more(`Check before you commit (${checks.length})`, h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, c))))));
+        d.headline && h('p', { class: 'headline' }, d.headline))),
+    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))));
+  // The extra panels (why these areas, ruled out, things to check) are held back for now: the picks speak first.
+  void ruled; void checks; void more; void scale;
   run.els.results.replaceChildren(el);
   run.hasResults = true;
   if (run.lastActions) linkPicksToActs(run, run.lastActions);   // a later synthesis keeps the cards' next-step buttons
