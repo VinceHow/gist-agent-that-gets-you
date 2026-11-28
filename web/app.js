@@ -30,7 +30,8 @@ const COMPONENTS = {
   'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
-  'rc-why': 'why-line', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
+  'rc-why': 'why-line', 'act-all': 'approve-all', 'act-choose': 'choose-individually', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
+  'ac-shotbox': 'form-shot', 'act-done': 'act-summary-line', zoom: 'zoom', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', 'more-detail': 'detail-toggle', 'run-summary': 'run-summary',
   step: 'run-step', 'step-back': 'back-link', 'step-next': 'next-button',
@@ -647,6 +648,17 @@ function goStep(run, name) {
 }
 
 // After the run: fold the tile grid into one line and offer the shortlist.
+function rememberPhotos(run, data, agentUrl) {
+  const fs = data && Array.isArray(data.findings) ? data.findings : [];
+  run.photos = run.photos || new Map();
+  run.pageShots = run.pageShots || new Map();
+  fs.forEach((f) => {
+    const ph = f && (f.photo || (f.facts && f.facts.photo)); if (ph && f.url) run.photos.set(f.url, ph);
+    // a screenshot counts as this finding's picture only if the agent was sent to that very page
+    if (f && f.url && sameUrl(f.url, agentUrl) && Array.isArray(f.shots) && f.shots.length) run.pageShots.set(f.url, f.shots[f.shots.length - 1]);
+  });
+}
+
 function finishAgents(run, stats) {
   const s = stats || {};
   const n = (v, one, many) => (v == null ? null : `${v} ${v === 1 ? one : many}`);
@@ -787,6 +799,7 @@ function onEvent(run, ev) {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
       activateStage(run, a.st.name);
+      if (d.url) a.startUrl = d.url;
       setStatus(run, a, 'working');
       if (d.candidate || d.indicative) {
         if (d.candidate) a.info.candidate = d.candidate;
@@ -831,6 +844,7 @@ function onEvent(run, ev) {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.answer' === 'agent.answer' || 'agent.answer' === 'agent.error') clearCheckpoint(run, d.source); break; }
       setStatus(run, a, 'done');
+      rememberPhotos(run, d.data, a.startUrl || a.info.url);
       const n = d.data && Array.isArray(d.data.findings) ? d.data.findings.length : null;
       a.stepEl.textContent = n != null ? `Finished, ${n} finding${n === 1 ? '' : 's'}` : 'Finished';
       setShot(a, shotOf(d));
@@ -984,34 +998,60 @@ function glanceItem(g) {
   const val = missing ? 'Not found' : typeof g.value === 'boolean' ? (g.value ? 'Yes' : 'No')
     : g.kind === 'minutes' && /^\d+(\.\d+)?$/.test(String(g.value)) ? `${g.value} min` : String(g.value);
   const tip = [g.label, g.source && `from ${g.source}`].filter(Boolean).join(' · ');
-  const kids = [h('span', { class: 'g-icon', html: GLANCE_ICON[g.kind] || GLANCE_ICON.default }),
+  const kids = [h('span', { class: 'g-icon', html: GLANCE_ICON[g.icon] || GLANCE_ICON[g.kind] || GLANCE_ICON.default }),
     h('span', { class: 'g-text' }, h('b', { class: 'g-value' }, val), h('span', { class: 'g-label' }, g.label || humanKey(g.key || '')))];
   const attrs = { class: 'glance-item' + (missing ? ' missing' : ''), title: tip, 'data-key': g.key || null, 'data-kind': g.kind || null };
   return g.url && !missing ? h('a', { ...attrs, href: g.url, target: '_blank', rel: 'noopener' }, ...kids) : h('div', attrs, ...kids);
 }
 
-const PHOTO_PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4ede3"/><stop offset="1" stop-color="#ebe3d8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><path d="M700 520l100-90 100 90v110H700z" fill="none" stroke="#c9bdb1" stroke-width="14" stroke-linejoin="round"/></svg>');
 
 // The pick's own photo, else its best screenshot as evidence, else a neutral placeholder.
-function photoChain(t) {
+// Only images of THIS pick: a photo an agent reported for it, else a screenshot of its own page
+// (a finding whose url is the pick's url). Never a search page or a page about something else.
+const sameUrl = (a, b) => { const n = (u) => String(u || '').split('#')[0].replace(/[?].*$/, '').replace(/\/$/, ''); return !!a && n(a) === n(b); };
+
+function photoChain(t, run) {
+  // Evidence screenshots are skipped: they can come from a search page that only mentions this pick.
   const shots = [];
-  (t.reasons || []).forEach((r) => (r && Array.isArray(r.evidence) ? r.evidence : []).forEach((e) => e.shot && shots.push(e.shot)));
-  (t.evidence || []).forEach((e) => e && e.shot && shots.push(e.shot));
+  const own = run && run.pageShots && t.url && [...run.pageShots.entries()].find(([u]) => sameUrl(u, t.url));
+  if (own) shots.push(own[1]);
   const chain = [];
-  if (t.photo) chain.push(t.photo.startsWith('/') || t.photo.startsWith('data:') ? t.photo : `/api/photo?u=${encodeURIComponent(t.photo)}`);
-  else if (t.url) chain.push(`/api/photo?u=${encodeURIComponent(t.url)}`);
+  const photo = t.photo || (t.facts && t.facts.photo) || (run && run.photos && t.url && run.photos.get(t.url));
+  if (photo) chain.push(photo.startsWith('/') || photo.startsWith('data:') ? photo : `/api/photo?u=${encodeURIComponent(photo)}`);
   if (shots[0]) chain.push(shotSrc(shots[0]));
-  chain.push(PHOTO_PLACEHOLDER);
   return chain;
 }
 
+// Try each source; skip errors, non-images and the server's own placeholder (X-Gist-Shot). None left → onNone().
+async function loadPhoto(img, chain, onNone) {
+  await new Promise((r) => setTimeout(r, 0));     // let the card reach the page first
+  for (let i = 0; i < chain.length; i++) {
+    const src = chain[i];
+    if (src.startsWith('data:')) { img.src = src; img.dataset.fallback = String(i); return; }
+    try {
+      const r = await fetch(src);
+      const type = r.headers.get('content-type') || '';
+      if (!r.ok || r.headers.get('x-gist-shot') || !type.startsWith('image/')) continue;
+      img.src = URL.createObjectURL(await r.blob());
+      img.dataset.fallback = String(i);
+      return;
+    } catch (e) { /* next */ }
+  }
+  onNone();
+}
+
+// A calm stand-in: soft gradient, the pick's first line, and what will appear here.
+function photoPlaceholder(t) {
+  const street = String(t.title || '').split(',')[0].trim();
+  return h('div', { class: 'ph-none' }, street && h('b', {}, street), h('span', {}, 'Photo from the listing appears here'));
+}
+
 function choiceCard(run, t, i) {
-  const chain = photoChain(t);
-  let k = 0;
-  const img = h('img', { class: 'rc-photo', alt: t.title || '', src: chain[0], loading: 'lazy' });
-  img.onerror = () => { if (k < chain.length - 1) { k += 1; img.src = chain[k]; img.dataset.fallback = String(k); } };
+  const img = h('img', { class: 'rc-photo', alt: t.title || '' });
+  loadPhoto(img, photoChain(t, run), () => { img.replaceWith(photoPlaceholder(t)); });
   const reasons = (t.reasons || []).slice(0, 3);
-  const first = reasons[0];
+  // Prefer a reason tied to a line of the brief; the listing's own blurb only if there is none.
+  const first = reasons.find((r) => r && typeof r === 'object' && r.brief_line) || reasons[0];
   const why = first && typeof first === 'object' ? first.text : first;
   const nEv = reasons.reduce((n, r) => n + (r && typeof r === 'object' && Array.isArray(r.evidence) ? r.evidence.length : 0), 0) + (t.evidence || []).length;
   const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
@@ -1027,7 +1067,8 @@ function choiceCard(run, t, i) {
       glance.length > 0 && h('div', { class: 'glance', 'data-slot': 'glance' }, glance.map(glanceItem)),
       !glance.length && factsShown(t).length > 0 && h('div', { class: 'facts' },
         factsShown(t).map(([fk, v]) => h('span', { class: 'fact' }, humanKey(fk) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
-      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'), why),
+      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
+        first && first.brief_line && h('span', { class: 'rc-for' }, 'For: ' + first.brief_line), why),
       reasons.length > 0 && h('details', { class: 'rc-evidence' },
         h('summary', {}, `See the evidence (${nEv || reasons.length})`),
         h('ul', { class: 'reasons' }, reasons.map((r, ri) => reasonItem(t, r, ri, run))),
@@ -1067,11 +1108,13 @@ function renderResults(run, d) {
   const ruled = Array.isArray(d.ruled_out) ? d.ruled_out : [];
   const maxScore = Math.max(1, ...areas.map((a) => Number(a.score) || 0));
   const scale = maxScore <= 1 ? 1 : maxScore <= 5 ? 5 : maxScore <= 10 ? 10 : 100;
-  const checks = splitNote(d.note);
+  run.top = top;
+  const checks = Array.isArray(d.caveats) && d.caveats.length ? d.caveats.map(String) : splitNote(d.note);
   const more = (label, ...kids) => h('details', { class: 'more-detail' }, h('summary', {}, label), h('div', { class: 'more-body' }, ...kids));
   const el = h('section', { class: 'results' },
     h('div', { class: 'results-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' '))),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' ')),
+        d.headline && h('p', { class: 'headline' }, d.headline)),
       h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
     h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))),
     h('div', { class: 'more-row', 'data-slot': 'details' },
@@ -1107,36 +1150,100 @@ function splitNote(note) {
   return parts;
 }
 
-// ---------------------------------------------------------------- act stage: approve, then a final Send per action
+// ---------------------------------------------------------------- act stage: one flow, approve, then a final Send per pick
 async function actCall(run, id, verb) {
   if (MOCK) return mock.act(run.id, id, verb);
   return api('POST', `/api/run/${run.id}/act/${encodeURIComponent(id)}/${verb}`, {});
 }
 
+// Approve every proposed action at once; older servers without the route get one call per action.
+async function approveAll(run) {
+  const todo = [...run.acts.values()].filter((c) => c.state === 'proposed');
+  try {
+    if (MOCK) await mock.approveAll(run.id);
+    else await api('POST', `/api/run/${run.id}/act/approve_all`, {});
+  } catch (e) {
+    for (const c of todo) { try { await actCall(run, c.id, 'approve'); } catch (err) { /* shown on its card */ } }
+  }
+  todo.forEach((c) => actState(run, c.id, 'working'));
+}
+
+const ACT_LABEL = { proposed: 'waiting', working: 'filling the form', ready: 'ready to send', sending: 'sending', sent: 'sent ✓', done: 'done', declined: 'not sent', error: 'didn’t work' };
+const PHONE = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>';
+const CAL = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+
+const actPrefix = (a) => String((a && a.title) || '').split(':')[0].trim();
+
 function renderActs(run, actions) {
   run.acts = new Map();
+  const books = actions.filter((x) => x.kind !== 'calendar');
+  const cal = actions.find((x) => x.kind === 'calendar');
+  const prefix = actPrefix(books[0]) || 'Take the next step';
+  const allBtn = h('button', { class: 'btn lg act-all', 'data-verb': 'approve_all', onclick: async () => {
+    allBtn.disabled = true; chooseBtn.hidden = true; await approveAll(run);
+  } }, 'Approve all');
+  const chooseBtn = h('button', { class: 'act-choose', onclick: () => {
+    panel.classList.toggle('individual');
+    chooseBtn.textContent = panel.classList.contains('individual') ? 'Hide individual choices' : 'Choose individually';
+  } }, 'Choose individually');
   const list = h('div', { class: 'act-list' });
-  const el = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
-    h('div', { class: 'eyebrow' }, 'Next steps'), h('h2', {}, 'Want us to take it from here?'),
-    h('p', { class: 'sub' }, 'Nothing happens until you approve it, and nothing is sent until you press Send.'), list);
-  actions.forEach((x) => {
-    const body = h('div', { class: 'act-body' });
-    const btns = h('div', { class: 'act-buttons' });
-    const card = h('article', { class: 'act-card', 'data-id': x.id, 'data-kind': x.kind || '', 'data-state': 'proposed' },
-      h('div', { class: 'act-top' }, h('h3', {}, x.title || x.id), h('span', { class: 'pill proposed', 'data-state': 'proposed' }, 'proposed')),
-      x.detail && h('div', { class: 'act-detail' }, x.detail),
-      body, btns);
-    const c = { ...x, card, body, btns, pill: card.querySelector('.pill'), stepEl: null, shotTimer: null, state: 'proposed' };
-    run.acts.set(x.id, c);
-    if (run.slots && c.kind === 'calendar') showSlots(c, run.slots);
-    setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
-    list.append(card);
-  });
+  const doneLine = h('div', { class: 'act-done', 'data-slot': 'act-done', hidden: true });
+  const panel = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
+    h('div', { class: 'act-hero' },
+      h('div', { class: 'eyebrow' }, 'Next steps'),
+      h('h2', {}, books.length ? `${prefix} for ${books.length === 1 ? 'this one' : `all ${books.length}`}?` : 'Want us to take it from here?'),
+      h('p', { class: 'sub' }, 'We fill in each form for you and stop before sending. Nothing goes out until you press Send.'),
+      h('div', { class: 'act-hero-buttons' }, allBtn, chooseBtn)),
+    list, doneLine);
+  run.els.actPanel = panel;
+  run.els.actDone = doneLine;
+  run.els.actAll = allBtn;
+  if (cal) list.append(calendarRow(run, cal));
+  books.forEach((x) => list.append(bookCard(run, x)));
   run.els.actsEl = run.els.actsSlot;
-  run.els.actsSlot.replaceChildren(el);
-  const book = actions.find((x) => x.kind !== 'calendar');
-  run.els.toAct.textContent = book ? `Next: ${String(book.title || '').split(':')[0].trim().toLowerCase()} →` : 'Next steps →';
+  run.els.actsSlot.replaceChildren(panel);
+  run.els.toAct.textContent = books.length ? `Next: ${prefix.toLowerCase()} →` : 'Next steps →';
   run.els.toAct.hidden = !actions.length;
+  if (run.slots) actSlots(run, run.slots);
+}
+
+function calendarRow(run, x) {
+  const status = h('div', { class: 'cal-status' }, 'We’ll look for times you’re free');
+  const btns = h('div', { class: 'act-buttons act-individual' });
+  const card = h('article', { class: 'act-card cal-row', 'data-id': x.id, 'data-kind': 'calendar', 'data-state': 'proposed' },
+    h('span', { class: 'cal-icon', html: CAL }),
+    h('div', { class: 'cal-main' }, h('div', { class: 'cal-title' }, x.title || 'Your calendar'), status),
+    h('span', { class: 'pill proposed', 'data-state': 'proposed' }, ACT_LABEL.proposed), btns);
+  const c = { ...x, card, body: card.querySelector('.cal-main'), status, btns, pill: card.querySelector('.pill'), state: 'proposed' };
+  run.acts.set(x.id, c);
+  setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
+  return card;
+}
+
+function pickFor(run, id) {
+  const m = /-(\d+)$/.exec(String(id));
+  return m && run.top ? run.top[Number(m[1]) - 1] : null;
+}
+
+function bookCard(run, x) {
+  const pick = pickFor(run, x.id) || {};
+  const thumb = h('img', { class: 'ac-thumb', alt: '' });
+  loadPhoto(thumb, photoChain(pick, run), () => { const ph = photoPlaceholder(pick); ph.classList.add('ac-thumb'); thumb.replaceWith(ph); });
+  const step = h('div', { class: 'act-step' }, 'Waiting for your go-ahead');
+  const mail = h('div', { class: 'ac-mail' }, h('div', { class: 'ac-mail-empty' }, 'The message appears here once the form is filled.'));
+  const shotBox = h('div', { class: 'ac-shotbox' }, h('div', { class: 'ac-shot-empty' }, 'Live form'));
+  const btns = h('div', { class: 'act-buttons' });
+  const pill = h('span', { class: 'pill proposed', 'data-state': 'proposed' }, ACT_LABEL.proposed);
+  const card = h('article', { class: 'act-card book', 'data-id': x.id, 'data-kind': x.kind || 'book', 'data-state': 'proposed' },
+    h('div', { class: 'ac-pick' }, thumb,
+      h('div', { class: 'ac-pick-text' }, pick.price != null && pick.price !== '' && h('div', { class: 'ac-price' }, typeof pick.price === 'number' ? fmtNum(pick.price, '£') : pick.price),
+        h('h3', {}, pick.title || x.title || x.id), (pick.area || (!pick.price && x.detail)) && h('div', { class: 'act-detail' }, pick.area || x.detail))),
+    h('div', { class: 'ac-middle' }, h('div', { class: 'act-top' }, pill, step), mail, btns),
+    shotBox);
+  const c = { ...x, card, body: card.querySelector('.ac-middle'), mail, shotBox, btns, pill, stepEl: step, shotTimer: null, state: 'proposed' };
+  run.acts.set(x.id, c);
+  setButtons(run, c, [['Approve', 'approve', 'primary act-individual'], ['Not now', 'decline', 'ghost act-individual']]);
+  return card;
 }
 
 function setButtons(run, c, defs) {
@@ -1148,63 +1255,91 @@ function setButtons(run, c, defs) {
         await actCall(run, c.id, verb);
         if (verb === 'approve' && c.state === 'proposed') actState(run, c.id, 'working');
         if (verb === 'decline') actState(run, c.id, 'declined');
-        if (verb === 'send' && c.state === 'ready') { actState(run, c.id, 'sending'); }
+        if (verb === 'send' && c.state === 'ready') actState(run, c.id, 'sending');
       } catch (e) { toast('That didn’t go through.'); c.btns.querySelectorAll('button').forEach((b) => (b.disabled = false)); }
     },
   }, label)));
 }
 
-const ACT_LABEL = { proposed: 'proposed', working: 'working', ready: 'ready to send', sending: 'sending', sent: 'sent', done: 'done', declined: 'not sent', error: 'error' };
-
 function actState(run, id, state, err) {
   const c = run.acts && run.acts.get(id);
   if (!c) return;
-  if (state === 'done' && c.state === 'sent') state = 'sent';           // keep "Sent ✓" visible
-  if ((c.state === 'declined' || c.state === 'sent') && state === 'working') return;
+  if (state === 'done' && c.state === 'sent') state = 'sent';           // keep "sent ✓" visible
+  if (['declined', 'sent', 'ready', 'sending'].includes(c.state) && state === 'working') return;
   c.state = state;
   c.card.dataset.state = state;
   c.pill.className = 'pill ' + state; c.pill.dataset.state = state; c.pill.textContent = ACT_LABEL[state] || state;
-  if (state !== 'ready') { clearInterval(c.shotTimer); }
-  if (state === 'working') { c.btns.replaceChildren(); if (!c.stepEl && c.kind !== 'calendar') { c.stepEl = h('div', { class: 'act-step' }, 'Starting…'); c.body.append(c.stepEl); } }
-  if (state === 'sending') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Sending…'));
-  if (state === 'declined') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Not sent'));
-  if (state === 'done') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Done ✓'));
-  if (state === 'error') c.btns.replaceChildren(h('span', { class: 'act-note act-error' }, err || 'Something went wrong'));
+  if (state !== 'ready') clearInterval(c.shotTimer);
+  if (c.kind === 'calendar') {
+    if (state === 'working') c.status.textContent = 'Checking your calendar…';
+    if (state === 'declined') c.status.textContent = 'Skipped';
+    if (state === 'error') c.status.textContent = err || 'Couldn’t read the calendar';
+    c.btns.replaceChildren();
+  } else {
+    if (state === 'working') { c.btns.replaceChildren(); if (c.stepEl.textContent.startsWith('Waiting for your')) c.stepEl.textContent = 'Opening the site…'; }
+    if (state === 'sending') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Sending…'));
+    if (state === 'declined') { c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Not sent')); c.stepEl.textContent = ''; }
+    if (state === 'done') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Done ✓'));
+    if (state === 'error') { c.btns.replaceChildren(h('span', { class: 'act-note act-error' }, err || 'Something went wrong')); c.stepEl.textContent = ''; }
+  }
+  if (run.els.actAll && ![...run.acts.values()].some((x) => x.state === 'proposed')) { run.els.actAll.hidden = true; run.els.actPanel.querySelector('.act-choose')?.setAttribute('hidden', ''); }
+  actSummary(run);
+}
+
+// When nothing is pending: one line saying what happened.
+function actSummary(run) {
+  const all = [...run.acts.values()].filter((c) => c.kind !== 'calendar');
+  if (!all.length || all.some((c) => !['sent', 'declined', 'error', 'done'].includes(c.state))) return;
+  const sent = all.filter((c) => c.state === 'sent').length;
+  const notSent = all.length - sent;
+  const prefix = actPrefix(all[0]);
+  run.els.actDone.hidden = false;
+  run.els.actDone.textContent = sent
+    ? `${sent} ${sent === 1 ? 'request' : 'requests'} sent${notSent ? `, ${notSent} not sent` : ''}.`
+    : `Nothing sent${prefix ? ` (${prefix.toLowerCase()})` : ''}.`;
 }
 
 function actStep(run, id, text) {
   const c = run.acts.get(id);
   if (c.state === 'proposed') actState(run, id, 'working');
-  if (!c.stepEl) { c.stepEl = h('div', { class: 'act-step' }); c.body.append(c.stepEl); }
+  if (c.kind === 'calendar') { if (!c.card.dataset.needsYou) c.status.textContent = text || ''; return; }
   c.stepEl.textContent = text || '';
   c.stepEl.classList.remove('flash'); void c.stepEl.offsetWidth; c.stepEl.classList.add('flash');
 }
-
-function showSlots(c, d) {
-  c.body.querySelector('.act-slots')?.remove();
-  const slots = d.slots || [];
-  c.body.prepend(h('div', { class: 'act-slots', 'data-source': d.source || '' },
-    h('ul', {}, slots.map((x) => h('li', { class: 'slot' }, x.label || [x.start, x.end].filter(Boolean).join(' – ')))),
-    !slots.length && h('div', { class: 'act-note' }, 'No free times found'),
-    d.note && h('div', { class: 'act-note' }, d.note)));
-}
-
-const PHONE = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>';
 
 // The calendar agent is waiting for the owner to approve a sign-in on their phone. Cleared by calendar.slots.
 function actNeedsYou(run, d) {
   const c = run.acts && (run.acts.get(d.id || 'calendar') || [...run.acts.values()].find((x) => x.kind === 'calendar'));
   if (!c) return;
-  c.body.querySelector('.act-needs')?.remove();
   c.card.dataset.needsYou = '1';
-  c.body.prepend(h('div', { class: 'act-needs', role: 'alert' },
+  c.card.querySelector('.act-needs')?.remove();
+  c.card.append(h('div', { class: 'act-needs', role: 'alert' },
     h('span', { class: 'act-needs-icon', html: PHONE }), h('span', { class: 'act-needs-text' }, d.message || 'Check your phone')));
 }
 
 function actSlots(run, d) {
   run.slots = d;
-  if (run.acts) run.acts.forEach((c) => { c.body.querySelector('.act-needs')?.remove(); delete c.card.dataset.needsYou; });
-  if (run.acts) run.acts.forEach((c) => { if (c.kind === 'calendar') showSlots(c, d); });
+  if (!run.acts) return;
+  run.acts.forEach((c) => {
+    if (c.kind !== 'calendar') return;
+    c.card.querySelector('.act-needs')?.remove(); delete c.card.dataset.needsYou;
+    const slots = d.slots || [];
+    c.status.replaceChildren(h('div', { class: 'act-slots', 'data-source': d.source || '' },
+      slots.length ? h('span', { class: 'slots-label' }, 'Free:') : h('span', { class: 'act-note' }, 'No free times found'),
+      slots.map((x) => h('span', { class: 'slot' }, x.label || [x.start, x.end].filter(Boolean).join(' – '))),
+      d.note && h('div', { class: 'act-note' }, d.note)));
+  });
+}
+
+// The details line: an object {name, email, phone} or a ready-made string.
+function detailsLine(d) {
+  if (!d) return '';
+  if (typeof d === 'string') return d;
+  if (Array.isArray(d)) {                      // [{label, value}]: values are masked, so show what is filled in
+    const labels = d.map((x) => (x && (x.label || x.value)) || '').filter(Boolean);
+    return labels.length ? `${labels.join(' · ')} — your details` : '';
+  }
+  return Object.values(d).filter((v) => v != null && v !== '' && typeof v !== 'boolean').join(' · ');
 }
 
 function actReady(run, d) {
@@ -1212,22 +1347,39 @@ function actReady(run, d) {
   if (!c) return;
   if (run.step !== 'act') toast('A form is filled and waiting for your Send.');
   actState(run, d.id, 'ready');
-  c.body.querySelector('.act-ready')?.remove();
-  const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
-  const img = h('img', { class: 'act-shot', alt: 'The filled form', src: d.shot ? fresh() : null, hidden: !d.shot });
-  const fields = d.fields && typeof d.fields === 'object' ? Object.entries(d.fields) : [];
-  c.body.append(h('div', { class: 'act-ready' }, img,
-    fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
-    d.summary && h('div', { class: 'act-summary' }, d.summary)));
-  if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
-  setButtons(run, c, [[d.button ? `Press ‘${d.button}’ for me` : 'Send', 'send', 'primary lg'], ['Don’t send', 'decline', 'ghost']]);
+  clearCheckpoint(run, d.id);          // any question this agent asked is behind it now
+  c.stepEl.textContent = 'Filled in and stopped before sending';
+  const fields = d.fields && typeof d.fields === 'object' ? Object.entries(d.fields).filter(([, v]) => typeof v !== 'boolean' && v !== 'true' && v !== 'false') : [];
+  const details = detailsLine(d.details);
+  c.mail.replaceChildren(
+    d.to && h('div', { class: 'ac-to' }, h('span', {}, 'To: '), h('b', {}, d.to)),
+    d.message ? h('blockquote', { class: 'ac-message' }, d.message)
+      : fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
+    details && h('div', { class: 'ac-details' }, Array.isArray(d.details) ? details : [h('span', {}, 'Your details: '), details]));
+  if (d.shot) {
+    const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
+    const img = h('img', { class: 'act-shot', alt: 'The filled form', src: fresh(), title: 'Click to zoom' });
+    img.onclick = () => zoomImage(img.src);
+    c.shotBox.replaceChildren(img);
+    if (!d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
+  }
+  setButtons(run, c, [[d.to ? `Send to ${d.to}` : 'Send', 'send', 'primary lg'], ['Don’t send', 'decline', 'ghost']]);
+}
+
+function zoomImage(src) {
+  const ov = h('div', { class: 'zoom', role: 'dialog', onclick: () => ov.remove() }, h('img', { src, alt: '' }));
+  document.body.append(ov);
 }
 
 function actSent(run, d) {
   const c = run.acts && run.acts.get(d.id);
   if (!c) return;
   actState(run, d.id, 'sent');
+  let when = '';
+  try { when = d.sent_at ? new Date(d.sent_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''; } catch (e) { /* ignore */ }
+  c.stepEl.textContent = when ? `Sent at ${when}` : 'Sent';
   c.btns.replaceChildren(h('span', { class: 'act-sent' }, 'Sent ✓'), d.confirmation && h('div', { class: 'act-confirmation' }, d.confirmation));
+  actSummary(run);
 }
 
 // ---------------------------------------------------------------- replay key

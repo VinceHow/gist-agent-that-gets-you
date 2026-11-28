@@ -1,0 +1,420 @@
+"""The planner: turn a person's goal (and an optional scout) into a complete journey plan, a Pack, at run time.
+
+Domain-free. The model drafts the plan (questions, research lenses on real sites, the act step); code builds the
+parts that must be fixed (invitations, task wrapper, result shape, core guardrails), checks every field, retries once
+with the errors, and otherwise falls back to the nearest example pack or a minimal generic plan.
+"""
+from __future__ import annotations
+import asyncio, copy, hashlib, json, re
+from urllib.parse import urlparse
+
+from app.core.model import call_model
+from app.core.packs import PACKS_DIR, WIDGETS, Dimension, Pack, list_packs, load_pack
+
+PLAN_MODEL = "sonnet"
+PLAN_TIMEOUT = 60
+DEFAULT_BUDGET = {"max_agents": 6, "max_minutes": 4}
+KINDS = ["number", "choice", "rank", "bool", "place", "text"]
+STAGES = ["scout", "area", "listing", "check"]
+GLANCE_KINDS = ["money", "count", "yesno", "minutes", "rating", "text"]
+RUN_AGENT = "h/web-surfer-flash"
+SCOUT_AGENT = "h/web-scraper-flash"
+PER_CANDIDATE_AGENTS = 3          # the executor fans an area lens out over up to three candidates
+LATER_FANOUT = 2                  # and later per-candidate / per-listing stages over the best two
+RUN_PLACEHOLDERS = {"intent", "guardrails", "candidates", "candidate", "areas", "task", "url", "listing_url",
+                    "city", "goal"}
+ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email", "contact_phone", "url",
+                    "listing_url", "city"}
+GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
+                      "send a message or enquiry"]
+
+TASK_TEMPLATE = """You are one of several agents helping {role}. Your part: {task}
+Start at {url}. Work quickly; skip cookie banners; don't read more than you need.
+What they want (respect it, quote it in your reasons):
+{intent}
+Rules you must follow:
+{guardrails}
+If what you find conflicts with what they want, stop and ask one short question with two or three concrete
+options, instead of guessing.
+Answer in the JSON shape you were given."""
+
+RESULT_SCHEMA = {"type": "object", "properties": {
+    "findings": {"type": "array", "items": {"type": "object", "properties": {
+        "subject": {"type": "string"}, "summary": {"type": "string"}, "score": {"type": "number"},
+        "facts": {"type": "object"}, "url": {"type": "string"}}, "required": ["subject", "summary"]}},
+    "note": {"type": "string"}}, "required": ["findings"]}
+
+SLOT_RULES = {"weekday": {"from": "17:30", "to": "19:30"}, "weekend": {"from": "10:00", "to": "16:00"},
+              "length_minutes": 45, "days_ahead": 10, "count": 3}
+
+SYSTEM = """You plan how a team of browser agents will get a real person's job done across real public websites.
+From their goal, write the whole journey as JSON:
+- title (2-4 words) and goal (one line, in their terms). persona: situation (one sentence from the goal only; never
+  invent names, say "you"), opening (the goal as they'd say it), city (if one is named or obvious, else "").
+- dimensions: 4-7 things to ask them, the ones that change what the agents search and how they rank. Each has
+  id (snake_case), label, kind (number|choice|rank|bool|place|text), hint (widget: slider for numbers,
+  this_or_that for a two-way choice, choice for 3+, rank to order 4-6 options, toggle_set for deal-breakers,
+  map_pin for a place, text otherwise), options (for choice/rank/toggle_set), unit/min/max/default for numbers
+  (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
+  Include their budget if money is involved, and a toggle_set of deal-breakers.
+- candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
+- sources (the sites): 1 scout source (quick web search for candidates and typical prices/ranges, stage scout);
+  2-3 research lenses (stage area) that judge each candidate on what matters to them, each on a REAL public site
+  that works without logging in (prefer UK sites for UK goals), per_candidate true when the lens checks one
+  candidate at a time; exactly 1 stage listing source on a real marketplace that finds actual items to buy;
+  optionally 1 stage check source with url "{listing_url}" that opens a listing and verifies it.
+  Each task is concrete and short and uses placeholders: {candidates} (all candidates), {candidate} (one, for
+  per_candidate), {areas} (the best candidates after research), {city}, and any dimension id in braces.
+  The scout runs BEFORE any answers, so a scout task may use only {goal} and {city}.
+- role: who the agents help, in a few words (e.g. "a family making their first big purchase").
+- synthesis: how to rank (deal-breakers first, then their priority order).
+- guardrails: 3-5 short irreversible actions for this domain the agents must never do (e.g. "book a test drive").
+- glance: 4-6 key facts to show per pick: key, label, from (listing|area), lens (for area), kind
+  (money|count|yesno|minutes|rating|text), words (for count/yesno), options (for rating/text).
+- act: calendar (true only if the next step is meeting someone in person), action_title (e.g.
+  "Request a viewing: {title}"), action_task (open the pick's page and fill the real request/basket form with
+  {contact_name}, {contact_email}, {contact_phone} and "{message}"; it must STOP before the final send, pay or
+  checkout click and ask for approval), message (a short polite note; may use {slots} if calendar).
+Keep every URL https and real. Never ask for payment details. Here are two finished examples of the format:
+"""
+
+
+# ---------- helpers ----------
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(s).lower()).strip("_")[:40] or "x"
+
+
+def _placeholders(text: str) -> set[str]:
+    return set(re.findall(r"{([a-zA-Z_][a-zA-Z0-9_]*)}", str(text or "")))
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _https(url: str) -> bool:
+    try:
+        u = urlparse(url)
+    except ValueError:
+        return False
+    return u.scheme == "https" and "." in (u.netloc or "") and " " not in url
+
+
+def _examples() -> str:
+    out = []
+    for name in list_packs()[:2]:
+        p = PACKS_DIR / name / "pack.yaml"
+        if p.exists():
+            out.append(f"--- example: {name} ---\n" + p.read_text()[:7000])
+    return "\n".join(out)
+
+
+LIST = {"type": "array", "items": {"type": "string"}}
+SCHEMA = {"type": "object", "properties": {
+    "title": {"type": "string"}, "goal": {"type": "string"}, "role": {"type": "string"},
+    "persona": {"type": "object", "properties": {"situation": {"type": "string"}, "opening": {"type": "string"},
+                                                 "city": {"type": "string"}},
+                "required": ["situation", "opening", "city"]},
+    "dimensions": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "string"}, "label": {"type": "string"}, "kind": {"type": "string", "enum": KINDS},
+        "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
+        "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
+        "prompt": {"type": "string"}, "why": {"type": "string"}},
+        "required": ["id", "label", "kind", "hint", "prompt", "why"]}},
+    "candidates": {"type": "object", "properties": {"label": {"type": "string"}, "seed": LIST},
+                   "required": ["label", "seed"]},
+    "sources": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "string"}, "stage": {"type": "string", "enum": STAGES}, "lens": {"type": "string"},
+        "name": {"type": "string"}, "url": {"type": "string"}, "per_candidate": {"type": "boolean"},
+        "task": {"type": "string"}}, "required": ["id", "stage", "lens", "name", "url", "task"]}},
+    "synthesis": {"type": "string"}, "guardrails": LIST,
+    "glance": {"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string"}, "label": {"type": "string"}, "from": {"type": "string", "enum": ["listing", "area"]},
+        "lens": {"type": "string"}, "kind": {"type": "string", "enum": GLANCE_KINDS}, "words": LIST, "options": LIST},
+        "required": ["key", "label", "from", "kind"]}},
+    "act": {"type": "object", "properties": {
+        "calendar": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
+        "message": {"type": "string"}}, "required": ["calendar", "action_title", "action_task", "message"]}},
+    "required": ["title", "goal", "role", "persona", "dimensions", "candidates", "sources", "synthesis",
+                 "guardrails", "glance", "act"]}
+
+
+# ---------- building and checking a plan ----------
+
+def _agent_count(sources: list[dict]) -> int:
+    n = 0
+    for s in sources:
+        if s["stage"] == "scout":
+            continue
+        if s["stage"] == "area" and s.get("per_candidate"):
+            n += PER_CANDIDATE_AGENTS
+        elif s.get("per_candidate") or "{listing_url}" in s["url"]:
+            n += LATER_FANOUT
+        else:
+            n += 1
+    return n
+
+
+def _fit_budget(sources: list[dict], max_agents: int) -> list[dict]:
+    """Trim the plan until it fits: fan-outs first, then extra research lenses, then the check stage."""
+    sources = [dict(s) for s in sources]
+    for s in sources:                                    # later stages never fan out per candidate
+        if s["stage"] in ("listing", "check") and s.get("per_candidate"):
+            s["per_candidate"] = False
+    while _agent_count(sources) > max_agents:
+        fan = [s for s in sources if s["stage"] == "area" and s.get("per_candidate")]
+        area = [s for s in sources if s["stage"] == "area"]
+        if len(fan) > 1:
+            fan[-1]["per_candidate"] = False
+        elif len(area) > 2:
+            sources.remove(area[-1])
+        elif any(s["stage"] == "check" for s in sources):
+            sources = [s for s in sources if s["stage"] != "check"]
+        elif fan:
+            fan[0]["per_candidate"] = False
+        elif len(area) > 1:
+            sources.remove(area[-1])
+        else:
+            break
+    return sources
+
+
+def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack | None, list[str]]:
+    """Turn the model's draft into a Pack, or return the problems found."""
+    errs: list[str] = []
+    max_secs = int(min(240, 60 * float(budget.get("max_minutes", 4))))
+
+    dims, scripted, seen = [], [], set()
+    for d in raw.get("dimensions") or []:
+        did = _slug(d.get("id") or d.get("label"))
+        if did in seen or did in RUN_PLACEHOLDERS:
+            errs.append(f"dimension id {did!r} repeats or clashes with a placeholder")
+            continue
+        kind, hint = d.get("kind"), d.get("hint")
+        opts = [str(o).strip() for o in d.get("options") or [] if str(o).strip()]
+        if kind not in KINDS or hint not in WIDGETS:
+            errs.append(f"dimension {did}: bad kind/hint {kind}/{hint}")
+            continue
+        if hint in ("this_or_that", "choice", "rank", "toggle_set") and len(opts) < 2:
+            errs.append(f"dimension {did}: widget {hint} needs at least 2 options")
+            continue
+        if hint == "this_or_that" and len(opts) != 2:
+            hint = "choice"
+        inv = {"id": f"q-{did}", "widget": hint, "dimension": did,
+               "prompt": str(d.get("prompt") or d.get("label")).strip(), "why": str(d.get("why") or "").strip()}
+        lo, hi = _num(d.get("min")), _num(d.get("max"))
+        if hint == "slider":
+            if lo is None or hi is None or lo >= hi:
+                errs.append(f"dimension {did}: slider needs min < max")
+                continue
+            dflt = _num(d.get("default"))
+            dflt = dflt if dflt is not None and lo <= dflt <= hi else (lo + hi) / 2
+            step = max(1, round((hi - lo) / 50, -len(str(int((hi - lo) / 50))) + 1)) if hi - lo > 50 else 1
+            inv.update(min=lo, max=hi, step=step, default=dflt, unit=str(d.get("unit") or ""))
+            for k in ("min", "max", "default"):
+                inv[k] = int(inv[k]) if float(inv[k]).is_integer() else inv[k]
+        elif d.get("default") not in (None, ""):
+            inv["default"] = d["default"]
+        if opts:
+            inv["options"] = opts
+        dims.append(Dimension(id=did, label=str(d.get("label") or did), kind=kind, hint=hint, options=opts,
+                              unit=str(d.get("unit") or ""), min=lo, max=hi))
+        scripted.append(inv)
+        seen.add(did)
+    if not 4 <= len(dims) <= 7:
+        errs.append(f"need 4-7 dimensions, got {len(dims)}")
+
+    allowed = RUN_PLACEHOLDERS | seen
+    sources, ids = [], set()
+    for s in raw.get("sources") or []:
+        sid = _slug(s.get("id") or s.get("lens"))
+        stage, url, task = s.get("stage"), str(s.get("url") or "").strip(), str(s.get("task") or "").strip()
+        if stage not in STAGES or sid in ids or not task:
+            errs.append(f"source {sid}: bad stage, repeated id or empty task")
+            continue
+        if stage == "check" and url != "{listing_url}":
+            url = "{listing_url}"
+        if stage != "check" and not _https(url):
+            errs.append(f"source {sid}: url must be a real https address, got {url!r}")
+            continue
+        bad = _placeholders(task) - allowed
+        if bad:
+            errs.append(f"source {sid}: unknown placeholders {sorted(bad)} (use only {sorted(allowed)})")
+            continue
+        if stage == "scout":                             # the scout runs before any answers exist
+            for ph in _placeholders(task) - {"goal", "city"}:
+                task = task.replace("{" + ph + "}", "")
+            task = re.sub(r"\s{2,}", " ", task).strip()
+            if "{goal}" not in task:
+                task += " Goal: {goal}"
+        per = bool(s.get("per_candidate")) and stage == "area"
+        if stage == "area" and per and "{candidate}" not in task:
+            task = task + " Candidate: {candidate}."
+        if stage == "area" and not per and "{candidate}" in task:
+            task = task.replace("{candidate}", "{candidates}")
+        src = {"id": sid, "stage": stage, "lens": str(s.get("lens") or sid), "name": str(s.get("name") or url),
+               "url": url, "task": task, "agent": SCOUT_AGENT if stage == "scout" else RUN_AGENT,
+               "max_seconds": min(max_secs, 90) if stage == "scout" else max_secs}
+        if per:
+            src["per_candidate"] = True
+        sources.append(src)
+        ids.add(sid)
+    by = {st: [s for s in sources if s["stage"] == st] for st in STAGES}
+    if not 1 <= len(by["area"]) <= 4:
+        errs.append(f"need 1-4 research (area) sources, got {len(by['area'])}")
+    if len(by["listing"]) != 1:
+        errs.append(f"need exactly 1 listing source, got {len(by['listing'])}")
+    sources = by["scout"][:2] + by["area"][:4] + by["listing"][:1] + by["check"][:1]
+    sources = _fit_budget(sources, int(budget.get("max_agents", 6)))
+
+    cands = raw.get("candidates") or {}
+    seed = [str(c) for c in (scout or {}).get("candidates") or [] if str(c).strip()] or \
+           [str(c) for c in cands.get("seed") or [] if str(c).strip()]
+    if not seed:
+        errs.append("candidates.seed is empty")
+
+    guard = [str(g).strip().rstrip(".") for g in raw.get("guardrails") or [] if str(g).strip()]
+    guard = list(dict.fromkeys(guard + GENERIC_GUARDRAILS))
+
+    glance = []
+    for g in raw.get("glance") or []:
+        if g.get("kind") not in GLANCE_KINDS or g.get("from") not in ("listing", "area") or not g.get("key"):
+            continue
+        item = {"key": _slug(g["key"]), "label": str(g.get("label") or g["key"]), "from": g["from"], "kind": g["kind"]}
+        if g["from"] == "area":
+            lens = str(g.get("lens") or "")
+            if lens not in {s["lens"] for s in by["area"]}:
+                continue
+            item["lens"] = lens
+        for k in ("words", "options"):
+            if g.get(k):
+                item[k] = [str(x) for x in g[k]]
+        glance.append(item)
+    glance = glance[:6]
+
+    a = raw.get("act") or {}
+    act_task = str(a.get("action_task") or "").strip()
+    act = {}
+    if act_task:
+        if not re.search(r"\bstop\b", act_task, re.I):
+            act_task += " STOP before the final send, pay or checkout button and ask for approval."
+        bad = _placeholders(act_task + " " + str(a.get("message") or "") + " " + str(a.get("action_title") or "")) \
+            - ACT_PLACEHOLDERS - seen
+        if bad:
+            errs.append(f"act: unknown placeholders {sorted(bad)} (use only {sorted(ACT_PLACEHOLDERS)})")
+        actions = []
+        if a.get("calendar"):
+            actions.append({"id": "calendar", "kind": "calendar", "title": "Check your calendar for free times"})
+        actions.append({"id": "book", "kind": "book", "per_pick": True,
+                        "title": str(a.get("action_title") or "Next step: {title}"), "agent": RUN_AGENT,
+                        "max_seconds": 360, "task": act_task, "message": str(a.get("message") or "")})
+        act = {"actions": actions}
+        if a.get("calendar"):
+            act["slot_rules"] = dict(SLOT_RULES)
+    else:
+        errs.append("act.action_task is empty")
+
+    if errs:
+        return None, errs
+    title = str(raw.get("title") or "Your plan").strip()
+    persona = raw.get("persona") or {}
+    name = f"plan_{_slug(title)}_{hashlib.sha1(goal.encode()).hexdigest()[:6]}"
+    pack = Pack(name=name, title=title, goal=str(raw.get("goal") or goal).strip(),
+                persona={"name": "you", "situation": str(persona.get("situation") or goal),
+                         "opening": str(persona.get("opening") or goal), "city": str(persona.get("city") or "")},
+                dimensions=dims, scripted=scripted, sources=sources,
+                task_template=TASK_TEMPLATE.replace("{role}", str(raw.get("role") or "someone").strip()),
+                synthesis=str(raw.get("synthesis") or "Rank against the brief: deal-breakers first, then priorities."),
+                guardrails=guard, result_schema=copy.deepcopy(RESULT_SCHEMA), act=act,
+                candidates={"label": str(cands.get("label") or "option"), "seed": seed[:8]},
+                glance=glance, agent=RUN_AGENT)
+    return pack, []
+
+
+# ---------- fallbacks ----------
+
+def _tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{4,}", str(text).lower())}
+
+
+def nearest_pack(goal: str) -> Pack:
+    """The example pack whose wording overlaps the goal most; a minimal generic plan if none does."""
+    g, best, score = _tokens(goal), None, 0
+    for name in list_packs():
+        try:
+            p = load_pack(name)
+        except Exception:
+            continue
+        text = " ".join([p.title, p.goal, json.dumps(p.persona), " ".join(d.label for d in p.dimensions),
+                         json.dumps(p.candidates)])
+        sc = len(g & _tokens(text))
+        if sc > score:
+            best, score = p, sc
+    return best if best and score >= 2 else generic_plan(goal)
+
+
+def generic_plan(goal: str) -> Pack:
+    dims = [Dimension(id="budget", label="Budget", kind="number", hint="slider", unit="£", min=0, max=1000),
+            Dimension(id="must_have", label="Must-haves", kind="text", hint="text"),
+            Dimension(id="priorities", label="What matters most", kind="rank", hint="rank",
+                      options=["Price", "Quality", "Reviews", "Speed"]),
+            Dimension(id="deal_breakers", label="Deal-breakers", kind="text", hint="toggle_set",
+                      options=["Poor reviews", "Long delivery", "No returns"])]
+    scripted = [{"id": "q-budget", "widget": "slider", "dimension": "budget", "prompt": "What's your budget?",
+                 "why": "We search a little under it.", "min": 0, "max": 1000, "step": 10, "default": 200, "unit": "£"},
+                {"id": "q-must_have", "widget": "text", "dimension": "must_have", "prompt": "Anything it must have?",
+                 "why": "We check every option against it."},
+                {"id": "q-priorities", "widget": "rank", "dimension": "priorities", "prompt": "Put these in order.",
+                 "why": "This breaks ties.", "options": ["Price", "Quality", "Reviews", "Speed"]},
+                {"id": "q-deal_breakers", "widget": "toggle_set", "dimension": "deal_breakers",
+                 "prompt": "Any hard nos?", "why": "Filtered before you see anything.",
+                 "options": ["Poor reviews", "Long delivery", "No returns"]}]
+    sources = [{"id": "scout", "stage": "scout", "lens": "First look", "name": "Web search", "url": "https://www.bing.com/",
+                "agent": SCOUT_AGENT, "max_seconds": 90,
+                "task": "In under a minute: the 5 options people most recommend for this goal, with typical prices. Goal: {goal}"},
+               {"id": "reviews", "stage": "area", "lens": "Reviews", "name": "Web search", "url": "https://www.bing.com/",
+                "agent": RUN_AGENT, "max_seconds": 200,
+                "task": "For each of {candidates}, find the overall review verdict and one strength and one weakness."},
+               {"id": "buy", "stage": "listing", "lens": "Where to buy", "name": "Web search", "url": "https://www.bing.com/shop",
+                "agent": RUN_AGENT, "max_seconds": 200,
+                "task": "Find up to 6 places to buy {areas} within the budget, with price and link."}]
+    return Pack(name=f"plan_generic_{hashlib.sha1(goal.encode()).hexdigest()[:6]}", title="Your plan", goal=goal,
+                persona={"name": "you", "situation": goal, "opening": goal, "city": ""}, dimensions=dims,
+                scripted=scripted, sources=sources, task_template=TASK_TEMPLATE.replace("{role}", "someone"),
+                synthesis="Rank against the brief: deal-breakers first, then priorities.",
+                guardrails=list(GENERIC_GUARDRAILS), result_schema=copy.deepcopy(RESULT_SCHEMA),
+                act={"actions": [{"id": "book", "kind": "book", "per_pick": True, "title": "Next step: {title}",
+                                  "agent": RUN_AGENT, "max_seconds": 360,
+                                  "task": "Open {url} and prepare the next step for {contact_name}. STOP before any "
+                                          "final send, pay or checkout button and ask for approval.",
+                                  "message": "Hello, I'm interested in this. Thanks, {contact_name}"}]},
+                candidates={"label": "option", "seed": []}, glance=[], agent=RUN_AGENT)
+
+
+# ---------- the seam ----------
+
+async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None) -> Pack:
+    budget = {**DEFAULT_BUDGET, **(budget or {})}
+    user = (f"Their goal, in their words: {goal}\n"
+            + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
+            + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
+    system = SYSTEM + _examples()
+    for attempt in range(2):
+        try:
+            raw = await asyncio.wait_for(call_model(system, user, SCHEMA, model=PLAN_MODEL, timeout=PLAN_TIMEOUT),
+                                         PLAN_TIMEOUT)
+        except Exception:
+            break
+        pack, errs = build(raw, goal, scout, budget)
+        if pack:
+            return pack
+        user += "\n\nYour last plan had these problems; fix every one:\n- " + "\n- ".join(errs[:15])
+    fb = nearest_pack(goal)
+    if scout and scout.get("candidates") and fb.candidates is not None:
+        fb = copy.copy(fb)
+        fb.candidates = {**(fb.candidates or {}), "seed": [str(c) for c in scout["candidates"]][:8]}
+    return fb
