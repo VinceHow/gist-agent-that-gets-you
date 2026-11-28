@@ -33,7 +33,15 @@ def log_event(run: str, type: str, data: dict | None = None) -> dict:
 
 def read_events(run: str) -> list[dict]:
     p = RUNS / f"{run}.jsonl"
-    return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text().splitlines():
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass  # a line still being written by another task; it arrives on the live stream
+    return out
 
 
 def subscribe(run: str) -> asyncio.Queue:
