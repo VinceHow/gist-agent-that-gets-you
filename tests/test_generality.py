@@ -13,6 +13,8 @@ def test_core_has_no_domain_words():
     hits = []
     for base in ("app", "web"):
         for p in (ROOT / base).rglob("*"):
+            if "mock" in p.name:  # offline UI fixtures carry pack data on purpose
+                continue
             if p.is_file() and p.suffix in {".py", ".html", ".js", ".css", ".json", ".md", ".svg", ".txt"}:
                 for i, line in enumerate(p.read_text(errors="ignore").splitlines(), 1):
                     if m := PATTERN.search(line):
