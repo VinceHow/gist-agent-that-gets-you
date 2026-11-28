@@ -28,7 +28,7 @@ const COMPONENTS = {
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
   acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
-  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent',
+  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent', 'act-fields': 'act-fields',
   safe: 'safety-note', timer: 'run-timer',
 };
 function h(tag, attrs = {}, ...kids) {
@@ -635,6 +635,12 @@ function onEvent(run, ev) {
       break;
     }
     case 'agent.ask': {
+      if (run.acts && run.acts.has(d.source)) {
+        const c = run.acts.get(d.source);
+        actStep(run, d.source, 'Waiting for you: ' + (d.question || ''));
+        showCheckpoint(run, { source: d.source, info: { lens: c.title || d.source }, status: 'asking' }, d);
+        break;
+      }
       const a = agentFor(run, d.source);
       if (!a) { showCheckpoint(run, { source: d.source, info: { lens: humanKey(d.source) }, status: 'asking' }, d); break; }
       setStatus(run, a, 'asking');
@@ -915,9 +921,12 @@ function actReady(run, d) {
   c.body.querySelector('.act-ready')?.remove();
   const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
   const img = h('img', { class: 'act-shot', alt: 'The filled form', src: d.shot ? fresh() : null, hidden: !d.shot });
-  c.body.append(h('div', { class: 'act-ready' }, img, d.summary && h('div', { class: 'act-summary' }, d.summary)));
+  const fields = d.fields && typeof d.fields === 'object' ? Object.entries(d.fields) : [];
+  c.body.append(h('div', { class: 'act-ready' }, img,
+    fields.length > 0 && h('dl', { class: 'act-fields' }, fields.flatMap(([k, v]) => [h('dt', {}, humanKey(k)), h('dd', {}, String(v))])),
+    d.summary && h('div', { class: 'act-summary' }, d.summary)));
   if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
-  setButtons(run, c, [['Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
+  setButtons(run, c, [[d.button ? `Send (Holo will press “${d.button}”)` : 'Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
 }
 
 function actSent(run, d) {
