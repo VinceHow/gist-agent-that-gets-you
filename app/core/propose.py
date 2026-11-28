@@ -281,6 +281,7 @@ def _items(findings: list) -> list[dict]:
             price = facts.get("price", "")
             pv, _ = _price(price) if price != "" else (None, False)
             out.append({"i": len(out), "source": f.get("source", ""), "lens": f.get("lens", ""),
+                        "candidate": str(f.get("candidate") or ""),
                         "site": f.get("site", ""), "stage": f.get("stage", ""),
                         "url": _pick(r, "url", "link", "href") or f.get("url", ""), "page": f.get("url", ""),
                         "shot": ((r.get("shots") or [None])[0] if isinstance(r.get("shots"), list) else None)
@@ -370,6 +371,56 @@ def _plain_reason(it: dict, pri: list[str], lines: list[str], dupes: dict) -> di
 
 # ---------- fallback: no model ----------
 
+def _compared(pack, intent: Intent, items: list[dict]) -> list[str]:
+    """What the first stage compared: the person's picks, else what the agents were sent to, else the seed."""
+    for d in pack.dimensions:
+        v = intent.values.get(d.id)
+        if getattr(d, "from_scout", False) and isinstance(v, list) and v:
+            return [str(x) for x in v]
+    sent = list(dict.fromkeys(it["candidate"] for it in items if it.get("candidate")))
+    if sent:
+        return sent
+    seed = [str(x) for x in (pack.candidates or {}).get("seed") or []]
+    blob = " ".join(it["source"] + " " + it["subject"] + " " + it["summary"] + " " + json.dumps(it["facts"])
+                    for it in items if _stage_of(pack, it) in ("area", "scout")).lower()
+    return [n for n in seed if n.lower() in blob] or seed
+
+
+def _owner(it: dict, names: list[str]) -> str | None:
+    """Which compared candidate a research finding is about: its agent's candidate, else one it names."""
+    if it.get("candidate") in names:
+        return it["candidate"]
+    for text in (it["source"], it["subject"], it["summary"]):
+        hit = next((n for n in sorted(names, key=len, reverse=True) if n.lower() in str(text).lower()), None)
+        if hit:
+            return hit
+    return None
+
+
+def _areas(pack, intent: Intent, items: list[dict]) -> list[dict]:
+    """One entry per compared candidate, with each lens's findings about it; never a finding's own heading."""
+    names = _compared(pack, intent, items)
+    acc = {n: {"notes": [], "scores": []} for n in names}
+    for it in items:
+        if _stage_of(pack, it) not in ("area", "scout"):
+            continue
+        keyed = {str(k): v for k, v in it["facts"].items() if str(k) in acc}
+        if keyed:                                   # one finding about several candidates: {"<name>": "..."}
+            for k, v in keyed.items():
+                acc[k]["notes"].append(f"{it['lens']}: {v}" if it["lens"] else str(v))
+            continue
+        n = _owner(it, names)
+        if not n:
+            continue
+        acc[n]["notes"].append(f"{it['lens']}: {it['summary']}" if it["lens"] else it["summary"])
+        sc = _num(it["score"])
+        if sc is not None:
+            acc[n]["scores"].append(sc)
+    out = [{"name": n, "summary": "; ".join(x for x in a["notes"] if x)[:400] or "No findings yet.",
+            "score": len(a["notes"]), "by_priority": {}} for n, a in acc.items()]   # how much we know about it
+    return sorted(out, key=lambda a: -a["score"])
+
+
 def fallback_propose(pack, intent: Intent, findings: list) -> dict:
     items = _items(findings)
     _fill_area(items, _place_names(pack, intent))
@@ -378,18 +429,7 @@ def fallback_propose(pack, intent: Intent, findings: list) -> dict:
     area_items = [it for it in items if _stage_of(pack, it) in ("area", "scout")]
     cand_items = _candidates(pack, items)
 
-    areas = {}
-    for it in area_items:
-        if not it["subject"]:
-            continue
-        a = areas.setdefault(it["subject"], {"name": it["subject"], "notes": [], "scores": [], "by": {}})
-        a["notes"].append(f"{it['lens']}: {it['summary']}" if it["lens"] else it["summary"])
-        sc = _num(it["score"])
-        if sc is not None:
-            a["scores"].append(sc)
-    area_out = sorted(({"name": a["name"], "summary": "; ".join(n for n in a["notes"] if n)[:400],
-                        "score": round(sum(a["scores"]) / len(a["scores"]), 1) if a["scores"] else len(a["notes"]),
-                        "by_priority": {}} for a in areas.values()), key=lambda a: -a["score"])
+    area_out = _areas(pack, intent, items)
 
     places = _place_codes(items, pack)
     canon, dupes = _dedupe(cand_items)
@@ -539,7 +579,12 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
             if isinstance(bp, list):
                 bp = {x.get("priority"): x.get("score") for x in bp if isinstance(x, dict)}
             bp = bp if isinstance(bp, dict) else {}
-            areas.append({"name": str(a["name"]).strip(), "summary": str(a.get("summary", "")).strip(),
+            name = str(a["name"]).strip()
+            known = [b["name"] for b in base["areas"]]
+            match = next((k for k in known if k.lower() == name.lower() or k.lower() in name.lower()), None)
+            if known and not match:
+                continue                               # not one of the compared candidates
+            areas.append({"name": match or name, "summary": str(a.get("summary", "")).strip(),
                           "score": _num(a.get("score")) or 0,
                           "by_priority": {k: _num(v) or 0 for k, v in bp.items() if k in pri}})
     ruled += base["ruled_out"]                         # everything the code rules caught, too
