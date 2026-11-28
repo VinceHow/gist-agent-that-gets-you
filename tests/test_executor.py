@@ -40,3 +40,22 @@ def test_guardrail_action_text():
     from app.core.guardrails import is_irreversible
     assert is_irreversible(holo._action_text(d), load_pack("house"))
     assert not holo._action_text({"tool_reqs": [{"tool_name": "scroll_web", "args": {}}]})
+
+
+def test_scout_emits_done_and_tiles():
+    pack = load_pack("house")
+    run = new_run()
+    asyncio.run(executor.run_scout(run, pack, "move city with a family"))
+    evs = read_events(run)
+    assert evs[-1]["type"] == "scout.done" and {"facts", "candidates", "ranges"} <= set(evs[-1]["data"])
+    assert any(e["type"] == "agent.started" for e in evs)
+
+
+def test_plan_skips_scout_and_top_has_evidence():
+    pack = load_pack("house")
+    run = new_run()
+    asyncio.run(executor.run_plan(run, pack, Intent(pack="house")))
+    evs = read_events(run)
+    assert all(p["stage"] != "scout" for p in evs[0]["data"]["plan"])
+    syn = next(e for e in evs if e["type"] == "synthesis")["data"]
+    assert all("evidence" in t for t in syn["top"])

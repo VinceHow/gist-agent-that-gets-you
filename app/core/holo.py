@@ -124,7 +124,11 @@ class HoloRun:
         try:
             self._handle = await self._client.start_session(tools=[ask], **params)
         except Exception:
-            self._handle = await self._client.start_session(**params)
+            try:
+                self._handle = await self._client.start_session(**params)
+            except Exception:   # agents without a web environment refuse the start_url override
+                overrides.pop("agent.environments[kind=web].start_url", None)
+                self._handle = await self._client.start_session(**params)
         self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
         self._pump = asyncio.create_task(self._run())
 
