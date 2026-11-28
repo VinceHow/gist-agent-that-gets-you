@@ -122,7 +122,7 @@ def test_survey_ranges_clamped_to_pack():
     b = next(q for q in s["questions"] if q["dimension"] == "budget")
     assert (b["min"], b["max"], b["default"]) == (250000, 600000, 380000)
     c = next(q for q in s["questions"] if q["dimension"] == "commute_max")
-    assert (c["min"], c["max"]) == (20, 60)
+    assert (c["min"], c["max"]) == (20, 75)
 
 
 def test_survey_model_grounds_and_keeps_all(monkeypatch):
