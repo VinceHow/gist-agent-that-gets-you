@@ -99,8 +99,9 @@ From their goal, write the whole journey as JSON:
   someone (a viewing, a test drive, availability, a quote): action_title like "Request a test drive: {title}",
   action_task opens the pick's page and fills the real enquiry form with {contact_name}, {contact_email},
   {contact_phone} and "{message}", and must STOP before the final send and ask for approval; calendar true only if
-  it means meeting in person; message is a short polite note (may use {slots} if calendar). kind "checkout" when
-  the next step is buying a product online: action_title like "Buy {title}", variant lists what must be chosen on
+  it means meeting in person; message is a short polite note (may use {slots} if calendar). kind "checkout" ONLY when
+  the next step is buying goods shipped to their address (set ships_to_address true); never for anything with a
+  date or time slot (a stay, travel, tickets, a table, an appointment): that is "request" or "open": action_title like "Buy {title}", variant lists what must be chosen on
   the product page (e.g. label "Size" from the dimension that asks their size; ask for it as a dimension), and
   leave action_task empty (checkout is handled for them, with a Pay gate). kind "open" ONLY when the sole way to
   contact is messaging a private seller on a marketplace that needs the person's own login: nothing is sent for
@@ -168,7 +169,7 @@ SCHEMA = {"type": "object", "properties": {
         "required": ["key", "label", "from", "kind"]}},
     "act": {"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["request", "checkout", "open"]},
-        "calendar": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
+        "calendar": {"type": "boolean"}, "ships_to_address": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
         "message": {"type": "string"},
         "variant": {"type": "array", "items": {"type": "object", "properties": {
             "label": {"type": "string"}, "dimension": {"type": "string"}}, "required": ["label", "dimension"]}}},
@@ -457,6 +458,9 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                      for x in sources if x.get("stage") in ("listing", "check")}
     account_only = bool(listing_hosts) and all(any(h == m or h.endswith("." + m) for m in ACCOUNT_ONLY)
                                                for h in listing_hosts)
+    if a.get("kind") == "checkout" and a.get("ships_to_address") is not True:
+        a = {**a, "kind": "open", "action_title": "Ask about {title}", "action_task": "", "variant": []}
+        #                                               paying is only for goods posted to them; else an enquiry
     if a.get("kind") == "open" and not account_only:   # a site with a public form: still offer the enquiry
         a = {**a, "kind": "request", "action_title": a.get("action_title") or "Ask about {title}",
              "action_task": a.get("action_task") or ("Open the pick's page and fill its enquiry or contact form with "
