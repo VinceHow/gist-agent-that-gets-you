@@ -25,7 +25,7 @@ export const shoeData = {
     { id: 's1', widget: 'slider', dimension: 'budget', prompt: 'What’s the most you’d spend?', why: 'Most stability shoes sit between £90 and £150.', min: 60, max: 200, step: 5, unit: '£', default: 120 },
     { id: 's2', widget: 'this_or_that', dimension: 'feel', prompt: 'Which matters more on long runs?', why: 'Cushioned shoes are heavier; light ones feel faster but give less support.', options: ['Soft and cushioned', 'Light and quick'] },
     { id: 's3', widget: 'choice', dimension: 'surface', prompt: 'Where will you mostly run?', why: 'Road and trail shoes have different grip and protection.', options: ['Road', 'Trail', 'A mix'] },
-    { id: 's4', widget: 'toggle_set', dimension: 'deal_breakers', prompt: 'Any of these a hard no?', why: 'We filter these out before you see anything.', options: ['Heel drop over 10 mm', 'No returns after running', 'Over 300 g'] },
+    { id: 's4', widget: 'toggle_set', dimension: 'deal_breakers', prompt: 'Any of these you’d love, or rule out?', why: 'We filter these out before you see anything.', options: ['Heel drop over 10 mm', 'No returns after running', 'Over 300 g'] },
     { id: 's5', widget: 'rank', dimension: 'priorities', prompt: 'Put these in your order.', why: 'When shoes tie, this breaks it.', options: ['Support', 'Cushioning', 'Weight', 'Price'] },
   ],
   playback: {

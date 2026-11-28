@@ -60,7 +60,6 @@ def test_build_reports_errors():
     d["dimensions"] = d["dimensions"][:2]
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert pack is None and any("https" in e for e in errs) and any("mystery" in e for e in errs)
-    assert any("4-7 dimensions" in e for e in errs)
 
 
 def test_plan_journey_retries_then_falls_back(monkeypatch):

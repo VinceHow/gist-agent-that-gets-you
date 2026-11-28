@@ -1,7 +1,7 @@
 // Gist web client. Domain-free: everything shown comes from the API.
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
-import { WIDGETS } from '/web/widgets.js';
+import { WIDGETS, isRuleOut } from '/web/widgets.js';
 import { micButton, micSupported, speakButton } from '/web/voice.js';
 import { createMascot } from '/web/mascot.js';
 
@@ -304,7 +304,7 @@ function screenScout(scoutRun) {
       if (state.screen !== 'scout') return;
       await new Promise((r) => setTimeout(r, FAST ? 200 : 1200));
       caption.style.transition = 'opacity .4s ease'; caption.style.opacity = '0';
-      await mascot.land('Your questions are ready!', FAST ? 500 : 1500);
+      await mascot.land((surveyReady.questions || []).length ? 'Your questions are ready!' : 'Nothing to ask: you said it all!', FAST ? 500 : 1500);
       if (visited.scout !== el || state.screen !== 'scout') return;
       screenSurvey(surveyReady);
     };
@@ -556,12 +556,12 @@ function buildWidget(inv) {
       break;
     }
     case 'toggle_set': {
+      // A list of things to love or rule out gets like / hard-no chips: {option: "nice"|"no"}.
+      if (isRuleOut(inv)) return WIDGETS.tristate(inv, widgetCtx);
       const picked = new Set(Array.isArray(inv.default) ? inv.default : []);
       let none = false;
-      // A list of things to rule out marks each pick with a cross, not a tick.
-      const rulesOut = isRuleOut(inv);
-      const mark = rulesOut ? '✕' : '✓';
-      const wrap = h('div', { class: 'chips' + (rulesOut ? ' rules-out' : '') });
+      const mark = '✓';
+      const wrap = h('div', { class: 'chips' });
       const draw = () => {
         wrap.replaceChildren(
           ...(inv.options || []).map((o) => h('button', {
@@ -735,8 +735,7 @@ async function mountMap(inv, mapEl, input, pin) {
 }
 
 // ---------------------------------------------------------------- screen 3: survey
-// A question whose picks are things to rule out (deal-breakers): its picks get a cross and read as "no …".
-const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+// A question whose picks are things to rule out (deal-breakers) reads as "no …"; its likes read as "love …".
 const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 // A short phrase for an answer, for the reply line and the brief sentence. Domain-free: it reads only the value's shape.
 function phraseOf(inv, v) {
@@ -756,6 +755,11 @@ function phraseOf(inv, v) {
     if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
     if ('min' in v && 'max' in v) return inv.widget === 'slider' ? `about ${fmtNum((v.min + v.max) / 2, unit)}` : `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
     if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    if (isRuleOut(inv)) {
+      const of = (k) => Object.keys(v).filter((o) => v[o] === k).map(lowerFirst);
+      const bits = [...of('must'), ...of('nice')].map((o) => 'love ' + o).concat(of('no').map((o) => 'no ' + o));
+      return bits.length ? clip(bits.slice(0, 3).join(', ') + (bits.length > 3 ? '…' : '')) : '';
+    }
     const keen = Object.entries(v).filter(([, x]) => x === true || x === 'must' || x === 'yes').map(([k]) => k);
     return keen.length ? clip(keen.slice(0, 3).join(', ')) : '';
   }
@@ -799,6 +803,7 @@ function syncBrief(key) {
 
 function screenSurvey(survey) {
   const qsList = survey.questions || [];
+  if (!qsList.length) return skipSurvey();
   const widgets = qsList.map((inv) => ({ inv, ...buildWidget(inv) }));
   briefPhrases.clear(); briefNew = null;
   briefOrder = qsList.map((inv) => inv.id);
@@ -847,7 +852,7 @@ function screenSurvey(survey) {
   const count = h('span', { class: 'q-count' });
   const nextBtn = h('button', { class: 'btn lg', type: 'button', 'data-redo': 'Play it back', onclick: () => next() }, 'Next');
   const head = h('div', { class: 'survey-head' },
-    h('h1', {}, 'Confirm your plan'),
+    h('h1', {}, 'A few questions first'),
     survey.intro && h('p', { class: 'survey-intro' }, survey.intro));
 
   const go = (i) => {
@@ -858,7 +863,7 @@ function screenSurvey(survey) {
     at = i;
     cards.forEach((c, j) => { c.hidden = j !== i; });
     backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
-    count.textContent = `${i + 1} of ${total}`;
+    count.textContent = qCount(i, total);
     mascot.hop();
     nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
     cards[i].classList.remove('enter'); void cards[i].offsetWidth; cards[i].classList.add('enter');
@@ -896,6 +901,7 @@ function screenSurvey(survey) {
     mascotSlot,
     h('div', { class: 'survey-main' },
       head,
+      saidRow(survey.given),
       cards,
       h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)));
 
@@ -916,6 +922,26 @@ function screenSurvey(survey) {
   el.mascotSlot = mascotSlot;
   go(0);
   show(el, 'survey');
+}
+// What the goal already settled: shown above a short survey, so the questions left read as the last few.
+function saidRow(lines) {
+  const items = (lines || []).filter(Boolean);
+  if (!items.length) return null;
+  return h('div', { class: 'survey-given', 'data-slot': 'given' }, h('span', { class: 'given-label' }, 'You said'),
+    h('ul', { class: 'given-chips' }, items.map((t) => h('li', {}, unmask(t)))));
+}
+// "2 of 3"; a single question needs no counter.
+function qCount(i, total) {
+  return total <= 1 ? 'Just this one' : `${i + 1} of ${total}`;
+}
+// Nothing worth asking: straight to the brief, which still plays the goal back so any line can be fixed before Go.
+async function skipSurvey() {
+  show(h('section', { class: 'screen words' }, h('h1', { class: 'sr-only' }, 'Putting it into words'),
+    h('div', { class: 'words-stage' }, h('div', { class: 'words-box', role: 'status' }, h('span', {}, 'Putting it into words…')))), 'brief');
+  try {
+    const pb = await api('POST', `/api/session/${state.session}/answers`, { answers: [] });
+    goPlayback(pb && pb.headline ? pb : null);
+  } catch (e) { goPlayback(null); }
 }
 let surveyKeys = null;
 document.addEventListener('keydown', (e) => { if (state.screen === 'survey' && surveyKeys) surveyKeys(e); });
@@ -968,14 +994,20 @@ async function goPlayback(given) {
   };
   const prios = (pb.priorities || []).filter(Boolean);
   const nos = (pb.deal_breakers || []).filter(Boolean);
+  const loves = (pb.nice_to_haves || []).filter(Boolean);
   const f = pb.focus && Array.isArray(pb.focus.items) && pb.focus.items.length ? pb.focus : null;
-  // Left: the details (what matters, where we'll look first). Right: the hard nos, when there are any.
+  // Left: the details (what matters, where we'll look first). Right: what they'd love and the hard nos, when there are any.
+  const said = (pb.given || []).filter(Boolean);   // what the goal already settled: never asked, played back
   const left = h('div', { class: 'pb-side left' },
+    said.length > 0 && h('div', { class: 'pb-group', 'data-slot': 'given' }, h('h2', {}, 'You said'),
+      listOf('ul', 'pb-given', 'given', said, false)),
     prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
       listOf('ol', 'pb-prios', 'priorities', prios, true)),
     f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
       listOf('ul', 'pb-areas', f.field || 'focus', f.items, false)));
   const right = h('div', { class: 'pb-side right' },
+    loves.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'You’d love'),
+      listOf('ul', 'pb-loves', 'nice_to_haves', loves, false)),
     nos.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'Hard nos'),
       listOf('ul', 'pb-nos', 'deal_breakers', nos, false)));
   const perch = h('div', { class: 'pb-perch', 'aria-hidden': 'true' });

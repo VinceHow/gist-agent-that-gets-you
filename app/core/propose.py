@@ -7,7 +7,7 @@ Domain-free. Hard rules are enforced here in code, not only in the prompt:
 from __future__ import annotations
 import asyncio, json, re
 
-from app.core.engine import _fmt, derive
+from app.core.engine import NICE_KEY, _fmt, derive
 from app.core.intent import Intent
 from app.core.model import call_model
 
@@ -49,6 +49,7 @@ def _num(x):
 def _brief_lines(pack, intent: Intent) -> list[str]:
     derive(pack, intent)
     lines = list(intent.priorities) + list(intent.deal_breakers) + list(intent.trade_offs)
+    lines += [f"Nice to have: {x}" for x in intent.values.get(NICE_KEY) or []]      # likes rank, never filter
     for d in pack.dimensions:
         if d.id in intent.values and d.kind not in ("rank",):
             lines.append(f"{d.label}: {_fmt(intent.values[d.id], d.unit)}")

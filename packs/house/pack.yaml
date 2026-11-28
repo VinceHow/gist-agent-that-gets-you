@@ -66,8 +66,8 @@ scripted:
   - id: q-breakers
     widget: toggle_set
     dimension: deal_breakers
-    prompt: Any of these a hard no?
-    why: Hard nos are filtered out before you ever see a listing.
+    prompt: Any of these you’d love, or rule out?
+    why: What you’d love helps the ranking; hard nos are filtered out before you ever see a listing.
     options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]
   - id: q-budget
     widget: slider

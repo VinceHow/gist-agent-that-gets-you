@@ -231,7 +231,7 @@ async def playback(sid: str):
 async def go(sid: str, body: GoIn | None = None):
     s = _session(sid)
     if body and body.edits:
-        s.intent = sessions.apply_edits(s.intent, body.edits)
+        s.intent = sessions.apply_edits(s.intent, body.edits, s.pack)
     mode = body.mode if body else "live"
     if mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")

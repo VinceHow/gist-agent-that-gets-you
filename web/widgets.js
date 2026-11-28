@@ -231,31 +231,37 @@ const YES_NO = [
   { key: 'no', label: 'No', icon: '✕' },
 ];
 const isYesNo = (inv) => /^\s*(do|does|did|is|are|was|will|would|can|could|should|must|have|has|need|shall)\b/i.test(String(inv.prompt || ''));
-// A list of things to rule out (deal-breakers, hard nos) is one tap per option: a cross, or nothing. No cycling.
-const RULE_OUT = [
+// A list of things to love or rule out (deal-breakers, hard nos): one tap is a like, two a hard no, three clears it.
+const LIKE_NO = [
   { key: 'none', label: 'Not set', icon: '' },
+  { key: 'nice', label: 'Love it', icon: '♥' },
   { key: 'no', label: 'Hard no', icon: '✕' },
 ];
-const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+export const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
 export function tristate(inv) {
-  const TRI = isRuleOut(inv) ? RULE_OUT : isYesNo(inv) ? YES_NO : TRI3;
+  const likes = isRuleOut(inv);
+  const TRI = likes ? LIKE_NO : isYesNo(inv) ? YES_NO : TRI3;
   const st = new Map((inv.options || []).map((o) => [o, 0]));
   const d = inv.default;
-  const IDX = TRI === RULE_OUT ? { no: 1 } : TRI === YES_NO ? { must: 1, nice: 1, no: 2 } : { must: 1, nice: 2, no: 3 };
-  if (d && typeof d === 'object') {
+  const IDX = likes ? { must: 1, nice: 1, no: 2 } : TRI === YES_NO ? { must: 1, nice: 1, no: 2 } : { must: 1, nice: 2, no: 3 };
+  if (Array.isArray(d)) d.forEach((o) => st.has(o) && st.set(o, IDX.no));      // a plain list of hard nos
+  else if (d && typeof d === 'object') {
     for (const [k, x] of Object.entries(d)) {
       if (Array.isArray(x) && IDX[k]) x.forEach((o) => st.has(o) && st.set(o, IDX[k]));       // {must:[], nice:[], no:[]}
       else if (st.has(k) && IDX[String(x).toLowerCase()]) st.set(k, IDX[String(x).toLowerCase()]);   // {option: state}
     }
   }
-  const legend = h('div', { class: 'tri-legend', 'aria-hidden': 'true' },
-    TRI.slice(1).map((t) => h('span', { class: `tri-key ${t.key}` }, h('i', {}, t.icon), t.label)), h('span', { class: 'tri-tip' }, TRI.length > 2 ? 'tap to cycle' : 'tap to mark'));
-  const wrap = h('div', { class: 'tri-chips' });
+  const tip = likes ? 'Tap once if you’d love it, twice if it’s a no' : 'tap to cycle';
+  const legend = h('div', { class: 'tri-legend' + (likes ? ' likes' : ''), 'aria-hidden': 'true' },
+    TRI.slice(1).map((t) => h('span', { class: `tri-key ${t.key}` }, h('i', {}, t.icon), t.label)), h('span', { class: 'tri-tip' }, tip));
+  const wrap = h('div', { class: 'tri-chips' + (likes ? ' likes' : ''), role: 'group', 'aria-label': likes ? tip : 'Sort these' });
   const body = comp('tristate', 'tristate', {}, legend, wrap);
+  const nextLabel = (i) => TRI[(i + 1) % TRI.length].label.toLowerCase();
   const chip = (o) => {
     const s = TRI[st.get(o)];
     const b = h('button', {
-      type: 'button', class: `tri-chip ${s.key}`, 'data-state': s.key, 'aria-label': `${o}: ${s.label}. Press to change.`,
+      type: 'button', class: `tri-chip ${s.key}`, 'data-state': s.key,
+      'aria-label': `${o}: ${s.label}. Press to change to ${nextLabel(st.get(o))}.`,
       onclick: () => { st.set(o, (st.get(o) + 1) % TRI.length); const nb = chip(o); b.replaceWith(nb); nb.focus(); nb.classList.add('pop'); answered(body); },
     }, h('span', { class: 'tri-icon' }, s.icon), h('span', { class: 'tri-text' }, o), s.key !== 'none' && h('span', { class: 'tri-tag' }, s.label));
     return b;
@@ -266,7 +272,7 @@ export function tristate(inv) {
     getValue: () => {      // {option: "must"|"nice"|"no"}; untouched options are left out
       const out = {};
       for (const [o, i] of st) if (i) out[o] = TRI[i].key;
-      return out;
+      return likes && !Object.keys(out).length ? [] : out;     // nothing marked: an empty list, as before
     },
   };
 }

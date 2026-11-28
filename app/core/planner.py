@@ -58,11 +58,19 @@ SYSTEM = """You plan how a team of browser agents will get a real person's job d
 From their goal, write the whole journey as JSON:
 - title (2-4 words) and goal (one line, in their terms). persona: situation (one sentence from the goal only; never
   invent names, say "you"), opening (the goal as they'd say it), city (if one is named or obvious, else "").
-- dimensions: 4-7 things to ask them, the ones that change what the agents search and how they rank. Each has
+- dimensions: the things that change what the agents search, which sites they use, how they rank, or what they
+  act on. First list what their goal, what we know about them and the first look already settle, each as a
+  dimension with given true and default set to exactly what they said (a budget, a size, a place, a date, a fit, how
+  they use it); a given dimension is never asked, it is played back to them as "You said" and the agents use it.
+  Then ask (given false) a question only when it earns its place: nothing above settles it, and its answer would
+  genuinely change the search, the sites, the ranking or the action and meaningfully narrow the options. Judge each
+  question by how much its answer changes the result; there is no target number. Never ask something already
+  settled, and never ask for the sake of asking: if nothing is worth asking, ask nothing (the brief still plays
+  the goal back for them to correct). Put the highest-value questions first. Each has
   id (snake_case), label, kind (number|choice|rank|bool|place|text), hint (widget: slider for numbers,
-  this_or_that for a two-way choice, choice for 3+, rank to order 4-6 options, toggle_set for deal-breakers,
+  this_or_that for a two-way choice, choice for 3+, rank to order 4-6 options, toggle_set for likes and deal-breakers (the person marks each option as one they'd love or a hard no; id it deal_breakers),
   map_pin for a place, text otherwise; richer ones when they fit better: budget_band for a money ceiling,
-  points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
+  points to weigh priorities, tristate for must-haves vs nice-to-haves vs hard nos, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
   travel time, when for ANY timing or deadline question: 3-5 chips you write for this goal (a trip: "This
   weekend" / "Next weekend" / "In a month"; a move: "As soon as possible" / "Within 3 months"), plus an optional
@@ -70,7 +78,9 @@ From their goal, write the whole journey as JSON:
   short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said, realistic for what is actually being bought or booked; money
   in whole units of the currency, never in thousands: write 400000, not 400 or "400k"), plus prompt (one warm
-  question) and why (one line).
+  question) and why (one line saying what the answer changes, e.g. "This decides which listings we keep"). A
+  likes-and-deal-breakers prompt asks both ways in plain words: which they'd love and which are a no, never only
+  "hard no".
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
@@ -143,6 +153,19 @@ def _https(url: str) -> bool:
     return u.scheme == "https" and "." in (u.netloc or "") and " " not in url
 
 
+def _given_value(d: dict):
+    """What the goal already said for a given dimension, as a value the rest reads like an answer."""
+    v = d.get("default")
+    if isinstance(v, str):
+        v = v.strip()
+        n = _num(v)
+        if d.get("kind") == "number" and n is not None:
+            v = int(n) if n.is_integer() else n
+    elif isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return None if v in (None, "") or isinstance(v, bool) else v
+
+
 def _examples() -> str:
     """Format examples only: neutral, made-up journeys that are not what people will ask for on the day."""
     out = []
@@ -162,7 +185,7 @@ SCHEMA = {"type": "object", "properties": {
         "role": {"type": "string", "enum": ["destination", "search_area", "other"]},
         "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
         "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
-        "prompt": {"type": "string"}, "why": {"type": "string"}, "examples": LIST},
+        "prompt": {"type": "string"}, "why": {"type": "string"}, "examples": LIST, "given": {"type": "boolean"}},
         "required": ["id", "label", "kind", "hint", "prompt", "why"]}},
     "candidates": {"type": "object", "properties": {"label": {"type": "string"}, "seed": LIST},
                    "required": ["label", "seed"]},
@@ -271,13 +294,30 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     errs: list[str] = []
     max_secs = int(min(240, 60 * float(budget.get("max_minutes", 4))))
 
-    dims, scripted, seen, roles = [], [], set(), {}
+    dims, scripted, seen, roles, given = [], [], set(), {}, {}
     for d in raw.get("dimensions") or []:
         did = _slug(d.get("id") or d.get("label"))
         if did in seen or did in RUN_PLACEHOLDERS:
             errs.append(f"dimension id {did!r} repeats or clashes with a placeholder")
             continue
         kind, hint = d.get("kind"), d.get("hint")
+        if d.get("given") is True:                # already settled by the goal: a value, never a question
+            v = _given_value(d)
+            if kind not in KINDS:
+                errs.append(f"dimension {did}: bad kind {kind}")
+            elif v is None:
+                errs.append(f"dimension {did} is given: set default to exactly what they said")
+            else:
+                lo, hi = _num(d.get("min")), _num(d.get("max"))
+                dims.append(Dimension(id=did, label=str(d.get("label") or did), kind=kind,
+                                      hint=hint if hint in WIDGETS else "text", unit=_unit(d.get("unit")),
+                                      options=[str(o).strip() for o in d.get("options") or [] if str(o).strip()],
+                                      min=lo, max=hi))
+                if kind == "place":
+                    roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
+                given[did] = v
+                seen.add(did)
+            continue
         opts = [str(o).strip() for o in d.get("options") or [] if str(o).strip()]
         words = f"{d.get('label', '')} {d.get('prompt', '')}".lower()
         if hint == "when" or (hint in ("text", "choice") and TIMING.search(words)):
@@ -293,6 +333,8 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             continue
         if hint == "this_or_that" and len(opts) != 2:
             hint = "choice"
+        if not str(d.get("why") or "").strip():
+            errs.append(f"dimension {did}: say in why what its answer changes")
         inv = {"id": f"q-{did}", "widget": hint, "dimension": did,
                "prompt": str(d.get("prompt") or d.get("label")).strip(), "why": str(d.get("why") or "").strip()}
         lo, hi = _num(d.get("min")), _num(d.get("max"))
@@ -333,8 +375,8 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     if len(free) > 1:
         errs.append(f"at most one free-text question per survey; {free} are text: give the others options "
                     f"(choice, toggle_set, tristate, when...)")
-    if not 4 <= len(dims) <= 8:
-        errs.append(f"need 4-7 dimensions, got {len(dims)}")
+    if len(dims) > 10:
+        errs.append(f"at most 10 dimensions (given and asked), got {len(dims)}")
 
     allowed = RUN_PLACEHOLDERS | seen
     sources, ids = [], set()
@@ -402,11 +444,14 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     cands = raw.get("candidates") or {}
     pool = {str(c).lower() for c in list(cands.get("seed") or []) + list((scout or {}).get("candidates") or [])}
     for d in dims:                     # choosing among the candidates is the agent's job: no question asks it
+        if d.id in given:
+            continue
         if d.options and len({o.lower() for o in d.options} & pool) >= 2:
             d.from_scout, d.options = True, []
             scripted = [q for q in scripted if q["dimension"] != d.id]
-    if not 3 <= len(scripted) <= 8:
-        errs.append(f"need 4-7 questions that are not a pick among the candidates, got {len(scripted)}")
+    # How many questions is the plan's judgement (only those worth asking, possibly none); only a sane ceiling here.
+    if len(scripted) > 8:
+        errs.append(f"at most 8 questions, got {len(scripted)}: keep only those whose answer changes the result")
     seed = [str(c) for c in (scout or {}).get("candidates") or [] if str(c).strip()] or \
            [str(c) for c in cands.get("seed") or [] if str(c).strip()]
     if not seed:
@@ -509,7 +554,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
 
     persona = raw.get("persona") or {}
     city = str(persona.get("city") or "").strip()
-    defaults = _defaults(dims, scripted, city, errs)
+    defaults = {**_defaults([d for d in dims if d.id not in given], scripted, city, errs), **given}
     used = set()
     for src in sources:
         used |= _placeholders(src["task"])
@@ -529,7 +574,8 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     name = f"plan_{_slug(title)}_{hashlib.sha1(goal.encode()).hexdigest()[:6]}"
     pack = Pack(name=name, title=title, goal=str(raw.get("goal") or goal).strip(),
                 persona={"name": "you", "situation": str(persona.get("situation") or goal),
-                         "opening": str(persona.get("opening") or goal), "city": city, "defaults": defaults},
+                         "opening": str(persona.get("opening") or goal), "city": city, "defaults": defaults,
+                         **({"given": given} if given else {})},
                 dimensions=dims, scripted=scripted, sources=sources,
                 task_template=TASK_TEMPLATE.replace("{role}", str(raw.get("role") or "someone").strip()),
                 synthesis=str(raw.get("synthesis") or "Rank against the brief: deal-breakers first, then priorities."),
@@ -576,7 +622,7 @@ def generic_plan(goal: str) -> Pack:
                 {"id": "q-priorities", "widget": "rank", "dimension": "priorities", "prompt": "Put these in order.",
                  "why": "This breaks ties.", "options": ["Price", "Quality", "Reviews", "Speed"]},
                 {"id": "q-deal_breakers", "widget": "toggle_set", "dimension": "deal_breakers",
-                 "prompt": "Any hard nos?", "why": "Filtered before you see anything.",
+                 "prompt": "Any you’d love, or rule out?", "why": "Loves help the ranking; hard nos are filtered out.",
                  "options": ["Poor reviews", "Long delivery", "No returns"]}]
     sources = [{"id": "scout", "stage": "scout", "lens": "First look", "name": "Web search", "url": "https://www.bing.com/",
                 "agent": SCOUT_AGENT, "max_seconds": 90,

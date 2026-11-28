@@ -126,8 +126,13 @@ async def _fb_run_scout(run_id: str, pack: Pack, goal: str) -> None:
 
 
 def _fb_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
-    return {"title": pack.title, "intro": pack.goal, "questions": [dict(q) for q in pack.scripted],
-            "grounded_in": list((scout or {}).get("facts", []))}
+    out = {"title": pack.title, "intro": pack.goal, "questions": [dict(q) for q in pack.scripted],
+           "grounded_in": list((scout or {}).get("facts", []))}
+    said = [f"{pack.dimension(k).label}: {_words(v)}" for k, v in ((pack.persona or {}).get("given") or {}).items()
+            if pack.dimension(k) is not None]
+    if said:
+        out["given"] = said
+    return out
 
 
 async def classify(goal: str, packs: list[str]) -> str:
@@ -252,9 +257,14 @@ def session_scout(s: "Session") -> dict | None:
     return scout_result(s)[1] if s.scout_run else None
 
 
-def apply_edits(intent: Intent, edits: dict) -> Intent:
+def apply_edits(intent: Intent, edits: dict, pack: Pack | None = None) -> Intent:
     e = _engine()
-    return e.apply_edits(intent, edits) if e else _fb_edits(intent, edits)
+    if not e:
+        return _fb_edits(intent, edits)
+    intent = e.apply_edits(intent, edits)
+    if pack is not None and hasattr(e, "apply_given_edits"):   # "You said" lines map back to their values
+        intent = e.apply_given_edits(pack, intent, edits)
+    return intent
 
 
 def progress(pack: Pack, intent: Intent) -> dict:

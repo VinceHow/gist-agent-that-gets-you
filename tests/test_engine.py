@@ -307,3 +307,26 @@ def test_when_answer_becomes_a_brief_line_and_a_value():
     assert _answer(pack, keys={"choice": "By a date", "date": "2026-12-28"}).values["keys"] == "by 28 Dec"
     j = _answer(pack, keys={"choice": "As soon as possible"})
     assert j.values["keys"] == "As soon as possible"
+
+
+def test_likes_and_hard_nos_on_one_list():
+    """The love-it / hard-no chips send {option: "nice"|"no"}: likes rank, hard nos filter; a plain list still works."""
+    from app.core import propose
+    pack = load_pack("house")
+    i = _answer(pack, deal_breakers={"A garden nearby": "nice", "Leasehold": "no"})
+    assert i.deal_breakers == ["No: Leasehold"]
+    assert i.values["_nice_to_haves"] == ["A garden nearby"]
+    assert propose._breaker_words(pack, i) == ["Leasehold"]
+    assert "Nice to have: A garden nearby" in propose._brief_lines(pack, i)
+    pb = asyncio.run(engine.playback(pack, i))
+    assert pb["nice_to_haves"] == ["A garden nearby"] and pb["deal_breakers"] == ["No: Leasehold"]
+    # a like removed on the brief stays removed when the intent is derived again
+    engine.apply_edits(i, {"nice_to_haves": []})
+    engine.derive(pack, i)
+    assert i.values["_nice_to_haves"] == []
+    # the older answer, a plain list of hard nos, reads as before
+    old = _answer(pack, deal_breakers=["On a main road", "Leasehold"])
+    assert old.deal_breakers == ["No: On a main road", "No: Leasehold"] and not old.values.get("_nice_to_haves")
+    # nothing marked arrives as an empty list: no hard nos, no likes
+    none = _answer(pack, deal_breakers=[])
+    assert none.deal_breakers == [] and not none.values.get("_nice_to_haves")

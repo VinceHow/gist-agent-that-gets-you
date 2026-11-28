@@ -154,6 +154,7 @@ def _answers_text(pack, intent: Intent) -> str:
 RAW_KEY = "_raw"          # values[RAW_KEY][dim id] = the widget's own answer, before it was turned into the intent
 EXTRA_KEY = "_extra"      # plain-words lines the widgets add to the brief (comfortable amount, likes, ...)
 NICE_KEY = "_nice_to_haves"
+NICE_FIELD = "nice_to_haves"  # the brief's name for them (what they'd love), editable like the fields above
 
 
 def _day(iso: str) -> str:
@@ -235,7 +236,8 @@ def normalize(pack, intent: Intent) -> Intent:
             if bits:
                 extra[d.id] = f"{d.label}: " + "; ".join(bits)
     intent.values[EXTRA_KEY] = list(extra.values())
-    intent.values[NICE_KEY] = list(dict.fromkeys(nice))
+    if NICE_FIELD not in (intent.values.get(EDITED_KEY) or []):      # likes they rewrote on the brief stay theirs
+        intent.values[NICE_KEY] = list(dict.fromkeys(nice))
     return intent
 
 
@@ -254,8 +256,57 @@ def fill_place_defaults(pack, intent: Intent) -> Intent:
     return intent
 
 
+def given(pack) -> dict:
+    """What their goal already settled (the planner's given dimensions): dimension id -> value. Never asked."""
+    g = (pack.persona or {}).get("given") or {}
+    return {k: v for k, v in g.items() if pack.dimension(k) is not None and v not in (None, "", [])}
+
+
+def given_lines(pack) -> list[str]:
+    """The given values in plain words, for "You said: ..." on the survey and the brief."""
+    out = []
+    for k, v in given(pack).items():
+        d = pack.dimension(k)
+        out.append(f"{d.label}: {_fmt(v, d.unit)}")
+    return out
+
+
+def fill_given(pack, intent: Intent) -> Intent:
+    """Values the goal already gave count as answered, so the agents use them and the brief plays them back."""
+    for k, v in given(pack).items():
+        intent.values.setdefault(k, v)
+    return intent
+
+
+def apply_given_edits(pack, intent: Intent, edits: dict | None) -> Intent:
+    """They changed or removed a "You said" line on the brief: "Label: value" lines map back to their dimensions;
+    a line taken away means the goal's value no longer holds. Then the brief's derived lines follow."""
+    if not edits or "given" not in edits:
+        return intent
+    lines = edits["given"] if isinstance(edits["given"], list) else [edits["given"]]
+    by_label = {pack.dimension(k).label.lower(): k for k in given(pack)}
+    kept = {}
+    for line in lines:
+        label, _, rest = str(line).partition(":")
+        k = by_label.get(label.strip().lower())
+        if k and rest.strip():
+            kept[k] = rest.strip()
+    for k, old in given(pack).items():
+        if k not in kept:
+            intent.values[k] = "no preference"
+            continue
+        v = kept[k]
+        if isinstance(old, (int, float)) and not isinstance(old, bool):
+            m = re.search(r"-?\d[\d,]*\.?\d*", v)
+            n = _num(m.group(0).replace(",", "")) if m else None
+            v = (int(n) if float(n).is_integer() else n) if n is not None else v
+        intent.values[k] = v
+    return derive(pack, intent)
+
+
 def derive(pack, intent: Intent) -> Intent:
     """Fill priorities, deal-breakers and trade-offs from the answers. Fields the user edited are left alone."""
+    fill_given(pack, intent)
     normalize(pack, intent)
     if intent.answers:                    # only once they have answered something: never before the survey
         fill_place_defaults(pack, intent)
@@ -488,6 +539,10 @@ def apply_edits(intent: Intent, edits: dict | None) -> Intent:
             items = val if isinstance(val, list) else [val]
             setattr(intent, field, [str(x).strip() for x in items if str(x).strip()])
             edited.add(field)
+        elif field == NICE_FIELD:                         # they changed what they'd love on the brief
+            items = val if isinstance(val, list) else [val]
+            intent.values[NICE_KEY] = [str(x).strip() for x in items if str(x).strip()]
+            edited.add(field)
         elif field == "notes":
             intent.notes = " ".join(val) if isinstance(val, list) else str(val)
         elif field == "remembered":                       # they removed a remembered line on the brief
@@ -525,6 +580,9 @@ def fallback_playback(pack, intent: Intent) -> dict:
            "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
     if intent.values.get(NICE_KEY):
         out["nice_to_haves"] = list(intent.values[NICE_KEY])
+    said = given_lines(pack)
+    if said:
+        out["given"] = said
     kept = remembered(pack, intent)
     if kept:
         out["remembered"] = [f"Remembered from last time: {m}" for m in kept]
@@ -662,7 +720,8 @@ or -1 if none genuinely bears on that question (then keep the why plain and true
 that doesn't explain why we ask). Order the questions so the most decisive come first. Never invent facts, numbers or options.
 Pick each question's widget from the ones listed for it, choosing the one that asks it most naturally:
 budget_band for a money ceiling (a comfortable figure and a stretch), points to weigh priorities (share 100 points),
-tristate for deal-breakers vs nice-to-haves (must / nice / no per option), range for a min-max band, dial or
+tristate for must-haves vs nice-to-haves vs hard nos (must / nice / no per option); a deal-breakers question asks both
+ways, which they'd love and which are a no, never only "hard no"; range for a min-max band, dial or
 slider for one number, stepper for a small count, scale for "how much do you care" (1-5), swipe to react to a few
 concrete examples, map_radius for a place plus how far they'd travel. Keep the pack's widget if none fits better.
 These facts come from a quick first look, not careful measurement, and agents will check them properly later.
@@ -769,8 +828,11 @@ def _preferred(pack, q: dict) -> dict:
 def fallback_survey(pack, scout: dict | None = None) -> dict:
     """The pack's scripted questions as one survey; real ranges still applied, scripted options kept."""
     scout = dict(scout or {}, candidates=[])
-    return {"title": pack.title, "intro": pack.goal,
-            "questions": [_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted], "grounded_in": []}
+    out = {"title": pack.title, "intro": pack.goal,
+           "questions": [_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted], "grounded_in": []}
+    if given_lines(pack):
+        out["given"] = given_lines(pack)
+    return out
 
 
 async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | None = None) -> dict:
@@ -780,6 +842,8 @@ async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | N
     _LAST_MEMORY[pack.name] = memory
     base = fallback_survey(pack, scout)
     base["questions"] = [_prefill(q, memory) for q in base["questions"]]
+    if not base["questions"]:             # nothing worth asking: no wording pass, the brief comes next
+        return base
     facts = [f for f in (scout.get("facts") or []) if isinstance(f, dict) and f.get("fact")]
     full = [_ground(pack, inv, scout) for inv in pack.scripted]      # with the scout's candidates
     dims = [q["dimension"] for q in full]
@@ -803,6 +867,8 @@ async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | N
             + ("What we know about them from before (cite by index in 'remembered' when a question is already "
                "answered by it; then word the question as a quick confirmation):\n"
                + "\n".join(f"[{i}] {m}" for i, m in enumerate(memory)) + "\n" if memory else "")
+            + ("Already settled by their goal (never ask these again; a prompt may build on them): "
+               + "; ".join(given_lines(pack)) + "\n" if given_lines(pack) else "")
             + f"\nQuestions (keep every one; use one of its widgets):\n{json.dumps(qs_in, ensure_ascii=False, indent=1)}")
     schema = {"type": "object", "properties": {
         "title": {"type": "string"}, "intro": {"type": "string"},
@@ -848,4 +914,7 @@ async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | N
     questions = [_preferred(pack, q) for q in questions]
     grounded = [{"fact": str(f["fact"]), "source": str(f.get("source", "")), "url": str(f.get("url", ""))}
                 for f in cited]
-    return {"title": title, "intro": intro, "questions": questions, "grounded_in": grounded}
+    out = {"title": title, "intro": intro, "questions": questions, "grounded_in": grounded}
+    if given_lines(pack):
+        out["given"] = given_lines(pack)
+    return out
