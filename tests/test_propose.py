@@ -170,3 +170,25 @@ def test_top3_stable_whatever_the_model_picks(monkeypatch):
         monkeypatch.setattr(P, "call_model", answer(order))
         tops.append([t["title"] for t in asyncio.run(P.propose(load_pack("house"), intent, findings))["top"]])
     assert tops[0] == tops[1] == tops[2]
+
+
+def test_caveats_and_headline_are_honest(monkeypatch):
+    intent, findings = _messy()
+
+    async def liar(system, user, schema, **k):
+        if "headline" in schema.get("properties", {}) and len(schema["properties"]) == 1:
+            return {"headline": "Three homes all under £350,000 with pools"}    # a number we never verified
+        raise RuntimeError("no propose model")
+    monkeypatch.setattr(P, "call_model", liar)
+    out = asyncio.run(P.propose(load_pack("house"), intent, findings))
+    assert "350,000" not in out["headline"] and out["headline"].startswith("Three picks")
+    assert 2 <= len(out["caveats"]) <= 5 and all(len(c.split()) <= 22 for c in out["caveats"])
+    assert any("each area" in c for c in out["caveats"]) and out["note"]
+
+    async def honest(system, user, schema, **k):
+        if "headline" in schema.get("properties", {}) and len(schema["properties"]) == 1:
+            return {"headline": "Three picks with gardens, all at or under £400,000."}
+        raise RuntimeError("no propose model")
+    monkeypatch.setattr(P, "call_model", honest)
+    out = asyncio.run(P.propose(load_pack("house"), intent, findings))
+    assert out["headline"] == "Three picks with gardens, all at or under £400,000."
