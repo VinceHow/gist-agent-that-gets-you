@@ -82,6 +82,23 @@ candidates:
   seed: [Didsbury, Chorlton, Sale, Altrincham, Urmston, Prestwich, Heaton Moor, Marple]
 
 sources:
+  - id: scout-areas
+    stage: scout
+    lens: Where families look
+    name: Local guides (web search)
+    url: https://www.bing.com/
+    agent: h/web-scraper-flash
+    task: >-
+      In under a minute: which 6-8 commuter areas around the city in the goal do young families most often consider,
+      with one line each on why. Goal: {goal}
+  - id: scout-prices
+    stage: scout
+    lens: What money buys
+    name: Rightmove house price data
+    url: https://www.rightmove.co.uk/house-prices.html
+    agent: h/web-scraper-flash
+    task: >-
+      In under a minute: typical asking or sold prices for 3-bed houses in those commuter areas. Goal: {goal}
   - id: schools
     stage: area
     lens: Schools

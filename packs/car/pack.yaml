@@ -30,6 +30,8 @@ candidates:
   seed: [Skoda Octavia Estate, Toyota Corolla Touring Sports, Kia Niro, Volvo V60]
 
 sources:
+  - {id: scout-models, stage: scout, lens: What families buy, name: Web search, url: "https://www.bing.com/",
+     agent: h/web-scraper-flash, task: "In under a minute: 6 used family cars people most recommend. Goal: {goal}"}
   - {id: safety, stage: area, lens: Safety, name: Euro NCAP, url: "https://www.euroncap.com/",
      task: "For each model in {candidates}, give the Euro NCAP star rating and year."}
   - {id: listings, stage: listing, lens: Cars for sale, name: Auto Trader, url: "https://www.autotrader.co.uk/",
