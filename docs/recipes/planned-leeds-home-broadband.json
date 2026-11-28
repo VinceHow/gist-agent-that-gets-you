@@ -1,0 +1,105 @@
+{
+ "title": "Leeds home broadband",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Monthly budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 35
+  },
+  {
+   "id": "postcode",
+   "label": "",
+   "widget": "map_pin",
+   "default": "Leeds city centre"
+  },
+  {
+   "id": "speed",
+   "label": "Speed needed",
+   "widget": "choice",
+   "options": [
+    "Standard (up to 70Mb)",
+    "Fast fibre (150-300Mb)",
+    "Ultrafast (500Mb+)",
+    "Gigabit full fibre (900Mb+)"
+   ],
+   "default": "Fast fibre (150-300Mb)"
+  },
+  {
+   "id": "contract",
+   "label": "Contract length",
+   "widget": "choice",
+   "options": [
+    "1 month rolling",
+    "12 months",
+    "18 to 24 months"
+   ],
+   "default": "18 to 24 months"
+  },
+  {
+   "id": "start",
+   "label": "When you need it",
+   "widget": "when",
+   "options": [
+    "As soon as possible",
+    "Within 2 weeks",
+    "Within a month",
+    "Moving date later"
+   ],
+   "default": "As soon as possible"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Low price",
+    "Speed",
+    "Reliability and service",
+    "No price rises mid-contract",
+    "Free extras like TV or mobile deals"
+   ],
+   "default": "Low price"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Full fibre only",
+    "No mid-contract price rises",
+    "Free router included",
+    "No setup fee",
+    "Landline not required"
+   ],
+   "default": "No setup fee"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Customer service",
+   "site": "Trustpilot",
+   "url": "https://uk.trustpilot.com/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Speed and coverage",
+   "site": "Ofcom / Think Broadband",
+   "url": "https://www.thinkbroadband.com/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Deals and prices",
+   "site": "Uswitch",
+   "url": "https://www.uswitch.com/broadband/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "Home broadband in Leeds"
+}

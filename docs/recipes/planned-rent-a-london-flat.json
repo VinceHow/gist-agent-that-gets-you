@@ -1,0 +1,96 @@
+{
+ "title": "Rent a London flat",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Monthly rent",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 2000
+  },
+  {
+   "id": "bedrooms",
+   "label": "Bedrooms",
+   "widget": "choice",
+   "options": [
+    "Studio",
+    "1 bed",
+    "2 bed",
+    "3 bed"
+   ],
+   "default": "1 bed"
+  },
+  {
+   "id": "commute",
+   "label": "Work or study location",
+   "widget": "map_pin",
+   "default": "King's Cross Station, London"
+  },
+  {
+   "id": "move_in",
+   "label": "Move-in date",
+   "widget": "when",
+   "options": [
+    "As soon as possible",
+    "Within a month",
+    "In 2-3 months",
+    "Flexible"
+   ],
+   "default": "Within a month"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Low rent",
+    "Short commute",
+    "Safe area",
+    "Nightlife and food",
+    "Green space",
+    "Modern flat"
+   ],
+   "default": "Low rent"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Furnished",
+    "Pets allowed",
+    "Outside space",
+    "Washing machine",
+    "Zone 1-3 only",
+    "Ground floor only"
+   ],
+   "default": "Furnished"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Travel",
+   "site": "Google Maps",
+   "url": "https://www.google.com/maps",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Area reviews",
+   "site": "Time Out",
+   "url": "https://www.timeout.com/london",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Available flats",
+   "site": "Rightmove",
+   "url": "https://www.rightmove.co.uk/property-to-rent.html",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "Rent a flat in London"
+}

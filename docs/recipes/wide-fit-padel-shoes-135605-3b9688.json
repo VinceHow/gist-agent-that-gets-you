@@ -1,0 +1,74 @@
+{
+ "title": "Wide fit padel shoes",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "size",
+   "label": "size",
+   "widget": ""
+  },
+  {
+   "id": "width_fit",
+   "label": "width fit",
+   "widget": ""
+  },
+  {
+   "id": "style",
+   "label": "style",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Wide-foot fit reviews",
+   "site": "Padel Reviews",
+   "url": "https://www.google.com/search?q=padel+shoe+review+wide+feet",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Wide-foot fit reviews",
+   "site": "Padel Reviews",
+   "url": "https://www.google.com/search?q=padel+shoe+review+wide+feet",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Owner ratings",
+   "site": "Padel Zone / Amazon UK",
+   "url": "https://www.amazon.co.uk/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Prices and stock",
+   "site": "Padel Market UK",
+   "url": "https://www.padelmarket.co.uk/",
+   "stage": "listing",
+   "answered": true
+  }
+ ],
+ "glance_filled": [
+  "in_stock",
+  "price",
+  "rating",
+  "returns",
+  "wide_option"
+ ],
+ "from_run": "135605-3b9688",
+ "source": "real run"
+}

@@ -4,7 +4,7 @@ Writes the events in the contract as it goes (run.started, stage.started, agent.
 Domain-free: every word, site and task comes from the pack.
 """
 from __future__ import annotations
-import asyncio, json, logging, os, re, time
+import asyncio, json, logging, os, re, time, weakref
 from urllib.parse import urlparse
 
 from app.core import holo
@@ -30,16 +30,18 @@ def _min_left() -> float:
     """Below this many seconds left, don't start another stage or agent (a tenth of the cap, at most 25 s)."""
     return min(25.0, MAX_MINUTES * 60 * 0.1)       # after the deadline, how long an agent may take to hand in what it has
 CHECKIN_WAIT = 0.2 if os.environ.get("GIST_FAKE") == "1" else float(os.environ.get("GIST_CHECKIN_WAIT", "90"))
-_sems: dict[int, asyncio.Semaphore] = {}
+_sems: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _last_scout: dict[str, dict] = {}              # pack name -> latest scout.done, for {candidates}
 
 
 def _slots() -> asyncio.Semaphore:
-    """One account-wide limit on live agents, shared by every run in this process (per event loop)."""
-    loop = id(asyncio.get_running_loop())
-    if loop not in _sems:
-        _sems[loop] = asyncio.Semaphore(MAX_AGENTS)
-    return _sems[loop]
+    """One account-wide limit on live agents, shared by every run in this process (per event loop). Keyed by the
+    loop itself, weakly: a new loop never inherits a dead loop's semaphore (and its held slots) through id reuse."""
+    loop = asyncio.get_running_loop()
+    sem = _sems.get(loop)
+    if sem is None:
+        sem = _sems[loop] = asyncio.Semaphore(MAX_AGENTS)
+    return sem
 
 _live: dict[tuple[str, str], object] = {}      # (run_id, source) -> AgentRun, for replies
 
@@ -200,7 +202,8 @@ def _plan(pack, cands: list[str], budget: dict | None = None) -> list[dict]:
     return plan
 
 
-async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None):
+async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None,
+                     floor: float | None = None):
     if sem.locked():
         log_event(run_id, "agent.step", {"source": src_id, "text": "Waiting for a free agent"})
     async with sem:
@@ -208,7 +211,7 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
         own = int(seconds or src.get("max_seconds") or AGENT_SECONDS)
         if deadline is not None:
             left = deadline - time.monotonic()
-            if left < _min_left():
+            if left < (_min_left() if floor is None else floor):   # a short, deliberate cap still starts
                 _agent_error(run_id, src_id, "skipped: the run's time is used up")
                 return
             own = int(min(own, left))
@@ -769,16 +772,19 @@ def _scout_schema(pack) -> dict:
         "required": ["facts", "candidates", "ranges"]}
 
 
-async def run_scout(run_id: str, pack, goal: str) -> None:
-    """A fast look at the world before any question: a few quick agents, then one condensed picture."""
+async def run_scout(run_id: str, pack, goal: str, cap: float | None = None) -> None:
+    """A fast look at the world before any question: a few quick agents, then one condensed picture.
+    With cap, every scout agent hands in what it has after that many seconds (a past journey covers the rest)."""
     srcs = [s for s in pack.sources if s.get("stage") == "scout"]
     _meta.update({s["id"]: {"lens": s.get("lens", ""), "name": s.get("name", "")} for s in srcs})
     ctx = {"goal": goal, "city": str((pack.persona or {}).get("city") or ""), "guardrails": "\n".join(f"- {r}" for r in rules_for(pack)),
            "candidates": ", ".join((pack.candidates or {}).get("seed", []))}
     stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
     results: dict[str, dict] = {}
+    deadline = time.monotonic() + cap if cap else None
     await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, _slots(), stats, results,
-                                      seconds=int(s.get("max_seconds") or SCOUT_SECONDS))
+                                      seconds=int(min(cap or 10 ** 6, s.get("max_seconds") or SCOUT_SECONDS)),
+                                      deadline=deadline, floor=1.0 if cap else None)
                            for sid, s, task, url in _jobs(pack, srcs, ctx, SCOUT_TEMPLATE)])
     found = _findings(results, results.keys())
     seed = list((pack.candidates or {}).get("seed", []))

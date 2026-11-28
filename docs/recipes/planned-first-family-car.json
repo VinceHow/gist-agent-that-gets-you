@@ -1,0 +1,96 @@
+{
+ "title": "First family car",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 15000
+  },
+  {
+   "id": "search_area",
+   "label": "Where to search",
+   "widget": "map_radius",
+   "default": "Birmingham"
+  },
+  {
+   "id": "body",
+   "label": "Car type",
+   "widget": "choice",
+   "options": [
+    "Estate",
+    "SUV / crossover",
+    "MPV (7 seats)",
+    "Hatchback",
+    "Don't mind"
+   ],
+   "default": "SUV / crossover"
+  },
+  {
+   "id": "seats",
+   "label": "Seats needed",
+   "widget": "stepper",
+   "default": 5
+  },
+  {
+   "id": "max_mileage",
+   "label": "Max mileage",
+   "widget": "slider",
+   "unit": "miles",
+   "default": 60000
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Reliability",
+    "Boot and space",
+    "Running costs",
+    "Safety rating",
+    "Low mileage"
+   ],
+   "default": "Reliability"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Automatic gearbox",
+    "Isofix points",
+    "Diesel",
+    "Full service history",
+    "Parking sensors/camera"
+   ],
+   "default": "Isofix points"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Expert review",
+   "site": "Parkers",
+   "url": "https://www.parkers.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Reliability and safety",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Cars for sale",
+   "site": "Autotrader",
+   "url": "https://www.autotrader.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "First family car around \u00a315,000"
+}
