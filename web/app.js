@@ -3,6 +3,7 @@
 
 import { WIDGETS } from '/web/widgets.js';
 import { micButton, micSupported, speakButton } from '/web/voice.js';
+import { createMascot } from '/web/mascot.js';
 
 const qs = new URLSearchParams(location.search);
 // Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
@@ -22,6 +23,7 @@ let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
 const $right = document.getElementById('topbar-right');
+const mascot = createMascot();
 
 const state = {
   pack: null, packs: [], session: null, invitation: null, progress: { asked: 0, total: 0 },
@@ -85,6 +87,7 @@ const STEPS = [['start', 'Your goal'], ['scout', 'Homework'], ['survey', 'Questi
 const visited = {};   // step -> the screen last shown for it; a step that is not here cannot be jumped to
 function setDots(active) {
   const i = STEPS.findIndex(([k]) => k === active);
+  $dots.hidden = active === 'start';      // the steps along the top mean nothing until a journey has started
   $dots.replaceChildren(...STEPS.map(([k, label], j) => {
     const can = !!visited[k] && j !== i;
     return h('button', {
@@ -121,6 +124,9 @@ function show(screenEl, dotKey, revisit) {
   state.screen = dotKey;
   screenEl.dataset.screen = dotKey;
   setDots(dotKey);
+  syncBrief(dotKey);
+  if (dotKey === 'start') mascot.roam();
+  else if (dotKey !== 'scout') mascot.hide();
   const old = $app.firstElementChild;
   const put = () => {
     screenEl.classList.remove('leave');
@@ -219,7 +225,6 @@ function renderStart() {
   const examples = state.examples || [];
   const el = h('section', { class: 'screen center' },
     h('div', { class: 'start' },
-      h('div', { class: 'eyebrow' }, 'Say what you really want'),
       h('h1', {}, 'What are you trying to do?'),
       h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
       h('div', { class: 'goal-wrap' + (state.voice && micSupported() ? ' has-mic' : '') }, ta,
@@ -230,7 +235,6 @@ function renderStart() {
           class: 'example',
           onclick: (e) => { ta.value = text; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); },
         }, `“${text}”`))),
-      h('div', { class: 'hint' }, 'Press ', h('kbd', {}, 'R'), ' to watch the run recorded earlier today'),
     ));
   show(el, 'start');
   setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 600);
@@ -255,7 +259,6 @@ function screenScout(scoutRun) {
   if (stopStream) stopStream();
   const stagesEl = h('div', { class: 'stages scout-tiles', 'data-slot': 'agents' });
   const factsEl = h('ul', { class: 'facts-live', 'data-slot': 'facts' });
-  const status = h('div', { class: 'scout-status' }, h('span', { class: 'spinner sm' }), 'Looking around');
   const dummy = () => h('span');
   const run = { id: scoutRun, kind: 'scout', stages: new Map(), agents: new Map(), t0: Date.now(), planned: false,
     els: { stagesEl, checkpoints: h('div'), modePill: dummy(), sub: dummy(), timer: dummy(), results: dummy() } };
@@ -265,32 +268,36 @@ function screenScout(scoutRun) {
     if (visited.scout !== el) { advanced = true; clearInterval(poll); stop && stop(); return; }   // started over since
     if (state.planning && !planShownAt) return;          // the plan comes first, then the questions
     advanced = true;
-    status.replaceChildren('Your questions are ready');
-    status.classList.add('ok');
-    const readFor = planShownAt ? Math.max(0, planShownAt + (FAST ? 800 : 4500) - Date.now()) : 0;   // let the plan be read
+    // The questions' topics are the last things it thinks about before it comes down.
+    mascot.think((surveyReady.questions || []).map((q) => humanKey(q.dimension || '')).filter((w) => w && w.length < 28 && !/^(other|notes?|extra|anything else)$/i.test(w)));
+    const thinkFor = Math.max(0, thinkingSince + (FAST ? 1200 : 4200) - Date.now());
     // Move on only while this homework is still the one on the path, and only when the user is looking at it.
-    const goOn = () => {
+    const goOn = async () => {
       if (visited.scout !== el) return;
       if (state.screen !== 'scout') { setTimeout(goOn, 400); return; }
+      caption.replaceChildren(h('p', {}, 'Your questions are ready'));
+      await mascot.land('Your questions are ready!', FAST ? 500 : 1500);
+      if (visited.scout !== el || state.screen !== 'scout') return;
       screenSurvey(surveyReady);
     };
-    setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1600 : 400, readFor));
+    setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1200 : 400, thinkFor));
   };
   const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
   const memSlot = h('div', { class: 'memory-slot', 'data-slot': 'memory' });
   let planShownAt = 0;
+  // The homework happens out of sight: the mascot floats to the middle, gathers energy and thinks out loud.
+  // The plan, agent tiles and facts are still built (the questions and the run use them), just not shown.
+  const caption = h('div', { class: 'scout-caption', role: 'status' },
+    h('p', {}, 'Doing a little homework first…'),
+    state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`));
   const el = h('section', { class: 'screen scout' },
     memSlot,
-    planSlot,
-    h('div', { class: 'scout-head' },
-      h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
-      h('h1', {}, 'Doing a little homework first…'),
-      state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`),
-      status),
-    stagesEl,
-    h('div', { class: 'facts-panel' }, h('h3', {}, 'What we’re finding'), factsEl));
+    h('h1', { class: 'sr-only' }, 'Doing a little homework first'),
+    h('div', { class: 'scout-stage' }, caption));
   show(el, 'scout');
-  factsEl.append(h('li', { class: 'fact-empty' }, 'Nothing yet. The agents have just set off.'));
+  const thinkingSince = Date.now();
+  mascot.focus(['Hmm…', 'Where to start?']);
+  const thinkOf = (d) => { if (!d) return; const w = [d.lens, d.name].filter((x) => x && String(x).length < 28 && !String(x).includes('{')); if (w.length) mascot.think(w); };
 
   const seenFacts = new Set();
   const addFacts = (facts) => {
@@ -327,16 +334,19 @@ function screenScout(scoutRun) {
         const pd = ev.data || {};
         planSlot.replaceChildren(planCard(pd)); planShownAt = Date.now();
         if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
-        if (state.planning) { status.replaceChildren(h('span', { class: 'spinner sm' }), 'Writing your questions'); }
-        planSlot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        (Array.isArray(pd.lenses) ? pd.lenses : []).forEach(thinkOf);
+        if (state.planning) caption.firstChild.textContent = 'Writing your questions…';
         if (surveyReady) setTimeout(advance, 50);
         return;
       }
-      if (ev.type === 'scout.done' && state.planning) {
-        status.replaceChildren(h('span', { class: 'spinner sm' }), 'Planning how to tackle this');
+      if (ev.type === 'scout.done' && state.planning) caption.firstChild.textContent = 'Planning how to tackle this…';
+      if (ev.type === 'scout.done') {
+        scoutDone = true; addFacts(ev.data?.facts || []);
+        mascot.think((ev.data?.facts || []).map((f) => f.source).filter(Boolean));
+        setTimeout(advance, 400); return;
       }
-      if (ev.type === 'scout.done') { scoutDone = true; addFacts(ev.data?.facts || []); setTimeout(advance, (ev.data?.facts || []).length * 260 + 400); return; }
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
+      thinkOf(ev.data);
       onEvent(run, ev);
       if (ev.type === 'agent.answer') addFacts(findingFacts(ev));
     }, state.planning ? { until: 'plan.ready' } : {});
@@ -408,7 +418,9 @@ function buildWidget(inv) {
           e.currentTarget.classList.add('picked');
           e.currentTarget.closest('.qcard')?.classList.add('answered');
         },
-      }, tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : null, o));
+      }, tot && Array.isArray(inv.images) && inv.images[i] ? h('img', { class: 'tot-img', src: inv.images[i], alt: '', loading: 'lazy' }) : null,
+      tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : i < 26 ? h('span', { class: 'key-hint', 'aria-hidden': 'true' }, String.fromCharCode(65 + i)) : null,
+      tot ? h('span', { class: 'tot-label' }, o) : o));
       body = tot ? h('div', { class: 'tot' }, btns, h('span', { class: 'tot-or' }, 'or')) : h('div', { class: 'choices' }, btns);
       getValue = () => picked;
       break;
@@ -418,18 +430,49 @@ function buildWidget(inv) {
       const def = Number(inv.default ?? Math.round((min + max) / 2 / step) * step);
       const num = h('div', { class: 'big-num' });
       const range = h('input', { type: 'range', min, max, step, value: def });
+      const fuzzEl = h('div', { class: 'fuzz', 'aria-hidden': 'true' });
+      // Double-click the handle to make the answer fuzzy: a soft band either side, sent as a range.
+      let fuzzy = false;
+      let fz = 0, fzRaf = 0;          // 0 = exact, 1 = fully fuzzy; eased between so the change is smooth
+      const band = (v, k = 1) => {
+        const f = Math.max(step, Math.round((v * 0.1) / step) * step) * k;
+        return { lo: Math.max(min, v - f), hi: Math.min(max, v + f) };
+      };
       const paint = () => {
         const v = Number(range.value);
-        const pct = ((v - min) / (max - min || 1)) * 100;
-        range.style.background = `linear-gradient(to right, var(--accent) ${pct}%, var(--line) ${pct}%)`;
+        const at = (x) => ((x - min) / (max - min || 1)) * 100;
         const unit = inv.unit || '';
-        if (CURRENCY.has(unit) || !unit) num.textContent = fmtNum(v, unit);
-        else num.replaceChildren(Number(v).toLocaleString('en-GB'), h('small', {}, unit));
+        const big = (x) => (CURRENCY.has(unit) || !unit ? fmtNum(x, unit) : [Number(x).toLocaleString('en-GB'), h('small', {}, unit)]);
+        const { lo, hi } = band(v, fz);
+        // the filled bar fades out across the band instead of stopping at the handle
+        range.style.background = `linear-gradient(to right, var(--accent) ${at(lo)}%, var(--line) ${at(hi) + 0.01}%)`;
+        fuzzEl.style.left = `${at(lo)}%`; fuzzEl.style.width = `${at(hi) - at(lo)}%`;
+        wrap.style.setProperty('--fz', fz.toFixed(3));
+        wrap.classList.toggle('is-fuzzy', fuzzy);
+        if (fuzzy) {
+          const full = band(v);
+          num.replaceChildren(h('span', { class: 'about' }, 'about '), ...[big(v)].flat(),
+            h('span', { class: 'fuzz-range' }, `${fmtNum(full.lo, unit)} to ${fmtNum(full.hi, unit)}`));
+        } else num.replaceChildren(...[big(v)].flat());
       };
-      range.addEventListener('input', paint); paint();
-      body = h('div', { class: 'slider-wrap' }, num, range,
+      const ease = () => {
+        cancelAnimationFrame(fzRaf);
+        const from = fz, to = fuzzy ? 1 : 0, t0 = performance.now(), dur = 520;
+        const stepF = (now) => {
+          const p = Math.min(1, (now - t0) / dur);
+          fz = from + (to - from) * (1 - Math.pow(1 - p, 3));
+          paint();
+          if (p < 1) fzRaf = requestAnimationFrame(stepF);
+        };
+        fzRaf = requestAnimationFrame(stepF);
+      };
+      range.addEventListener('input', paint);
+      range.addEventListener('dblclick', () => { fuzzy = !fuzzy; ease(); toast(fuzzy ? 'Fuzzy: a rough range around this.' : 'Back to an exact figure.'); });
+      const wrap = h('div', { class: 'slider-wrap' }, num, h('div', { class: 'range-track' }, fuzzEl, range),
         h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, inv.unit)), h('span', {}, fmtNum(max, inv.unit))));
-      getValue = () => Number(range.value);
+      paint();
+      body = wrap;
+      getValue = () => { const v = Number(range.value); if (!fuzzy) return v; const { lo, hi } = band(v); return { min: lo, max: hi }; };
       break;
     }
     case 'rank': {
@@ -463,13 +506,16 @@ function buildWidget(inv) {
     case 'toggle_set': {
       const picked = new Set(Array.isArray(inv.default) ? inv.default : []);
       let none = false;
-      const wrap = h('div', { class: 'chips' });
+      // A list of things to rule out marks each pick with a cross, not a tick.
+      const rulesOut = isRuleOut(inv);
+      const mark = rulesOut ? '✕' : '✓';
+      const wrap = h('div', { class: 'chips' + (rulesOut ? ' rules-out' : '') });
       const draw = () => {
         wrap.replaceChildren(
           ...(inv.options || []).map((o) => h('button', {
             class: 'chip' + (picked.has(o) ? ' on' : ''),
             onclick: () => { none = false; picked.has(o) ? picked.delete(o) : picked.add(o); draw(); },
-          }, h('span', { class: 'tick' }, '✓'), o)),
+          }, h('span', { class: 'tick' }, mark), o)),
           h('button', { class: 'chip none' + (none ? ' on' : ''), onclick: () => { none = !none; picked.clear(); draw(); } },
             h('span', { class: 'tick' }, '✓'), 'None of these'));
       };
@@ -617,61 +663,191 @@ async function mountMap(inv, mapEl, input, pin) {
 }
 
 // ---------------------------------------------------------------- screen 3: survey
+// A question whose picks are things to rule out (deal-breakers): its picks get a cross and read as "no …".
+const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+// A short phrase for an answer, for the reply line and the brief sentence. Domain-free: it reads only the value's shape.
+function phraseOf(inv, v) {
+  const unit = inv.unit || '';
+  const clip = (s) => { s = String(s).trim(); return s.length > 48 ? s.slice(0, 46).trimEnd() + '…' : s; };
+  if (v == null || v === '') return '';
+  if (typeof v === 'number') return fmtNum(v, unit);
+  if (typeof v === 'string') return clip(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return '';
+    if (inv.widget === 'rank') return `${v[0]} first`;
+    if (isRuleOut(inv)) return clip('no ' + v.slice(0, 3).map(lowerFirst).join(', no ') + (v.length > 3 ? '…' : ''));
+    return clip(v.slice(0, 3).join(', ') + (v.length > 3 ? '…' : ''));
+  }
+  if (typeof v === 'object') {
+    if (v.label) return clip(v.label);
+    if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
+    if ('min' in v && 'max' in v) return inv.widget === 'slider' ? `about ${fmtNum((v.min + v.max) / 2, unit)}` : `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
+    if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    const keen = Object.entries(v).filter(([, x]) => x === true || x === 'must' || x === 'yes').map(([k]) => k);
+    return keen.length ? clip(keen.slice(0, 3).join(', ')) : '';
+  }
+  return '';
+}
+
+const SINGLE_PICK = new Set(['this_or_that', 'choice']);
+
+// The brief sentence along the bottom: grows a phrase per answer during the questions, then carries the
+// played-back headline through the run and the shortlist.
+const $brief = h('div', { class: 'brief-bar', hidden: true });
+document.body.append($brief);
+let surveyJump = null;           // the questions screen's "go to this answer", while it is up
+const briefPhrases = new Map();   // invitation id -> phrase, in question order
+let briefOrder = [];
+let briefNew = null;
+function syncBrief(key) {
+  const k = key || state.screen;
+  let label = null, kids = [];
+  if (k === 'survey') {
+    const ps = briefOrder.filter((id) => briefPhrases.get(id));
+    if (ps.length) {
+      label = 'So far';
+      ps.forEach((id, i) => {
+        if (i) kids.push(', ');
+        kids.push(h('button', { type: 'button', class: 'brief-phrase' + (id === briefNew ? ' new' : ''), title: 'Change this answer',
+          onclick: () => surveyJump && surveyJump(id) }, briefPhrases.get(id)));
+      });
+    }
+  } else if (inRun(k) && state.playback && state.playback.headline) {
+    label = 'Your brief';
+    kids = [state.playback.headline];
+  }
+  $brief.hidden = !label;
+  document.body.classList.toggle('has-brief', !!label);
+  if (label) {
+    $brief.replaceChildren(h('div', { class: 'brief-inner' }, h('span', { class: 'brief-label' }, label), h('p', { class: 'brief-text' }, kids)));
+    document.body.style.setProperty('--brief-h', `${$brief.offsetHeight}px`);   // the survey's Next row sits just above it
+  }
+}
+
 function screenSurvey(survey) {
   const qsList = survey.questions || [];
   const widgets = qsList.map((inv) => ({ inv, ...buildWidget(inv) }));
-  const cards = widgets.map(({ inv, body }, i) => h('article', { class: 'qcard', 'data-id': inv.id, style: `animation-delay:${0.06 * i}s` },
-    h('div', { class: 'qnum' }, i + 1),
-    h('div', { class: 'qmain' },
-      inv.remembered && h('span', { class: 'remembered-tag', title: unmask(inv.remembered) }, 'Remembered'),
-      h('h2', {}, inv.prompt),
-      inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
-      h('div', { class: 'widget' }, body))));
-  const submitBtn = h('button', { class: 'btn lg', 'data-redo': 'Play it back', onclick: () => submit() }, 'Play it back');
+  briefPhrases.clear(); briefNew = null;
+  briefOrder = qsList.map((inv) => inv.id);
+  const total = widgets.length;
+  let at = 0;
+  let advanceT = null;
+
+  const cards = widgets.map((w, i) => {
+    const { inv, body } = w;
+    const card = h('article', { class: 'qcard', 'data-id': inv.id, hidden: i !== 0 },
+      h('div', { class: 'qmain' },
+        inv.remembered && h('span', { class: 'remembered-tag', title: unmask(inv.remembered) }, 'Remembered'),
+        h('h2', {}, inv.prompt),
+        inv.widget === 'slider'
+          ? h('p', { class: 'why' }, h('b', {}, 'Not sure exactly? '), 'Double-click the handle to make it fuzzy.')
+          : inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
+        h('div', { class: 'widget' }, body)));
+    w.card = card;
+    // Any touch on the widget counts as an answer: reply, grow the brief, and move on for a single pick.
+    w.refresh = () => {
+      const phrase = phraseOf(inv, w.getValue());
+      if (!phrase) return false;
+      card.classList.add('answered');
+      if (briefPhrases.get(inv.id) !== phrase) { briefPhrases.set(inv.id, phrase); briefNew = inv.id; }
+      syncBrief('survey');
+      return true;
+    };
+    const touched = (e) => setTimeout(() => {
+      if (!w.refresh()) return;
+      if (SINGLE_PICK.has(inv.widget) && e.type === 'click' && e.target.closest('button') && i === at && i < total - 1) {
+        clearTimeout(advanceT);
+        advanceT = setTimeout(() => { if (at === i) go(i + 1); }, 900);
+      }
+    }, 0);
+    ['click', 'dblclick', 'input', 'change', 'keyup', 'pointerup'].forEach((t) => body.addEventListener(t, touched));
+    return card;
+  });
+
+  const missingPick = (w) => SINGLE_PICK.has(w.inv.widget) && (w.getValue() == null || w.getValue() === '');
+  const flagMissing = (w) => {
+    w.card.classList.add('missing');
+    setTimeout(() => w.card.classList.remove('missing'), 1600);
+    toast('Pick one to carry on.');
+  };
+  const backBtn = h('button', { class: 'link-btn', type: 'button', onclick: () => go(at - 1) }, '← Back');
+  const count = h('span', { class: 'q-count' });
+  const nextBtn = h('button', { class: 'btn lg', type: 'button', 'data-redo': 'Play it back', onclick: () => next() }, 'Next');
+  const head = h('div', { class: 'survey-head' },
+    h('h1', {}, survey.title || 'A few questions'),
+    survey.intro && h('p', { class: 'survey-intro' }, survey.intro));
+
+  const go = (i) => {
+    clearTimeout(advanceT);
+    if (i < 0 || i >= total) return;
+    // Some answers settle a moment after the tap (a place name looked up for a pin): read the one we leave again.
+    if (widgets[at].card.classList.contains('answered')) widgets[at].refresh();
+    at = i;
+    cards.forEach((c, j) => { c.hidden = j !== i; });
+    head.hidden = i !== 0;
+    backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
+    count.textContent = `${i + 1} of ${total}`;
+    nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
+    cards[i].classList.remove('enter'); void cards[i].offsetWidth; cards[i].classList.add('enter');
+    window.dispatchEvent(new Event('resize'));   // a map in a card that was hidden measures itself again
+    window.scrollTo({ top: 0 });
+  };
+  const next = () => {
+    if (missingPick(widgets[at])) { flagMissing(widgets[at]); return; }
+    if (at < total - 1) go(at + 1); else submit();
+  };
   const submit = async () => {
     const answers = [];
-    for (const w of widgets) {
-      const v = w.getValue();
-      const empty = v == null || v === '' && w.inv.widget !== 'text';
-      if (empty && (w.inv.widget === 'this_or_that' || w.inv.widget === 'choice')) {
-        const card = document.querySelector(`.qcard[data-id="${CSS.escape(w.inv.id)}"]`);
-        card.classList.add('missing'); card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setTimeout(() => card.classList.remove('missing'), 1600);
-        toast('One more pick, then we’re done.');
-        return;
-      }
-      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: v, ...(w.getExtra ? w.getExtra() : {}) });
+    for (const [i, w] of widgets.entries()) {
+      if (missingPick(w)) { go(i); flagMissing(w); return; }
+      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: w.getValue(), ...(w.getExtra ? w.getExtra() : {}) });
     }
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Putting it into words…';
+    nextBtn.disabled = true;
+    nextBtn.textContent = 'Putting it into words…';
     try {
       const pb = await api('POST', `/api/session/${state.session}/answers`, { answers });
       goPlayback(pb && pb.headline ? pb : null);
-    } catch (e) { toast('Hmm, that did not save. Try again.'); submitBtn.disabled = false; submitBtn.textContent = 'Play it back'; }
+    } catch (e) { toast('Hmm, that did not save. Try again.'); nextBtn.disabled = false; nextBtn.textContent = 'Play it back'; }
   };
+
   const grounded = survey.grounded_in || [];
   const el = h('section', { class: 'screen survey' },
     h('div', { class: 'survey-main' },
-      h('div', { class: 'survey-head' },
-        h('div', { class: 'eyebrow' }, `${qsList.length} quick questions`),
-        h('h1', {}, survey.title || 'A few questions'),
-        survey.intro && h('p', { class: 'survey-intro' }, survey.intro)),
+      head,
       cards,
-      h('div', { class: 'survey-foot' }, h('span', { class: 'note' }, 'Nothing is sent anywhere yet.'), submitBtn)),
+      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)),
     grounded.length > 0 && h('aside', { class: 'found' },
       h('h3', {}, 'What we found'),
-      h('p', { class: 'found-sub' }, 'Real facts from the sites, so the questions fit your situation.'),
       h('ul', { class: 'facts-live' }, grounded.map(factItem))));
+
+  // Keys: A, B, C pick an option on a single-pick question; Enter moves on. Neither fires while typing.
+  surveyKeys = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    const w = widgets[at];
+    if (SINGLE_PICK.has(w.inv.widget) && /^[a-z]$/i.test(e.key)) {
+      const b = [...w.card.querySelectorAll('.tot-card, .choice')][e.key.toLowerCase().charCodeAt(0) - 97];
+      if (b) { e.preventDefault(); b.click(); }
+    } else if (e.key === 'Enter' && t.tagName !== 'BUTTON') {
+      e.preventDefault(); next();
+    }
+  };
+  surveyJump = (id) => { const i = widgets.findIndex((w) => w.inv.id === id); if (i >= 0) { go(i); widgets[i].card.querySelector('button, input, textarea, [tabindex]')?.focus({ preventScroll: true }); } };
+  go(0);
   show(el, 'survey');
 }
+let surveyKeys = null;
+document.addEventListener('keydown', (e) => { if (state.screen === 'survey' && surveyKeys) surveyKeys(e); });
 
 // ---------------------------------------------------------------- screen 4: brief
 const PB_FIELDS = [
   ['priorities', 'What matters most', true],
   ['deal_breakers', 'Deal-breakers', false],
   ['trade_offs', "What you'd trade", false],
-  ['may_do_alone', 'Gist may do alone', false],
-  ['must_ask_first', 'Gist asks you first', false],
+  ['may_do_alone', 'I’ll do these myself', false],
+  ['must_ask_first', 'I’ll ask you first', false],
 ];
 
 async function goPlayback(given) {
@@ -682,33 +858,40 @@ async function goPlayback(given) {
     try { pb = await api('GET', `/api/session/${state.session}/playback`); } catch (e) { toast('Could not load the summary.'); return; }
   }
   state.playback = pb;
-  const sections = PB_FIELDS.map(([key, label, ordered]) => {
-    const items = pb[key] || [];
-    const list = h(ordered ? 'ol' : 'ul', { 'data-field': key },
-      (items.length ? items : ['']).map((t) => {
-        const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: t ? '' : 'empty' }, t || 'Nothing here, click to add');
-        li.addEventListener('focus', () => { if (li.classList.contains('empty')) { li.textContent = ''; li.classList.remove('empty'); } });
-        li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
-        li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
-        return li;
-      }));
-    return h('div', { class: `pb-sec ${key}${key === 'priorities' ? ' wide' : ''}` }, h('h3', {}, h('i'), label), list);
-  });
+  // The brief, pared down: the headline, then the mascot with what matters and the hard nos on its left
+  // and where it will look first on its right. Every line can still be changed by clicking it.
+  const editable = (t, cls = '') => {
+    const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: cls }, t);
+    li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
+    return li;
+  };
+  const prios = (pb.priorities || []).filter(Boolean);
+  const nos = (pb.deal_breakers || []).filter(Boolean);
+  const f = pb.focus && Array.isArray(pb.focus.items) && pb.focus.items.length ? pb.focus : null;
+  const left = h('div', { class: 'pb-side left' },
+    prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
+      h('ol', { class: 'pb-prios', 'data-field': 'priorities' }, prios.map((t) => editable(t)))),
+    nos.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'Hard nos'),
+      h('ul', { class: 'pb-nos', 'data-field': 'deal_breakers' }, nos.map((t) => editable(t)))));
+  const right = h('div', { class: 'pb-side right' },
+    f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
+      h('ul', { class: 'pb-areas', 'data-field': f.field || 'focus' }, f.items.map((t) => editable(t))),
+      f.why && h('p', { class: 'pb-why' }, f.why)));
+  const perch = h('div', { class: 'pb-perch', 'aria-hidden': 'true' });
 
   const goBtn = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
-  const el = h('section', { class: 'screen playback enter' },
-    h('div', { class: 'pb-card' },
-      h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
-      h('div', { class: 'pb-head' }, h('h1', {}, pb.headline),
-        state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
-      pb.summary && h('p', { class: 'summary' }, pb.summary),
-      focusLine(pb.focus),
-      rememberedLines(pb.remembered),
-      h('div', { class: 'pb-grid' }, sections),
-      h('div', { class: 'pb-foot' },
-        h('span', { class: 'note' }, 'Anything not quite right? Click any line to change it.'),
-        goBtn)));
+  const el = h('section', { class: 'screen playback' },
+    h('div', { class: 'pb-head' }, h('h1', {}, pb.headline),
+      state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
+    h('div', { class: 'pb-orbit' }, left, perch, right),
+    rememberedLines(pb.remembered),
+    h('div', { class: 'pb-foot' },
+      h('span', { class: 'note' }, 'Not quite right? Click any line to change it.'),
+      goBtn));
+  goBtn.classList.add('xl');
   show(el, 'brief');
+  mascot.perch(perch, 1.7);
 }
 
 function focusLine(f) {
@@ -780,8 +963,7 @@ function startRunView(runId, isReplay) {
   const title = h('h1', {}, (state.pack && state.pack.title) || 'Your agents');
   const sub = h('div', { class: 'sub' }, 'A team of agents is working the sites for you. They’ll only come back if they really need you.');
   const timer = h('span', { class: 'timer' }, '0:00');
-  const modePill = h('span', { class: 'pill live' }, 'Live');
-  const privacyPill = PRIVACY && h('span', { class: 'pill privacy', title: 'Your details and the agents’ screens are hidden' }, 'Privacy on');
+  const modePill = h('span', { class: 'pill live', hidden: true }, 'Live');
   const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
   const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
   const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
@@ -794,7 +976,7 @@ function startRunView(runId, isReplay) {
     agents: h('section', { class: 'step', 'data-screen': 'agents' },
       h('div', { class: 'run-head' },
         h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
-        h('div', { class: 'run-meta' }, privacyPill, modePill, timer)),
+        h('div', { class: 'run-meta' }, modePill)),   // privacy, live and timer held back for now
       summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist)),
     shortlist: h('section', { class: 'step', 'data-screen': 'shortlist', hidden: true },
       back('agents', 'Agents at work'), results, h('div', { class: 'step-foot' }, toAct)),
@@ -847,13 +1029,9 @@ function finishAgents(run, stats) {
   const s = stats || {};
   const n = (v, one, many) => (v == null ? null : `${v} ${v === 1 ? one : many}`);
   const parts = [n(s.agents ?? run.agents.size, 'agent', 'agents'), n(s.sites, 'site', 'sites'), n(s.steps, 'step', 'steps')].filter(Boolean);
-  const toggle = h('button', { class: 'summary-toggle', onclick: () => {
-    run.els.stagesEl.hidden = !run.els.stagesEl.hidden;
-    toggle.textContent = run.els.stagesEl.hidden ? 'See the work' : 'Hide the work';
-  } }, 'See the work');
-  run.els.summary.replaceChildren(h('span', { class: 'summary-text' }, parts.join(' · ')), ' — ', toggle);
+  run.els.summary.replaceChildren(h('span', { class: 'summary-text' }, parts.join(' · ')), run.els.toShortlist);
   run.els.summary.hidden = false;
-  run.els.stagesEl.hidden = true;
+  run.els.stagesEl.classList.add('finished');
   offerShortlist(run);
 }
 
@@ -870,6 +1048,7 @@ function markRecorded(run) {
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
   run.els.modePill.textContent = 'Recorded earlier today';
+  run.els.modePill.hidden = false;
 }
 
 function ensureStage(run, name) {
@@ -899,7 +1078,7 @@ function ensureAgent(run, source, info = {}) {
   try { host = info.url && !info.url.includes('{') ? new URL(info.url).hostname.replace(/^www\./, '') : ''; } catch (e) { /* ignore */ }
   const lensEl = h('div', { class: 'tile-lens' }, tileTitle(info, source));
   const shotEl = h('div', { class: 'tile-shot', 'data-slot': 'shot', hidden: true });
-  const tagEl = h('span', { class: 'tag-indicative', hidden: !info.indicative }, 'indicative');
+  const tagEl = h('span', { class: 'tag-indicative', title: ESTIMATE_TIP, hidden: !info.indicative }, 'estimate');
   const el = h('div', { class: 'tile queued', 'data-state': 'queued', 'data-source': source, 'data-indicative': info.indicative ? '1' : null },
     h('div', { class: 'tile-top' }, lensEl, tagEl, pill),
     h('div', { class: 'tile-site', title: info.name || '' }, info.name || host || source),
@@ -950,7 +1129,7 @@ function setStatus(run, a, status) {
 
 function updateStageCount(st, run) {
   const ags = st.sources.map((s) => run.agents.get(s)).filter(Boolean);
-  const done = ags.filter((a) => a.status === 'done' || a.status === 'error').length;
+  const done = ags.filter((a) => ['done', 'error', 'skipped'].includes(a.status)).length;
   st.count.textContent = `${done} of ${ags.length} done`;
   if (ags.length && done === ags.length) { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; }
 }
@@ -1040,7 +1219,7 @@ function onEvent(run, ev) {
     case 'agent.error': {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.error' === 'agent.answer' || 'agent.error' === 'agent.error') clearCheckpoint(run, d.source); break; }
-      setStatus(run, a, 'error');
+      setStatus(run, a, /\bskipp/i.test(d.error || '') ? 'skipped' : 'error');   // a deliberate skip is not a failure
       a.stepEl.textContent = d.error || 'Something went wrong';
       a.link.replaceChildren();
       clearCheckpoint(run, d.source);
@@ -1075,12 +1254,18 @@ function onEvent(run, ev) {
   }
 }
 
+// Which agent is asking, unless it is the coordinator itself (the label already says Gist).
+function cpWho(a) {
+  const who = a.info.lens || humanKey(a.source);
+  return /^gist$/i.test(String(who).trim()) ? '' : who;
+}
+
 function showCheckpoint(run, a, d) {
   clearCheckpoint(run, a.source);
   const card = h('div', { class: 'checkpoint', 'data-source': a.source, 'data-state': 'open' },
     h('div', { class: 'cp-icon' }, '?'),
     h('div', { class: 'cp-body' },
-      h('div', { class: 'cp-from' }, `${a.info.lens || a.source} needs you`),
+      h('div', { class: 'cp-from' }, 'Gist needs you', cpWho(a) && h('span', { class: 'cp-who' }, cpWho(a))),
       h('div', { class: 'cp-q' }, unmask(d.question)),
       h('div', { class: 'cp-opts' }, (d.options || []).map((o) => h('button', {
         class: 'cp-opt',
@@ -1119,12 +1304,14 @@ function clearCheckpoint(run, source) {
 
 const SHIELD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 
+const ESTIMATE_TIP = 'A rough guide, not a measured figure';
+
 function evidenceChip(e, run) {
   const label = [e.lens, e.source].filter(Boolean).join(' · ');
   const indicative = e.indicative || (run && indicativeLens(run, e.lens));
   const attrs = { class: 'ev-chip', title: e.fact || '', 'data-indicative': indicative ? '1' : null };
   const kids = [e.shot && h('img', { class: 'ev-thumb', src: shotSrc(e.shot), alt: '', loading: 'lazy' }), label,
-    indicative && h('span', { class: 'tag-indicative' }, 'indicative')];
+    indicative && h('span', { class: 'tag-indicative', title: ESTIMATE_TIP }, 'estimate')];
   return e.url ? h('a', { ...attrs, href: e.url, target: '_blank', rel: 'noopener' }, ...kids) : h('span', attrs, ...kids);
 }
 
@@ -1139,7 +1326,7 @@ function reasonItem(t, r, ri, run) {
   if (r && typeof r === 'object') {
     const ev = Array.isArray(r.evidence) ? r.evidence : [];
     return h('li', {}, h('span', { class: 'reason-text' }, r.text || ''),
-      r.brief_line && h('span', { class: 'serves' }, 'serves: ' + r.brief_line),
+      r.brief_line && h('span', { class: 'serves' }, 'for: ' + r.brief_line),
       ev.length > 0 && h('div', { class: 'evidence' }, ev.map((e) => evidenceChip(e, run))));
   }
   return h('li', {}, String(r),
@@ -1248,12 +1435,15 @@ function choiceCard(run, t, i) {
   // Prefer a reason tied to a line of the brief; the listing's own blurb only if there is none.
   const first = reasons.find((r) => r && typeof r === 'object' && r.brief_line) || reasons[0];
   const why = first && typeof first === 'object' ? first.text : first;
-  const nEv = reasons.reduce((n, r) => n + (r && typeof r === 'object' && Array.isArray(r.evidence) ? r.evidence.length : 0), 0) + (t.evidence || []).length;
+  // The two strongest reasons show with their sources; the brief-tied one leads.
+  const shownReasons = (first ? [first, ...reasons.filter((r) => r !== first)] : reasons).slice(0, 2);
+  const restReasons = reasons.filter((r) => !shownReasons.includes(r));
+  const extraEv = (t.evidence || []).slice(Math.min(3, reasons.length));
   const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
   const head = digits(t.price);   // the headline price is already big above: don't repeat it in the row
   const glance = (Array.isArray(t.glance) ? t.glance : []).filter((g) => !(head && g.kind === 'money' && digits(g.value) === head));
   const price = t.price != null && t.price !== '' ? (typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price) : '';
-  const cta = h('button', { class: 'btn rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
+  const cta = h('button', { class: 'btn secondary rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
   const card = h('article', { class: 'rcard', 'data-rank': i + 1 },
     h('div', { class: 'rc-media' }, img, h('span', { class: 'rank-badge' }, i + 1),
       isChecked(run, t) && h('span', { class: 'rc-checked', title: 'An agent opened this page and checked the details' }, '✓ Checked on the page')),
@@ -1263,14 +1453,13 @@ function choiceCard(run, t, i) {
       glance.length > 0 && h('div', { class: 'glance', 'data-slot': 'glance' }, glance.map(glanceItem)),
       !glance.length && factsShown(t).length > 0 && h('div', { class: 'facts' },
         factsShown(t).map(([fk, v]) => h('span', { class: 'fact' }, humanKey(fk) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
-      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
-        first && first.brief_line && h('span', { class: 'rc-for' }, 'For: ' + first.brief_line), why),
-      reasons.length > 0 && h('details', { class: 'rc-evidence' },
-        h('summary', {}, `See the evidence (${nEv || reasons.length})`),
-        h('ul', { class: 'reasons' }, reasons.map((r, ri) => reasonItem(t, r, ri, run))),
-        (t.evidence || []).length > Math.min(3, reasons.length) && h('div', { class: 'evidence more' },
-          h('span', { class: 'ev-label' }, 'Also checked'),
-          t.evidence.slice(Math.min(3, reasons.length)).map((e) => evidenceChip(e, run)))),
+      why && h('div', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
+        h('ul', { class: 'reasons' }, shownReasons.map((r) => reasonItem(t, r, reasons.indexOf(r), run)))),
+      (restReasons.length > 0 || extraEv.length > 0) && h('details', { class: 'rc-evidence' },
+        h('summary', {}, `More evidence (${restReasons.length + extraEv.length})`),
+        restReasons.length > 0 && h('ul', { class: 'reasons' }, restReasons.map((r) => reasonItem(t, r, reasons.indexOf(r), run))),
+        extraEv.length > 0 && h('div', { class: 'evidence more' },
+          h('span', { class: 'ev-label' }, 'Also checked'), extraEv.map((e) => evidenceChip(e, run)))),
       h('div', { class: 'rc-actions' }, cta,
         t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →'))));
   card._cta = cta;
@@ -1311,13 +1500,10 @@ function renderResults(run, d) {
   const el = h('section', { class: 'results' },
     h('div', { class: 'results-head' },
       h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' ')),
-        d.headline && h('p', { class: 'headline' }, d.headline)),
-      h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
-    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))),
-    h('div', { class: 'more-row', 'data-slot': 'details' },
-      areas.length > 0 && more(`Why these ${areas.length} areas?`, areasTable(areas, scale), priorityTable(areas)),
-      ruled.length > 0 && more(`Ruled out (${ruled.length})`, ruledList(ruled)),
-      checks.length > 0 && more(`Check before you commit (${checks.length})`, h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, c))))));
+        d.headline && h('p', { class: 'headline' }, d.headline))),
+    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))));
+  // The extra panels (why these areas, ruled out, things to check) are held back for now: the picks speak first.
+  void ruled; void checks; void more; void scale;
   run.els.results.replaceChildren(el);
   run.hasResults = true;
   if (run.lastActions) linkPicksToActs(run, run.lastActions);   // a later synthesis keeps the cards' next-step buttons
@@ -1337,7 +1523,7 @@ function areasTable(areas, scale) {
 function ruledList(ruled) {
   return h('div', { class: 'ruled-out' },
     h('ul', {}, ruled.map((r) => h('li', {}, h('b', {}, r.title || ''), r.why ? ' — ' + r.why : '',
-      r.brief_line && h('span', { class: 'serves' }, 'breaks: ' + r.brief_line)))));
+      r.brief_line && h('span', { class: 'serves' }, 'rules out: ' + r.brief_line)))));
 }
 
 // The synthesis note as separate points: lines, bullets or sentences.
