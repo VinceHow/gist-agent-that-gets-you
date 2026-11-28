@@ -570,6 +570,19 @@ def generic_plan(goal: str) -> Pack:
 
 # ---------- the seam ----------
 
+def _recipe_line(r: dict) -> str:
+    """One past journey, as the planner should read it: fields to reuse, sites that answered, sites that failed."""
+    fields = ", ".join(f"{f.get('label') or f.get('id')} ({f.get('widget', '')})" for f in r.get("fields") or [])[:800]
+    lens = r.get("lenses") or []
+    ok = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is True]
+    bad = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is False]
+    return (f"A past journey like this, {r.get('title', 'untitled')}, used these fields: {fields}. "
+            + (f"Sites whose agents answered (keep): {'; '.join(ok)}. " if ok else "")
+            + (f"Sites that failed (drop): {'; '.join(bad)}. " if bad else "")
+            + (f"Key facts that filled: {', '.join(map(str, r.get('glance_filled') or []))}. " if r.get("glance_filled") else "")
+            + "Reuse the fields that fit.\n")
+
+
 async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None,
                        memory: list[str] | None = None, recipes: list[dict] | None = None) -> Pack:
     budget = {**DEFAULT_BUDGET, **(budget or {})}
@@ -577,9 +590,7 @@ async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None
     user = (f"Their goal, in their words: {goal}\n"
             + ("What we know about this person from before (use it: questions it answers become quick "
                "confirmations, and it can shape the lenses): " + " ".join(memory) + "\n" if memory else "")
-            + ("Past journeys like this one (reuse the questions and fields that fit, keep sites whose agents "
-               "answered, drop sites that failed): "
-               + json.dumps((recipes or [])[:3], ensure_ascii=False, default=str)[:3000] + "\n" if recipes else "")
+            + "".join(_recipe_line(r) for r in (recipes or [])[:2] if isinstance(r, dict))
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()
