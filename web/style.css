@@ -836,3 +836,29 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
   .remembered-lines li { align-items: flex-start; }
   .remembered-lines li span { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* when: timing chips + optional date */
+.when-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.when-chip { padding: 11px 18px; border-radius: 99px; border: 2px solid var(--line); background: var(--card); font-weight: 500; font-size: 15px;
+  transition: border-color .18s, background .18s, color .18s, transform .18s cubic-bezier(.3, 1.6, .5, 1); }
+.when-chip:hover { border-color: var(--accent-2); }
+.when-chip.on { border-color: var(--accent); background: var(--accent); color: #fff; transform: scale(1.04); }
+.when-date { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; padding: 6px 8px 6px 14px; border-radius: 14px; border: 1px dashed var(--line); background: var(--bg); color: var(--ink-2); font-size: 14px; }
+.when-date.set { border-style: solid; border-color: var(--accent-2); background: var(--accent-soft); color: var(--accent); }
+.when-date-input { font: inherit; font-size: 15px; color: var(--ink); border: 0; background: transparent; outline: none; padding: 6px 4px; min-height: 36px; }
+.when-clear { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); padding: 0 6px; }
+
+/* text: one line, with tap-to-fill suggestions */
+.line-wrap { display: flex; flex-direction: column; gap: 12px; }
+.line-input { font: inherit; font-size: 18px; color: var(--ink); border: 1px solid var(--line); background: var(--bg); border-radius: 14px; padding: 14px 18px; outline: none; width: 100%; transition: border-color .18s, box-shadow .18s; }
+.line-input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 4px var(--accent-soft); }
+.line-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.line-chip { padding: 8px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--ink-2); transition: border-color .18s, background .18s, color .18s; }
+.line-chip:hover { border-color: var(--accent-2); color: var(--accent); }
+.line-chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.qcard .textarea { min-height: 96px; }
+@media (max-width: 640px) {
+  .when-chip { padding: 9px 14px; font-size: 14px; }
+  .when-date { display: flex; width: 100%; }
+  .when-date-input { flex: 1; min-width: 0; }
+}

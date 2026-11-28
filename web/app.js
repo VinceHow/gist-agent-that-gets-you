@@ -36,7 +36,7 @@ const COMPONENTS = {
   survey: 'survey-screen', qcard: 'question-card', found: 'found-sidebar',
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
-  place: 'widget-map-pin', textarea: 'widget-text',
+  place: 'widget-map-pin', textarea: 'widget-text', 'line-wrap': 'widget-text',
   'plan-card': 'plan-card', 'memory-card': 'memory-card', 'remembered-tag': 'remembered-tag', 'pb-remembered': 'brief-remembered', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
@@ -492,10 +492,26 @@ function buildWidget(inv) {
       break;
     }
     default: {
-      const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
-      if (typeof inv.default === 'string') ta.value = inv.default;
-      body = ta;
-      getValue = () => ta.value.trim();
+      // A short answer gets one line (with tap-to-fill suggestions when the invitation has examples or options);
+      // only a question that asks for a description gets the big box.
+      const sugg = (Array.isArray(inv.examples) && inv.examples.length ? inv.examples : Array.isArray(inv.options) ? inv.options : [])
+        .map((x) => (typeof x === 'string' ? x : x && (x.title || x.label))).filter(Boolean).slice(0, 6);
+      const long = inv.long === true || (!sugg.length && /\b(describe|description|tell us|anything else|in your own words|explain|more about|what else|why)\b/i.test(inv.prompt || ''));
+      if (long) {
+        const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
+        if (typeof inv.default === 'string') ta.value = inv.default;
+        body = ta;
+        getValue = () => ta.value.trim();
+        break;
+      }
+      const input = h('input', { type: 'text', class: 'line-input', placeholder: sugg.length ? 'Pick one or type your own' : 'A few words…', 'aria-label': inv.prompt || 'Answer' });
+      if (typeof inv.default === 'string') input.value = inv.default;
+      const chips = sugg.map((t) => h('button', { type: 'button', class: 'line-chip', onclick: () => {
+        input.value = t; chips.forEach((c) => c.classList.toggle('on', c.textContent === t)); input.focus();
+      } }, t));
+      input.addEventListener('input', () => chips.forEach((c) => c.classList.toggle('on', c.textContent === input.value.trim())));
+      body = h('div', { class: 'line-wrap' }, input, chips.length > 0 && h('div', { class: 'line-chips' }, chips));
+      getValue = () => input.value.trim();
     }
   }
   return { body, getValue, getExtra };
