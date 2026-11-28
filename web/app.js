@@ -2,12 +2,11 @@
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
 const qs = new URLSearchParams(location.search);
-// Stage switches. ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
-// ?scout=replay does the same for the scout; ?replay=1 replays both. The actions always stay live.
+// Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
+// ?scout=replay does the same for the scout. Everything else, including the actions, stays live.
+const RESEARCH_MODE = qs.get('research') === 'replay' ? 'replay' : 'live';
+const SCOUT_MODE = qs.get('scout') === 'replay' ? 'replay' : 'live';
 const SPEED = Number(qs.get('speed')) || 8;
-const REPLAY_BODY = { mode: 'replay', speed: SPEED };
-const RESEARCH_MODE = (qs.has('replay') || qs.get('research') === 'replay') ? 'replay' : 'live';
-const SCOUT_MODE = (qs.has('replay') || qs.get('scout') === 'replay') ? 'replay' : 'live';
 const MOCK = qs.has('mock');
 let mock = null;
 const $app = document.getElementById('app');
@@ -184,7 +183,8 @@ async function startSession(goal) {
   try {
     const body = { goal };
     if (state.pack) body.pack = state.pack.name;
-    const s = await api('POST', '/api/session', { ...body, ...(SCOUT_MODE === 'replay' ? REPLAY_BODY : {}) });
+    if (SCOUT_MODE === 'replay') Object.assign(body, { mode: 'replay', speed: SPEED });
+    const s = await api('POST', '/api/session', body);
     state.session = s.id;
     state.goal = goal;
     if (s.pack) state.pack = { ...(state.pack || {}), ...s.pack };
@@ -458,7 +458,8 @@ async function sendGo() {
   const edits = collectEdits();
   try {
     const goBody = Object.keys(edits).length ? { edits } : {};
-    const r = await api('POST', `/api/session/${state.session}/go`, { ...goBody, ...(RESEARCH_MODE === 'replay' ? REPLAY_BODY : {}) });
+    if (RESEARCH_MODE === 'replay') Object.assign(goBody, { mode: 'replay', speed: SPEED });
+    const r = await api('POST', `/api/session/${state.session}/go`, goBody);
     startRunView(r.run, false);
   } catch (e) { toast('Could not start the agents.'); }
 }
@@ -501,11 +502,11 @@ function startRunView(runId, isReplay) {
   setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
 }
 
-function markRecorded(run, speed) {
+function markRecorded(run) {
   if (run.recordedShown) return;
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
-  run.els.modePill.textContent = 'Recorded earlier today' + (speed && speed > 1 ? `, ×${speed}` : '');
+  run.els.modePill.textContent = 'Recorded earlier today';
 }
 
 function ensureStage(run, name) {
@@ -607,7 +608,7 @@ function onEvent(run, ev) {
   const d = ev.data || {};
   switch (ev.type) {
     case 'run.started': {
-      if (d.recorded) markRecorded(run, d.speed);
+      if (d.recorded) markRecorded(run);
       if ((d.plan || []).length) run.planned = true;
       (d.plan || []).forEach((p) => ensureAgent(run, p.source, p));
       break;
@@ -630,6 +631,8 @@ function onEvent(run, ev) {
       break;
     }
     case 'agent.step': {
+      const ans = /^(?:You answered|No answer, going with): (.*)$/.exec(d.text || '');
+      if (ans) answerCheckpoint(run, d.source, ans[1]);
       if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, d.text); break; }
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.step' === 'agent.answer' || 'agent.step' === 'agent.error') clearCheckpoint(run, d.source); break; }
@@ -689,7 +692,11 @@ function onEvent(run, ev) {
       run.done = true;
       clearInterval(timerInt);
       run.stages.forEach((st) => { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; });
-      renderStats(run, d.stats || {});
+      const g = (d.scoreboard && d.scoreboard.gist) || {};
+      const st = { ...(d.stats || {}) };
+      ['agents', 'sites', 'steps'].forEach((k) => { if (g[k] != null) st[k] = g[k]; });
+      if (g.minutes != null) st.seconds = g.minutes * 60;
+      renderStats(run, st);
       renderScoreboard(run, d.scoreboard);
       setDots('results');
       if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
@@ -721,6 +728,20 @@ function showCheckpoint(run, a, d) {
       }, o)))));
   run.els.checkpoints.prepend(card);
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// Mark a check-in answered (recorded replies, timeouts): show the chosen option, then collapse the card.
+function answerCheckpoint(run, source, answer) {
+  run.els.checkpoints.querySelectorAll(`[data-source="${CSS.escape(source)}"]`).forEach((card) => {
+    if (card.dataset.state === 'answered') return;
+    card.dataset.state = 'answered';
+    const btns = [...card.querySelectorAll('button')];
+    btns.forEach((b) => { b.disabled = true; });
+    const pick = btns.find((b) => b.textContent.trim() === answer.trim()) || btns.find((b) => answer.startsWith(b.textContent.trim()));
+    if (pick) pick.classList.add('picked');
+    else card.querySelector('.cp-opts')?.replaceChildren(h('span', { class: 'cp-opt picked' }, answer));
+    setTimeout(() => card.remove(), 1500);
+  });
 }
 
 function clearCheckpoint(run, source) {
@@ -767,6 +788,13 @@ function priorityTable(areas) {
         cols.map((c) => { const v = (a.by_priority || {})[c]; return h('td', { class: 'score' }, v == null ? '—' : String(v)); }))))));
 }
 
+// Facts for a card, minus any that just repeat the headline price.
+function factsShown(t) {
+  const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
+  const head = digits(t.price);
+  return Object.entries(t.facts || {}).filter(([k, v]) => !(head && /price/i.test(k) && digits(v) === head));
+}
+
 function renderResults(run, d) {
   const top = d.top || [];
   const areas = d.areas || [];
@@ -782,8 +810,8 @@ function renderResults(run, d) {
       t.area && h('div', { class: 'area' }, t.area),
       h('h3', {}, t.title),
       t.price != null && t.price !== '' && h('div', { class: 'price' }, typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price),
-      t.facts && Object.keys(t.facts).length && h('div', { class: 'facts' },
-        Object.entries(t.facts).map(([k, v]) => h('span', { class: 'fact' }, humanKey(k) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
+      factsShown(t).length > 0 && h('div', { class: 'facts' },
+        factsShown(t).map(([k, v]) => h('span', { class: 'fact' }, humanKey(k) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
       h('div', { class: 'reasons-title' }, 'Why it fits you'),
       h('ul', { class: 'reasons' }, (t.reasons || []).slice(0, 3).map((r, ri) => reasonItem(t, r, ri, run))),
       (t.evidence || []).length > Math.min(3, (t.reasons || []).length) && h('div', { class: 'evidence more' },
@@ -930,10 +958,10 @@ function actReady(run, d) {
   const img = h('img', { class: 'act-shot', alt: 'The filled form', src: d.shot ? fresh() : null, hidden: !d.shot });
   const fields = d.fields && typeof d.fields === 'object' ? Object.entries(d.fields) : [];
   c.body.append(h('div', { class: 'act-ready' }, img,
-    fields.length > 0 && h('dl', { class: 'act-fields' }, fields.flatMap(([k, v]) => [h('dt', {}, humanKey(k)), h('dd', {}, String(v))])),
+    fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
     d.summary && h('div', { class: 'act-summary' }, d.summary)));
   if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
-  setButtons(run, c, [[d.button ? `Send (Holo will press “${d.button}”)` : 'Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
+  setButtons(run, c, [[d.button ? `Press ‘${d.button}’ for me` : 'Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
 }
 
 function actSent(run, d) {
