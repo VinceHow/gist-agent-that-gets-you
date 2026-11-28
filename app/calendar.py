@@ -28,6 +28,7 @@ NEEDS_YOU = "Tap Yes on your phone to let Holo read your calendar"
 PHONE_HINT = re.compile(r"phone|tap yes|2-step|verify it|check your", re.I)
 LAST_SOURCE = ""      # which source answered last: profile | holotab | fallback | ical | fake | rules-only
 LAST_NOTE = ""        # why an earlier source was skipped, in plain words (e.g. "calendar not signed in")
+NO_CALENDAR = "No calendar connected, so these are suggested times"
 READ_ONLY_STOPS = ["create event", "save", "delete", "new event", "edit event", "rsvp", "accept", "decline"]
 
 AGENT_TASK = (
@@ -289,6 +290,7 @@ async def free_slots(rules: dict, now: datetime | None = None, on_step=None) -> 
     src = _source()
     if src == "fake":
         LAST_SOURCE = "fake"
+        LAST_NOTE = NO_CALENDAR       # no calendar was read: say so rather than look like one was
         return slots_from(rules, [], now)
     if src == "workstation":
         from app import workstation
@@ -332,4 +334,5 @@ async def free_slots(rules: dict, now: datetime | None = None, on_step=None) -> 
         LAST_SOURCE = "fallback"
         return fixed
     LAST_SOURCE = "rules-only"
+    LAST_NOTE = LAST_NOTE or NO_CALENDAR
     return slots_from(rules, [], now)

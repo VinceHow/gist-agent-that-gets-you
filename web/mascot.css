@@ -110,7 +110,7 @@
 .words-stage { min-height: calc(100vh - 140px); display: grid; place-items: end center; padding-bottom: 12vh; }
 .words-box { padding: 14px 26px; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1.5px var(--ink); font-family: var(--serif); font-weight: 600; font-size: 20px; }
 .words-box span { animation: words-fade 2.2s ease-in-out infinite; }
-@keyframes words-fade { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+@keyframes words-fade { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 /* ideas orbiting the mascot: a plain pill, centred on its slot; a little wiggle while the work goes on */
 .m-thought.orbit { transform: translate(-50%, -50%) scale(.4); }
 .m-thought.orbit.placed { transform: translate(-50%, -50%) scale(1); }

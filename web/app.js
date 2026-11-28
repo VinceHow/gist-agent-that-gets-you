@@ -110,7 +110,7 @@ function setDots(active) {
       type: 'button', class: 'dot' + (j < i ? ' done' : j === i ? ' now' : visited[k] ? ' seen' : ''),
       title: label, 'aria-label': label, 'aria-current': j === i ? 'step' : null, disabled: !can, onclick: () => goTo(k),
     });
-  }));
+  }), i >= 0 && h('span', { class: 'dot-label', 'aria-hidden': 'true' }, STEPS[i][1]));   // the dots are the journey's steps, not the questions
 }
 
 const inRun = (k) => k === 'run' || k === 'results';
@@ -319,9 +319,9 @@ function screenScout(scoutRun) {
     h('p', {}, 'Doing a little homework first…'),
     state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`));
   const el = h('section', { class: 'screen scout' },
-    memSlot,
     h('h1', { class: 'sr-only' }, 'Doing a little homework first'),
-    h('div', { class: 'scout-stage' }, caption));
+    h('div', { class: 'scout-stage' }, caption),
+    memSlot);   // in a corner, clear of the mascot and its ideas (under the caption on a narrow screen)
   show(el, 'scout');
   const thinkingSince = Date.now();
   const goalIdeas = [...new Set([
@@ -368,7 +368,7 @@ function screenScout(scoutRun) {
         if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
         mascot.think((Array.isArray(pd.lenses) ? pd.lenses : []).map((l) => l && l.lens).filter((w) => w && w.length < 28));
         if (state.planning) caption.firstChild.textContent = 'Writing your questions…';
-        const built = (Array.isArray(pd.built_on) ? pd.built_on : []).filter(Boolean);
+        const built = [...new Set((Array.isArray(pd.built_on) ? pd.built_on : []).filter(Boolean))];
         if (built.length && !caption.querySelector('.plan-built-on')) caption.append(h('p', { class: 'plan-built-on' }, `Built on a past journey: ${built.join(', ')}`));
         if (surveyReady) setTimeout(advance, 50);
         return;
@@ -413,7 +413,7 @@ function screenScout(scoutRun) {
 function memoryCard(facts) {
   return h('article', { class: 'memory-card', role: 'status' },
     h('div', { class: 'eyebrow' }, 'Gist remembers you'),
-    h('ul', {}, facts.map((f) => h('li', {}, unmask(f)))),
+    h('ul', {}, facts.map((f) => h('li', { title: unmask(f) }, unmask(f)))),
     h('p', { class: 'memory-note' }, 'You can change or remove any of this on the brief.'));
 }
 
@@ -429,7 +429,7 @@ function planCard(p) {
     p.title && h('h2', {}, p.title),
     p.planned === false && h('p', { class: 'plan-note' }, 'I couldn’t write a fresh plan for this, so I’m using a standard one.'),
     Array.isArray(p.built_on) && p.built_on.filter(Boolean).length > 0 && h('p', { class: 'plan-built-on' },
-      `Built on a past journey: ${p.built_on.filter(Boolean).join(', ')}`),
+      `Built on a past journey: ${[...new Set(p.built_on.filter(Boolean))].join(', ')}`),
     lenses.length > 0 && h('ol', { class: 'plan-lenses' }, lenses.map((l) => h('li', {},
       h('b', {}, l.lens || ''), (l.name || l.url) && h('span', { class: 'plan-site' }, l.url
         ? h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name || host(l.url)) : l.name)))),
@@ -916,7 +916,7 @@ function screenSurvey(survey) {
     const t0 = Date.now();
     show(h('section', { class: 'screen words' }, h('h1', { class: 'sr-only' }, 'Putting it into words'),
       h('div', { class: 'words-stage' }, h('div', { class: 'words-box', role: 'status' }, h('span', {}, 'Putting it into words…')))), 'brief');
-    mascot.focus([]);
+    mascot.focus(briefOrder.map((id) => briefPhrases.get(id)).filter(Boolean));   // what you said gathers round it while it writes
     try {
       const pb = await api('POST', `/api/session/${state.session}/answers`, { answers });
       await new Promise((r) => setTimeout(r, Math.max(0, (FAST ? 600 : 2200) - (Date.now() - t0))));   // let the moment land
@@ -1852,10 +1852,12 @@ async function loadPhoto(img, chain, onNone) {
   onNone();
 }
 
-// A calm stand-in: soft gradient, the pick's first line, and what will appear here.
+// A calm stand-in: soft gradient, a picture glyph, the pick's first line, and a plain word that there's no photo.
+const PHOTO_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
 function photoPlaceholder(t) {
   const street = String(t.title || '').split(',')[0].trim();
-  return h('div', { class: 'ph-none' }, street && h('b', {}, street), h('span', {}, 'Photo from the listing appears here'));
+  return h('div', { class: 'ph-none' }, h('span', { class: 'ph-icon', 'aria-hidden': 'true', html: PHOTO_ICON }),
+    street && h('b', {}, street), h('span', {}, 'No photo to show'));
 }
 
 function isChecked(run, t) {

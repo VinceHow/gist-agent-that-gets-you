@@ -349,9 +349,9 @@ def plain_act_error(raw: str, a: "Action") -> str:
         why = raw.split(":", 1)[1].strip() if ":" in raw else "the total was over your limit"
         return f"Nothing was bought: stopped before paying, because {why}."
     if "contact details" in low:
-        return "Your contact details aren't set up yet (in .env.local), so nothing was sent."
+        return "Your contact details aren't saved yet, so nothing was sent."
     if "delivery details" in low:
-        return "Your delivery details aren't set up yet (in .env.local), so nothing was bought."
+        return "Your delivery details aren't saved yet, so nothing was bought."
     if "needs an account" in low:
         return f"{_site(a)} wants an account, so Holo stopped there; nothing was bought."
     if a.kind == "checkout":

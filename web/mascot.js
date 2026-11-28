@@ -261,8 +261,10 @@ export function createMascot() {
   const keyOf = (item) => tidy(typeof item === 'string' ? item : (item && item.label) || '');
   // Card size and the arc both fit the window: the arc runs from just above the mascot's left to its right,
   // clear of the top bar, and the cards shrink a little on a short window rather than overlap.
+  const NARROW = () => innerWidth < 760;
   function arc() {
-    const k = Math.max(0.7, Math.min(1, (innerHeight - 180) / 620));
+    let k = Math.max(0.7, Math.min(1, (innerHeight - 180) / 620));
+    if (NARROW()) k = Math.min(k, Math.max(0.5, (innerWidth - 44) / (2 * CARD_W)));   // two cards side by side fit the screen
     const w = CARD_W * k, hh = CARD_H * k;
     const cx = innerWidth / 2, cy = innerHeight / 2 - 10;
     const rx = Math.max(w / 2 + 120, Math.min(innerWidth / 2 - w / 2 - 24, 470));
@@ -271,7 +273,15 @@ export function createMascot() {
   }
   // n places evenly spaced by distance along the arc (not by angle, which bunches them at the ends)
   function spots(n) {
-    const { cx, cy, rx, ry } = arc();
+    const { k, cx, cy, rx, ry } = arc();
+    if (NARROW()) {   // a phone has no room for the arc: rows of two across the top, clear of the mascot below
+      const w = CARD_W * k, hh = CARD_H * k, gap = 12;
+      return Array.from({ length: n }, (_, j) => {
+        const row = Math.floor(j / 2), inRow = Math.min(2, n - row * 2), col = j % 2;
+        const x = inRow === 1 ? cx : cx + (col === 0 ? -1 : 1) * (w / 2 + gap / 2);
+        return [x, 70 + hh / 2 + row * (hh + gap)];
+      });
+    }
     if (n === 1) return [[cx, cy - ry]];
     // few cards sit closer together over the mascot; more spread down towards its sides
     const d = ((n === 2 ? 34 : n === 3 ? 20 : 10) * Math.PI) / 180, a0 = Math.PI + d, a1 = 2 * Math.PI - d, N = 240;
@@ -309,7 +319,7 @@ export function createMascot() {
     });
     wig(); wiggleT = setInterval(wig, 3600);
   }
-  const room = (item) => (isLive(item) ? cards.length < MAX_CARDS : pills < MAX_PILLS);
+  const room = (item) => (isLive(item) ? cards.length < (NARROW() ? 2 : MAX_CARDS) : pills < MAX_PILLS);
   function popThought() {
     if (mode !== 'center') return;
     // the next idea that still has room (a full row of pills never holds up an agent's card)

@@ -222,7 +222,7 @@ const TRI3 = [
   { key: 'none', label: 'Not set', icon: '' },
   { key: 'must', label: 'Must have', icon: '★' },
   { key: 'nice', label: 'Nice to have', icon: '+' },
-  { key: 'no', label: 'No thanks', icon: '✕' },
+  { key: 'no', label: 'Don’t want', icon: '✕' },
 ];
 // A question asked as yes or no ("Do you need…?", "Is … a must?") gets Yes / No per option, not must / nice / no.
 const YES_NO = [

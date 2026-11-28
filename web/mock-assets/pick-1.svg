@@ -5,8 +5,12 @@
 <circle cx="1060" cy="210" r="90" fill="#e9a27f" opacity=".75"/>
 <path d="M0 640 C 300 540, 600 700, 900 600 S 1400 535, 1600 590 V900 H0Z" fill="url(#g)" opacity=".9"/>
 <path d="M0 720 C 400 640, 800 820, 1200 700 S 1500 690, 1600 720 V900 H0Z" fill="#c8643b" opacity=".85"/>
-<rect x="600" y="430" width="360" height="230" rx="10" fill="#fffaf4"/>
-<path d="M580 440 L780 300 L980 440Z" fill="#c8643b"/>
-<rect x="660" y="500" width="70" height="70" rx="6" fill="#f6d9c4"/><rect x="830" y="500" width="70" height="70" rx="6" fill="#f6d9c4"/>
-<rect x="750" y="560" width="60" height="100" rx="6" fill="#e9a27f"/>
+<g transform="translate(560 0)">
+<ellipse cx="220" cy="668" rx="230" ry="16" fill="#151513" opacity=".12"/>
+<path d="M20 600 C 20 560, 40 540, 90 530 L 150 470 C 165 455, 185 448, 210 448 L 320 448 C 345 448, 362 456, 378 472 L 430 528 C 455 534, 450 560, 450 600 L 450 625 C 450 640, 440 650, 425 650 L 45 650 C 30 650, 20 640, 20 625 Z" fill="#c8643b"/>
+<path d="M165 525 L 205 478 C 210 472, 216 470, 224 470 L 262 470 L 262 525 Z" fill="#f6d9c4"/><path d="M282 525 L 282 470 L 318 470 C 326 470, 334 474, 340 480 L 380 525 Z" fill="#f6d9c4"/>
+<rect x="400" y="560" width="34" height="14" rx="5" fill="#fffaf4"/>
+<circle cx="120" cy="650" r="42" fill="#151513"/><circle cx="120" cy="650" r="17" fill="#fffaf4"/>
+<circle cx="350" cy="650" r="42" fill="#151513"/><circle cx="350" cy="650" r="17" fill="#fffaf4"/>
+</g>
 </svg>

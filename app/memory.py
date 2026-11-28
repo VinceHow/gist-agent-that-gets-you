@@ -95,7 +95,7 @@ def facts_from(brief: dict | None, intent, goal: str = "") -> list[str]:
         out.append(f"You were looking for: {goal.strip().rstrip('.')}.")
     pr = [c for c in (_clean(p) for p in (getattr(intent, "priorities", None) or b.get("priorities") or [])) if c]
     if pr:
-        out.append("What matters most to them, in order: " + "; ".join(pr[:5]) + ".")
+        out.append("What matters most to you, in order: " + "; ".join(pr[:5]) + ".")
     for d in getattr(intent, "deal_breakers", None) or b.get("deal_breakers") or []:
         d = re.sub(r"^\s*(no|not|never)\s*:\s*", "", str(d), flags=re.I).strip().rstrip(".")
         if d:

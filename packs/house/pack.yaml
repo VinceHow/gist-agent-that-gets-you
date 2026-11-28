@@ -14,8 +14,8 @@ persona:
 
 dimensions:
   - {id: budget, label: Budget, kind: number, hint: slider, unit: "£", min: 250000, max: 600000}
-  - {id: work, label: Where Tom works, kind: place, hint: map_pin}
-  - {id: commute_max, label: Longest commute Tom will accept, kind: number, hint: slider, unit: min, min: 10, max: 75}
+  - {id: work, label: Where you work, kind: place, hint: map_pin}
+  - {id: commute_max, label: Longest commute you'll accept, kind: number, hint: slider, unit: min, min: 10, max: 75}
   - {id: priorities, label: What matters most, kind: rank, hint: rank,
      options: [Good primary school, Short commute, A garden, Green space nearby, Local vibe, More bedrooms]}
   - {id: garden_vs_bedroom, label: Garden or an extra bedroom, kind: choice, hint: this_or_that,
@@ -32,13 +32,13 @@ scripted:
   - id: q-work
     widget: map_pin
     dimension: work
-    prompt: Where will Tom be working?
+    prompt: Where will you be working?
     why: Commute time decides which areas are even on the table.
     default: Manchester Piccadilly station
   - id: q-commute
     widget: slider
     dimension: commute_max
-    prompt: What's the longest door-to-desk commute Tom would happily do?
+    prompt: What's the longest door-to-desk commute you'd happily do?
     why: Every area gets checked against this on the journey planner.
     min: 10
     max: 75
