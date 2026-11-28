@@ -193,3 +193,9 @@ def test_survey_uses_engine_and_scout_streams(client, monkeypatch):
     assert len(calls) == 1 and calls[0][:2] == ("car", "a calm place") and calls[0][2] is not None
     client.get(f"/api/session/{s['id']}/survey")
     assert len(calls) == 1  # cached
+
+
+def test_packs_list_default_first(client, monkeypatch):
+    for first in ("house", "car"):
+        monkeypatch.setenv("GIST_DEFAULT_PACK", first)
+        assert client.get("/api/packs").json()[0]["name"] == first
