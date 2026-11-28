@@ -489,10 +489,10 @@ function buildWidget(inv) {
         const f = Math.max(step, Math.round((v * 0.1) / step) * step) * k;
         return { lo: Math.max(min, v - f), hi: Math.min(max, v + f) };
       };
+      const unit = (['null','none','undefined','n/a','-'].includes(String(inv.unit ?? '').trim().toLowerCase()) ? '' : (inv.unit || ''));
       const paint = () => {
         const v = Number(range.value);
         const at = (x) => ((x - min) / (max - min || 1)) * 100;
-        const unit = (['null','none','undefined','n/a','-'].includes(String(inv.unit ?? '').trim().toLowerCase()) ? '' : (inv.unit || ''));
         const big = (x) => (CURRENCY.has(unit) || !unit ? fmtNum(x, unit) : [Number(x).toLocaleString('en-GB'), h('small', {}, unit)]);
         const { lo, hi } = band(v, fz);
         // the filled bar fades out across the band instead of stopping at the handle

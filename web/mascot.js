@@ -120,7 +120,7 @@ export function createMascot() {
         if (root.hidden) { x = tx; y = ty; s = perchScale; root.hidden = false; }
         const k = Math.min(1, dt * 5);
         x += (tx - x) * k; y += (ty - y) * k; s += (perchScale - s) * k;
-      }
+      } else if (pr && !root.hidden) root.hidden = true;   // its spot is not shown at this width: step out of the way
       if (!still) jump = Math.sin(now / 520) * 5;
     } else if (mode === 'side') {
       // hovering in mid-air in the left margin, beside the page's column
