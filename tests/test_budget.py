@@ -179,3 +179,20 @@ def test_a_slow_first_stage_is_cut_so_the_listing_stage_always_runs(make, monkey
     firsts = [p["source"] for p in evs[0]["data"]["plan"] if p["stage"] == first]
     assert set(firsts) & answered                                # the slow lens handed in what it had
     assert [e["type"] for e in evs][-1] == "run.done"
+
+
+def test_agent_slots_are_never_inherited_by_a_new_event_loop():
+    """A dead loop's semaphore (with slots its cancelled agents still hold) must not be reused by a new loop that
+    happens to get the same id: that made the scout end with no agent started, now and then."""
+    async def grab():
+        sem = executor._slots()
+        for _ in range(executor.MAX_AGENTS):
+            await sem.acquire()          # leave every slot held, as an abandoned run would
+        return sem
+    for _ in range(20):
+        old = asyncio.run(grab())
+        new = asyncio.run(asyncio.sleep(0, result=None)) or None
+        async def fresh():
+            return executor._slots()
+        s = asyncio.run(fresh())
+        assert s is not old and not s.locked()
