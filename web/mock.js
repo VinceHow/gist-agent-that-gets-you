@@ -140,6 +140,7 @@ export function createMock(qs) {
         e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
         await sleep(T(400)); e('act.done', { id: a.id }); return;
       }
+      if (a.kind === 'checkout') { await checkoutScript(runId, e, a, wait); return; }
       e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
       for (const t of ['Opened the listing', 'Found the contact form']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
       if (a.id === 'book-1') {
@@ -158,6 +159,22 @@ export function createMock(qs) {
       e('act.done', { id: a.id });
     }));
     e('act.closed', {});
+  }
+
+  async function checkoutScript(runId, e, a, wait) {
+    const co = (D.checkout || {})[a.id] || {};
+    e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
+    for (const t of ['Opened the product page', 'Picked size UK 9', 'Added to basket', 'Went to checkout', 'Filled in delivery: [you]']) { await sleep(T(600)); e('agent.step', { source: a.id, text: t }); }
+    if (co.error) { e('act.error', { id: a.id, error: co.error }); return; }
+    e('act.ready', { id: a.id, kind: 'checkout', shot: shot(co.shop || 'Checkout', `Total ${co.total} · Card: [card]`, 120), ...co });
+    if (!co.pay) { await sleep(T(300)); e('act.done', { id: a.id, handoff_url: co.handoff_url }); return; }
+    const v = await wait(a.id);
+    if (v !== 'send') { e('act.declined', { id: a.id }); return; }
+    await sleep(T(600));
+    e('act.needs_you', { id: a.id, message: 'Approve the payment in your banking app' });
+    await sleep(T(2500));
+    e('act.sent', { id: a.id, sent_at: new Date().toISOString(), paid: true, ...(D.order || {}) });
+    e('act.done', { id: a.id });
   }
 
   async function runScript(runId, emit, recorded) {
@@ -191,6 +208,7 @@ export function createMock(qs) {
     }
     await sleep(T(900));
     e('synthesis', D.synth);
+    if (D.recheck) { await sleep(T(1200)); e('synthesis', D.recheck(D.synth)); }
     await sleep(T(300));
     e('run.done', { stats: { agents: D.plan.length, sites: D.sites, steps: total, seconds: 412 } });
     await actScript(runId, e);
@@ -230,9 +248,9 @@ export function createMock(qs) {
       e('agent.answer', { source: p.source, data: {} });
     }));
     await sleep(T(400));
-    e('plan.ready', D.planReady);
-    await sleep(T(400));
+    if (!D.planning) { e('plan.ready', D.planReady); await sleep(T(400)); }
     e('scout.done', { facts: D.scout ? D.scout.facts : scoutFacts, candidates: D.scout ? D.scout.candidates : ['Harrogate', 'Wakefield', 'Bradford'], ranges: {} });
+    if (D.planning) { await sleep(T(1500)); e('plan.ready', { ...D.planReady, goal: '', planned: true }); }
     scoutDoneAt = Date.now();
     e('run.done', { stats: {} });
   }
@@ -241,7 +259,7 @@ export function createMock(qs) {
       await sleep(fast ? 10 : 180);
       if (path === '/api/packs') return packs;
       if (path === '/api/examples') return ['We need a bigger car before the twins arrive, and we have no idea where to start.', 'I need new running shoes for my first half marathon, I overpronate a bit and my budget is about £120.', 'A week away in August that is actually restful for two adults and two kids.'];
-      if (path === '/api/session') { i = 0; scoutDoneAt = 0; D = /shoe|trainer|running|marathon/i.test(body.goal || '') ? datasets.shoe : datasets.car; const p = D === datasets.shoe ? { name: 'generated', title: D.planReady.title, goal: body.goal } : packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now() }; }
+      if (path === '/api/session') { i = 0; scoutDoneAt = 0; D = /shoe|trainer|running|marathon/i.test(body.goal || '') ? datasets.shoe : datasets.car; const p = D === datasets.shoe ? { name: 'generated', title: D.planReady.title, goal: body.goal } : packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now(), planning: !!D.planning, invitation: null }; }
       if (path.endsWith('/survey')) {
         if (!scoutDoneAt || Date.now() - scoutDoneAt < 800) return { status: 'pending' };
         return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: D.invs, grounded_in: D.scout ? D.scout.facts : scoutFacts } };
