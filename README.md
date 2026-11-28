@@ -79,8 +79,8 @@ bash scripts/smoke.sh        # the whole journey on fakes, PASS or FAIL, no spen
 bash scripts/demo.sh         # real mode on :8000, prints READY or what is missing
 ```
 
-- `/?replay&speed=8` with the first example goal replays a recorded real run (fast and safe on stage); any other
-  goal is planned and run live.
+- `/?replay&speed=8` with the first example goal replays a recorded real run, sped up; any other goal is planned and
+  run live.
 - Tests run offline on fakes, with no spend: `GIST_FAKE=1 pytest -q`.
 - `GET /api/health` shows which parts are on. It never shows a key.
 
@@ -103,6 +103,6 @@ bash scripts/demo.sh         # real mode on :8000, prints READY or what is missi
 | Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors; tiles and place lookups (Nominatim) under the OSMF usage policies | ODbL |
 
 H Company's Workstation (a preview cloud computer whose Chrome keeps its sign-ins) was tried for reading the calendar,
-but Google blocks sign-in from cloud machines, so the demo reads the calendar's private iCal link instead.
+but Google blocks sign-in from cloud machines, so Gist reads the calendar's private iCal link instead.
 
 Gist itself is MIT licensed (see `LICENSE`).
