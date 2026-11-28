@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # One-command check before the demo: start the server on fakes (no spend) and walk the whole journey:
 # goal -> scout stream -> survey -> answers (brief) -> go -> run stream to run.done. Prints PASS or FAIL.
-# Usage: scripts/smoke.sh [pack|auto] [goal]   (default pack: house; "auto" lets the server classify the goal)
+# Usage: scripts/smoke.sh [pack|auto] [goal] [--replay]   (default pack: house; "auto" lets the server classify
+# the goal). --replay walks the stage path instead: recorded scout and research, sped up, then checks the act stage
+# proposes actions on the recorded picks and reads the calendar. It never approves a request.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+MODE=live; ARGS=()
+for a in "$@"; do [ "$a" = "--replay" ] && MODE=replay || ARGS+=("$a"); done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
 PACK="${1:-house}"; [ "$PACK" = auto ] && PACK=""; GOAL="${2:-We are moving and need help, no idea where to start}"
 PORT="${SMOKE_PORT:-$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')}"
 LOG="$(mktemp)"
 GIST_FAKE=1 GIST_DEFAULT_PACK="${GIST_DEFAULT_PACK:-house}" python3 -m uvicorn app.server:app --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null; rm -f "$LOG"' EXIT
-python3 - "$PORT" "$PACK" "$GOAL" <<'PY'
+python3 - "$PORT" "$PACK" "$GOAL" "$MODE" <<'PY'
 import json, sys, time, urllib.request
-port, pack, goal = sys.argv[1], sys.argv[2], sys.argv[3]
+port, pack, goal, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+SPEED = 400
 B = f"http://127.0.0.1:{port}"
 
 def call(path, body=None, timeout=10):
@@ -53,7 +59,7 @@ try:
     else:
         step("server up", False)
     step("server up", True, f"packs={h['packs']}")
-    s = call("/api/session", {"goal": goal} | ({"pack": pack} if pack else {}))
+    s = call("/api/session", {"goal": goal, "mode": mode, "speed": SPEED} | ({"pack": pack} if pack else {}))
     step("session", bool(s.get("scout_run")), f"pack={s['pack']['name']}")
     scout = stream(s["scout_run"])
     step("scout stream", scout and scout[-1]["type"] == "scout.done", f"{len(scout)} events")
@@ -66,11 +72,27 @@ try:
     brief = call(f"/api/session/{s['id']}/answers",
                  {"answers": [{"invitation_id": q["id"], "dimension": q["dimension"], "value": value(q)} for q in qs]})
     step("brief", "headline" in brief, repr(brief.get("headline", ""))[:60])
-    run = call(f"/api/session/{s['id']}/go", {})["run"]
+    run = call(f"/api/session/{s['id']}/go", {"mode": mode, "speed": SPEED})["run"]
     evs = stream(run)
     types = [e["type"] for e in evs]
     step("run stream", types[:1] == ["run.started"] and types[-1:] == ["run.done"],
          f"{len(evs)} events, {types.count('agent.step')} steps")
+    if mode == "replay":
+        step("recorded", bool(evs[0]["data"].get("recorded")), f"speed {evs[0]['data'].get('speed')}")
+        for _ in range(50):
+            all_evs = call(f"/api/run/{run}")["events"]
+            prop = [e for e in all_evs if e["type"] == "act.proposed"]
+            if prop: break
+            time.sleep(0.2)
+        acts = prop[0]["data"]["actions"] if prop else []
+        step("actions proposed", any(a["kind"] == "book" for a in acts), ", ".join(a["id"] for a in acts))
+        call(f"/api/run/{run}/act/calendar/approve", {})
+        for _ in range(50):
+            slots = [e for e in call(f"/api/run/{run}")["events"] if e["type"] == "calendar.slots"]
+            if slots: break
+            time.sleep(0.2)
+        step("calendar", bool(slots and slots[0]["data"]["slots"]),
+             "; ".join(x["label"] for x in (slots[0]["data"]["slots"] if slots else [])))
     print("PASS")
 except SystemExit:
     raise

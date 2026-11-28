@@ -243,6 +243,91 @@ async def run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
         events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
 
 
+# ---------- stage replays: recorded research, then the act stage live ----------
+REPLAY_SPEED = 8.0
+REPLAY_MAX_GAP = 3.0   # seconds of silence at most, whatever the recording did
+
+
+def _sources_in(path) -> set:
+    found = set()
+    for e in _load_jsonl(path):
+        d = e.get("data") or {}
+        if d.get("source"):
+            found.add(d["source"])
+        found.update(p.get("source") for p in d.get("plan") or [] if isinstance(p, dict))
+    return found
+
+
+def newest_recording(folder, pack: "Pack | None" = None) -> "Path | None":
+    """Newest recording in the folder; with a pack, the newest one made from that pack's sources."""
+    from pathlib import Path
+    files = sorted(Path(folder).glob("*.jsonl"), key=lambda p: p.stat().st_mtime) if Path(folder).is_dir() else []
+    if pack is not None:
+        ids = {src.get("id") for src in pack.sources}
+        files = [f for f in files if _sources_in(f) & ids]
+    return files[-1] if files else None
+
+
+def _load_jsonl(path) -> list[dict]:
+    import json
+    out = []
+    for line in path.read_text().splitlines():
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+async def replay_file(run_id: str, path, speed: float = REPLAY_SPEED) -> list[dict]:
+    """Re-emit a recording under a new run id, timing divided by speed. A recording's own act stage is left out:
+    actions are only ever proposed and approved live."""
+    recorded = _load_jsonl(path)
+    act_ids = {a.get("id") for e in recorded if e.get("type") == "act.proposed"
+               for a in (e.get("data") or {}).get("actions", [])}
+    prev, out = None, []
+    for ev in recorded:
+        typ, data = ev.get("type", ""), dict(ev.get("data") or {})
+        if typ.startswith(("act.", "calendar.")) or (typ.startswith("agent.") and data.get("source") in act_ids):
+            continue
+        t = ev.get("t")
+        if prev is not None and t is not None:
+            await asyncio.sleep(min(max(0.0, (t - prev) / max(speed, 0.01)), REPLAY_MAX_GAP))
+        prev = t if t is not None else prev
+        if typ == "run.started":
+            data.update(recorded=True, speed=speed)
+        out.append(events.log_event(run_id, typ, data))
+    return out
+
+
+async def replay_plan(run_id: str, pack: Pack, intent: Intent, speed: float = REPLAY_SPEED) -> None:
+    """The stage path: the newest recorded research run, sped up, then the act stage for real on its top picks."""
+    from app.core import act
+    acting = act.prepare(run_id, pack, intent)
+    try:
+        path = newest_recording(RECORDED, pack)
+        if path is None:
+            raise RuntimeError("no recorded run in docs/recorded/")
+        evs = await replay_file(run_id, path, speed)
+        if not any(e["type"] == "run.done" for e in evs):
+            events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
+        if acting:
+            act.propose(run_id)
+    except Exception as exc:
+        events.log_event(run_id, "agent.error", {"source": "run", "error": events.scrub(str(exc))[:300]})
+        events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
+
+
+async def replay_scout(run_id: str, pack: Pack, goal: str, speed: float = REPLAY_SPEED) -> None:
+    path = newest_recording(RECORDED / "scout", pack)
+    if path is None:  # nothing recorded: the quick built-in scout keeps the rehearsal going
+        await _fb_run_scout(run_id, pack, goal)
+        return
+    evs = await replay_file(run_id, path, speed)
+    if not any(e["type"] == "scout.done" for e in evs):
+        events.log_event(run_id, "scout.done", {"facts": [], "candidates": [], "ranges": {}})
+
+
 async def reply(run_id: str, source: str, text: str) -> None:
     x = _executor()
     if x and hasattr(x, "reply"):
@@ -282,14 +367,15 @@ def background(coro) -> None:
 
 
 # ---------- session store ----------
-async def create(pack_name: str, goal: str = "", scout: bool = False) -> Session:
+async def create(pack_name: str, goal: str = "", scout: bool = False, replay: bool = False,
+                 speed: float = REPLAY_SPEED) -> Session:
     pack = load_pack(pack_name)
     s = Session(id=uuid.uuid4().hex[:10], pack=pack, intent=Intent(pack=pack.name), goal=goal)
     if goal:
         s.intent.notes = goal
     if scout:
         s.scout_run, s.scout_started = events.new_run(), time.time()
-        background(run_scout(s.scout_run, pack, goal))
+        background(replay_scout(s.scout_run, pack, goal, speed) if replay else run_scout(s.scout_run, pack, goal))
     s.invitation = await next_invitation(pack, s.intent)
     if s.invitation:
         s.asked = 1
