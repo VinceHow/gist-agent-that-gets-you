@@ -503,6 +503,7 @@ function startRunView(runId, isReplay) {
 }
 
 function markRecorded(run) {
+  run.recorded = true;
   if (run.recordedShown) return;
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
@@ -613,7 +614,9 @@ function onEvent(run, ev) {
       (d.plan || []).forEach((p) => ensureAgent(run, p.source, p));
       break;
     }
-    case 'stage.started': activateStage(run, d.stage); break;
+    case 'stage.started':
+      if (run.recorded) run.els.checkpoints.querySelectorAll('[data-state=open]').forEach((c) => answerCheckpoint(run, c.dataset.source, null));
+      activateStage(run, d.stage); break;
     case 'agent.started': {
       if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, 'Agent started'); break; }
       const a = agentFor(run, d.source);
@@ -633,6 +636,7 @@ function onEvent(run, ev) {
     case 'agent.step': {
       const ans = /^(?:You answered|No answer, going with): (.*)$/.exec(d.text || '');
       if (ans) answerCheckpoint(run, d.source, ans[1]);
+      else if (run.recorded) answerCheckpoint(run, d.source, null);
       if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, d.text); break; }
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.step' === 'agent.answer' || 'agent.step' === 'agent.error') clearCheckpoint(run, d.source); break; }
@@ -737,9 +741,10 @@ function answerCheckpoint(run, source, answer) {
     card.dataset.state = 'answered';
     const btns = [...card.querySelectorAll('button')];
     btns.forEach((b) => { b.disabled = true; });
-    const pick = btns.find((b) => b.textContent.trim() === answer.trim()) || btns.find((b) => answer.startsWith(b.textContent.trim()));
+    // answer null: a recording moved on without one; just mark it answered.
+    const pick = answer && (btns.find((b) => b.textContent.trim() === answer.trim()) || btns.find((b) => answer.startsWith(b.textContent.trim())));
     if (pick) pick.classList.add('picked');
-    else card.querySelector('.cp-opts')?.replaceChildren(h('span', { class: 'cp-opt picked' }, answer));
+    else card.querySelector('.cp-opts')?.replaceChildren(h('span', { class: 'cp-opt picked' }, answer || 'Answered in the recording'));
     setTimeout(() => card.remove(), 1500);
   });
 }
@@ -896,7 +901,7 @@ function renderActs(run, actions) {
 
 function setButtons(run, c, defs) {
   c.btns.replaceChildren(...defs.map(([label, verb, kind]) => h('button', {
-    class: 'act-btn ' + kind, 'data-verb': verb,
+    class: 'act-btn btn ' + kind, 'data-verb': verb,
     onclick: async () => {
       c.btns.querySelectorAll('button').forEach((b) => (b.disabled = true));
       try {
@@ -961,7 +966,7 @@ function actReady(run, d) {
     fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
     d.summary && h('div', { class: 'act-summary' }, d.summary)));
   if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
-  setButtons(run, c, [[d.button ? `Press ‘${d.button}’ for me` : 'Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
+  setButtons(run, c, [[d.button ? `Press ‘${d.button}’ for me` : 'Send', 'send', 'primary lg'], ['Don’t send', 'decline', 'ghost']]);
 }
 
 function actSent(run, d) {
