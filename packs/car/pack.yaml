@@ -15,7 +15,7 @@ dimensions:
   - {id: priorities, label: What matters most, kind: rank, hint: rank,
      options: [Boot space, Running costs, Safety rating, Reliability]}
   - {id: deal_breakers, label: Deal-breakers, kind: text, hint: toggle_set,
-     options: [Over 60,000 miles, Manual gearbox, No ISOFIX]}
+     options: ["Over 60,000 miles", Manual gearbox, No ISOFIX]}
 
 scripted:
   - {id: q-fuel, widget: this_or_that, dimension: fuel, prompt: "Which way are you leaning?",
@@ -23,7 +23,7 @@ scripted:
   - {id: q-budget, widget: slider, dimension: budget, prompt: "Where does the budget top out?",
      why: We search a little under it., min: 5000, max: 40000, step: 500, unit: "£", default: 15000}
   - {id: q-breakers, widget: toggle_set, dimension: deal_breakers, prompt: "Any hard nos?",
-     why: Filtered before you see a car., options: [Over 60,000 miles, Manual gearbox, No ISOFIX]}
+     why: Filtered before you see a car., options: ["Over 60,000 miles", Manual gearbox, No ISOFIX]}
 
 candidates:
   label: model
