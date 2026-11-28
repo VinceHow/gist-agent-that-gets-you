@@ -103,6 +103,8 @@ def journey(client, goal, pack=None, bodies=None):
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(events, "RUNS", tmp_path / "runs")
     from app.server import app
+    from app.core import act
+    act.ACTS.clear()          # act state is per process; each test starts clean
     app.state.tmp = str(tmp_path)
     with TestClient(app) as c:
         yield c
@@ -259,3 +261,9 @@ def test_playback_gets_the_scout_and_go_focus_edits_reach_the_intent(client, mon
     assert dim == "places"   # the engine picked the house pack's places to research first
     assert sess.intent.values[dim] == ["Somewhere", "Elsewhere"]
     assert "focus" not in brief or isinstance(brief["focus"], (list, dict))
+
+
+def test_health_reports_privacy(client, monkeypatch):
+    assert client.get("/api/health").json()["privacy"] == "on"
+    monkeypatch.setenv("GIST_PRIVACY", "0")
+    assert client.get("/api/health").json()["privacy"] == "off"

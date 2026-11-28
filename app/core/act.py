@@ -218,6 +218,19 @@ def shots_of(run_id: str, act_id: str) -> list[str]:
     return list(getattr(a.run, "shots", None) or [])
 
 
+def private_shot(u: str) -> bool:
+    """True when `u` is a screenshot from any act-stage agent (its forms hold the person's details)."""
+    from app import shots
+    traj = shots.trajectory(u)
+    if not traj:
+        return False
+    for st in ACTS.values():
+        for a in st.actions.values():
+            if any(shots.trajectory(x) == traj for x in (getattr(a.run, "shots", None) or [])):
+                return True
+    return False
+
+
 def latest_shot(run_id: str, act_id: str) -> str | None:
     try:
         _, a = _get(run_id, act_id)

@@ -56,6 +56,32 @@ def is_image(b: bytes) -> bool:
     return image_type(b) is not None
 
 
+def privacy() -> bool:
+    """On unless GIST_PRIVACY=0: act-stage screenshots (forms with the person's details) are blurred on the server."""
+    return os.environ.get("GIST_PRIVACY", "1") != "0"
+
+
+def blur(b: bytes, width: int = 480, radius: float = 6.0) -> bytes:
+    """A small, blurred copy: enough to see a form was filled, too blurred to read what's in it."""
+    import io
+    from PIL import Image, ImageFilter
+    im = Image.open(io.BytesIO(b)).convert("RGB")
+    if im.width > width:
+        im = im.resize((width, max(1, round(im.height * width / im.width))))
+    im = im.filter(ImageFilter.GaussianBlur(radius))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=60)
+    return out.getvalue()
+
+
+_TRAJ = re.compile(r"/trajectories/([^/?#]+)")
+
+
+def trajectory(u: str) -> str | None:
+    m = _TRAJ.search(u or "")
+    return m.group(1) if m else None
+
+
 def recording() -> bool:
     return os.environ.get("GIST_RECORD_SHOTS") == "1"
 
