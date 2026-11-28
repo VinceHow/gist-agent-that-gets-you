@@ -37,6 +37,9 @@ export function createMock(qs) {
     { id: 'k7', widget: 'points', dimension: 'weights', prompt: 'Share 100 points across what matters.', why: 'Points show how much more one thing matters than another.', total: 100, options: ['Safety', 'Running costs', 'Space', 'Reliability'], default: { Safety: 35, 'Running costs': 20, Space: 25 } },
     { id: 'k8', widget: 'stepper', dimension: 'seats', prompt: 'How many people ride along most weeks?', why: 'Seat count decides five versus seven seaters.', min: 1, max: 9, default: 4, unit: 'people' },
     { id: 'k9', widget: 'map_radius', dimension: 'reach', prompt: 'Where from, and how far would you travel to view one?', why: 'Listings outside this circle are left out.', default: 'Leeds city centre', lat: 53.7955, lng: -1.5479, min: 5, max: 90, step: 5, default_minutes: 30 },
+    { id: 'k11', widget: 'when', dimension: 'timing', prompt: 'Roughly when do you need it?', why: 'Timing decides which listings are worth chasing.' },
+    { id: 'k12', widget: 'text', dimension: 'colour', prompt: 'Any colour you’d rule out?', why: 'Quick filter.', examples: ['No preference', 'Nothing bright', 'Not white'] },
+    { id: 'k13', widget: 'text', dimension: 'name', prompt: 'What should we call this search?', why: 'A short answer gets a short box.' },
     { id: 'k10', widget: 'sparkles', dimension: 'other', prompt: 'An unknown widget falls back to a text box.', why: 'The engine may invent one; the page never breaks.' },
   ];
   if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);

@@ -179,3 +179,7 @@ The microphone needs a secure page: `localhost` or https.
 - Scout: `memory.recalled {facts}` → `article.memory-card` (`memory-card`, `data-slot=memory`, above the plan card): "Gist remembers you" + the facts.
 - Survey: a question with `remembered` gets `span.remembered-tag` (`remembered-tag`) "Remembered" above its prompt; its why text already says what was remembered. It stays pre-filled and editable.
 - Brief: `brief.remembered` → `.pb-remembered` (`brief-remembered`, `data-slot=remembered`): one `li` per line with a `button.rm-remove` (× / Undo, `li.removed` strikes it through). On Go, the kept lines go as `edits.remembered`.
+
+### Timing (`widget-when`) and short text
+- `when`: `div.wk.when` (`data-state` `empty` / `set`): `.when-chips` of `button.when-chip` (radio; `.on`; tap again to clear) from the invitation's `options`, else As soon as possible · Within a month · 1–3 months · 3–6 months · Flexible; then `label.when-date` (`.set` when filled) with "or pick a date", `input.when-date-input[type=date]` (no past dates) and a `.when-clear` ×. Value `{choice, date?}` (date `yyyy-mm-dd`; a date alone sends choice "By a date"); null when untouched.
+- `text`: one line by default, `div.line-wrap` (`widget-text`) with `input.line-input` and, when the invitation has `examples` or `options`, `.line-chips` of `button.line-chip` that fill the line (`.on` when it matches). The big `textarea` only when `long: true` or the prompt asks for a description (describe, tell us, anything else, in your own words, explain, why…). Value: the string.
