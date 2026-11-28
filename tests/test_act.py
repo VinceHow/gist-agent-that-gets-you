@@ -274,3 +274,9 @@ def test_stream_closes_once_every_action_is_finished(client, me):  # noqa: F811
         text = "".join(r.iter_text())
     types = [json.loads(l[6:])["type"] for l in text.splitlines() if l.startswith("data: ")]
     assert "run.done" in types and types[-1] == "act.closed"
+
+
+def test_calendar_agent_name_means_profile(monkeypatch):
+    from app import calendar
+    monkeypatch.setenv("GIST_CALENDAR", "agent")
+    assert calendar._source() == "profile"

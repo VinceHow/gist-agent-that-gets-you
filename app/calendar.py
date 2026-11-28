@@ -40,6 +40,8 @@ class NotSignedIn(RuntimeError):
 
 def _source() -> str:
     s = os.environ.get("GIST_CALENDAR", "").strip().lower()
+    if s == "agent":  # same thing: an agent with the saved browser profile
+        return "profile"
     if s:
         return s
     return "fake" if os.environ.get("GIST_FAKE") == "1" else "profile"
