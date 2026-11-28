@@ -18,6 +18,7 @@ API = "https://api.elevenlabs.io"
 STT_MODEL = os.environ.get("GIST_STT_MODEL", "scribe_v1")
 TTS_MODEL = os.environ.get("GIST_TTS_MODEL", "eleven_flash_v2_5")
 VOICE_ID = os.environ.get("GIST_VOICE_ID", "21m00Tcm4TlvDQ8ikWAM")   # a calm stock voice; override in .env.local
+_voice = VOICE_ID                     # switches to one of the account's own voices if the stock one is missing
 MAX_AUDIO = 10 * 1024 * 1024          # about a minute of compressed speech, with room to spare
 MAX_TTS = 500                         # characters read aloud per request
 MAX_TRANSCRIPT = 2000
@@ -98,13 +99,22 @@ async def text_to_speech(body: SpeakIn):
         raise HTTPException(400, "nothing to say")
     if not speakable(text):
         raise HTTPException(422, "won't read personal details aloud")
+    global _voice
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.post(f"{API}/v1/text-to-speech/{VOICE_ID}", params={"output_format": "mp3_44100_128"},
-                             headers={"xi-api-key": key, "accept": "audio/mpeg"},
-                             json={"text": text, "model_id": TTS_MODEL,
-                                   "voice_settings": {"stability": 0.6, "similarity_boost": 0.75}})
-    except httpx.HTTPError:
+            async def say(voice: str):
+                return await c.post(f"{API}/v1/text-to-speech/{voice}", params={"output_format": "mp3_44100_128"},
+                                    headers={"xi-api-key": key, "accept": "audio/mpeg"},
+                                    json={"text": text, "model_id": TTS_MODEL,
+                                          "voice_settings": {"stability": 0.6, "similarity_boost": 0.75}})
+            r = await say(_voice)
+            if r.status_code == 404:   # that voice isn't on this account: use the first voice the account has
+                v = await c.get(f"{API}/v1/voices", headers={"xi-api-key": key})
+                ids = [x.get("voice_id") for x in (v.json().get("voices") or [])] if v.status_code == 200 else []
+                if ids and ids[0]:
+                    _voice = ids[0]
+                    r = await say(_voice)
+    except (httpx.HTTPError, ValueError):
         raise HTTPException(502, "voice service unreachable")
     if r.status_code != 200 or not r.headers.get("content-type", "").startswith("audio/"):
         raise HTTPException(502, f"text to speech failed ({r.status_code})")

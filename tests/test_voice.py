@@ -88,3 +88,25 @@ def test_voice_key_not_in_web_files():
     for p in (ROOT / "web").rglob("*"):
         if p.is_file():
             assert "ELEVENLABS" not in p.read_text(errors="ignore")
+
+
+def test_tts_falls_back_to_a_voice_on_the_account(client, monkeypatch):  # noqa: F811
+    """The stock voice isn't on every account: on 404, use the account's own first voice."""
+    from app import voice
+    monkeypatch.setattr(voice, "_voice", "missing-voice")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", SENTINEL)
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.url.path)
+        if req.url.path == "/v1/voices":
+            return httpx.Response(200, json={"voices": [{"voice_id": "mine-1"}]})
+        if req.url.path.endswith("/missing-voice"):
+            return httpx.Response(404, json={"detail": "voice_not_found"})
+        return httpx.Response(200, content=b"ID3 fake mp3", headers={"content-type": "audio/mpeg"})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    r = client.post("/api/voice/tts", json={"text": "A calm week somewhere warm."})
+    assert r.status_code == 200 and r.content == b"ID3 fake mp3"
+    assert seen == ["/v1/text-to-speech/missing-voice", "/v1/voices", "/v1/text-to-speech/mine-1"]
+    assert voice._voice == "mine-1"
