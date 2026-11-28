@@ -178,3 +178,56 @@ def test_pick_candidates_model_and_validation(monkeypatch):
     monkeypatch.setattr(engine, "call_model", bad)
     assert asyncio.run(engine.pick_candidates(pack, i, scout)) == {"chosen": ["Alpha", "Beta", "Gamma"], "why": ""}
 
+
+
+def _answer(pack, **vals):
+    i = Intent(pack=pack.name)
+    for k, v in vals.items():
+        i.apply(Answer(invitation_id="x", dimension=k, value=v))
+    return engine.derive(pack, i)
+
+
+def test_new_widget_answers_become_the_intent():
+    from app.core import propose
+    pack = load_pack("house")
+    i = _answer(pack, budget={"comfort": 380000, "stretch": 420000},
+                commute_max={"min": 15, "max": 40},
+                priorities={"A garden": 50, "Short commute": 30, "Good primary school": 20, "Local vibe": 0},
+                deal_breakers={"Leasehold": "no", "No parking": "nice", "On a main road": "must"},
+                work={"place": "Manchester Piccadilly station", "minutes": 35})
+    assert i.values["budget"] == 420000 and i.values["budget_comfort"] == 380000
+    assert i.values["commute_max"] == 40 and i.values["commute_max_min"] == 15
+    assert i.priorities == ["A garden", "Short commute", "Good primary school"]
+    assert "No: Leasehold" in i.deal_breakers and "Must have: On a main road" in i.deal_breakers
+    assert i.values["_nice_to_haves"] == ["No parking"]
+    assert i.values["work"] == "Manchester Piccadilly station"
+    text = engine.intent_text(pack, i)
+    assert "comfortable at £380,000, could stretch to £420,000" in text and "Nice to have" in text
+    assert "by weight: A garden 50" in text
+    # downstream readers see plain values: limits are numbers, deal-breakers are words
+    assert {l["id"]: l["value"] for l in propose._limits(pack, i)}["budget"] == 420000
+    assert propose._breaker_words(pack, i) == ["Leasehold"]
+    # normalising twice changes nothing
+    assert engine.intent_text(pack, i) == text
+    assert asyncio.run(engine.playback(pack, i))["nice_to_haves"] == ["No parking"]
+
+
+def test_widget_choice_and_params(monkeypatch):
+    pack = load_pack("house")
+    assert "budget_band" in engine._widgets_for(pack.dimension("budget"), None)
+    assert "points" in engine._widgets_for(pack.dimension("priorities"), None)
+    assert "tristate" in engine._widgets_for(pack.dimension("deal_breakers"), None)
+    assert "map_radius" in engine._widgets_for(pack.dimension("work"), None)
+
+    async def m(system, user, schema, **k):
+        return {"title": "Your move", "intro": "We looked first, then wrote these.",
+                "questions": [{"dimension": "priorities", "widget": "points", "prompt": "Share 100 points?",
+                               "why": "Weights break ties fairly.", "fact": -1},
+                              {"dimension": "budget", "widget": "budget_band", "prompt": "Comfortable and stretch?",
+                               "why": "So we know where to look.", "fact": -1}]}
+    monkeypatch.setattr(engine, "call_model", m)
+    s = asyncio.run(engine.make_survey(pack, "x", {}))
+    pts = next(q for q in s["questions"] if q["dimension"] == "priorities")
+    assert pts["widget"] == "points" and pts["total"] == 100 and len(pts["options"]) == 6
+    band = next(q for q in s["questions"] if q["dimension"] == "budget")
+    assert band["widget"] == "budget_band" and band["min"] == 250000 and band["unit"] == "£"

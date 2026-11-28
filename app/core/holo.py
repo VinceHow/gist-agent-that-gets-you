@@ -92,13 +92,16 @@ def _step_text(kind: str, d: dict) -> str | None:
 _CARD_RUN = re.compile(r"\d(?:[ -]?\d){11,18}")
 
 
-def _types_card_digits(d: dict) -> bool:
-    """True when an agent step types a 12-19 digit run (a card number) by hand."""
+def _types_card_digits(d: dict, allowed: str = "") -> bool:
+    """True when an agent step types a 12-19 digit run (a card number) by hand, other than `allowed` (the digits of
+    the one card the person approved, once they tapped Pay)."""
     for r in d.get("tool_reqs") or []:
         a = r.get("args") or {}
         for k in ("text", "value", "content"):
-            if isinstance(a.get(k), str) and _CARD_RUN.search(a[k]):
-                return True
+            if isinstance(a.get(k), str):
+                for m in _CARD_RUN.finditer(a[k]):
+                    if not allowed or re.sub(r"\D", "", m.group(0)) != allowed:
+                        return True
     return False
 
 
@@ -129,6 +132,7 @@ class HoloRun:
         self.allow_irreversible = False  # set only after the person approves that one action
         self.send_gate = False
         self.block_card_digits = False   # checkout agents: typed card-like digits stop the agent
+        self.card_digits_ok = ""         # after the Pay tap: the one card number it may type
         self.send_button = ""            # label the person approved, from request_send
         self._decided: set[str] = set()
         self.ask_wait = ASK_WAIT
@@ -278,7 +282,7 @@ class HoloRun:
                             if kind == "policy_event":
                                 self.steps += 1
                                 act = _action_text(d)
-                                if self.block_card_digits and _types_card_digits(d):
+                                if self.block_card_digits and _types_card_digits(d, self.card_digits_ok):
                                     await self._q.put({"kind": "error", "error":
                                                        "stopped: tried to type card digits instead of using the vault"})
                                     await self.cancel()

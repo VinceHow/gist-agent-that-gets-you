@@ -51,18 +51,70 @@ def _answered(intent: Intent) -> set[str]:
     return {k for k in intent.values if not k.startswith("_")}
 
 
+OPTION_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe")
+NUMBER_WIDGETS = ("slider", "dial", "range", "budget_band", "stepper", "scale")
+
+
 def _widgets_for(dim, scripted: dict | None) -> list[str]:
+    """Widgets that fit this dimension: the pack's own first, then others that suit its kind."""
     out = []
     for w in (scripted or {}).get("widget"), dim.hint, KIND_WIDGET.get(dim.kind):
         if w and w not in out:
             out.append(w)
+    extra = []
     if dim.kind == "choice":
-        for w in ("this_or_that", "choice") if len(dim.options) == 2 else ("choice",):
-            if w not in out:
-                out.append(w)
-    if dim.kind == "text" and dim.options and "toggle_set" not in out:
-        out.append("toggle_set")
+        extra = ["this_or_that", "choice", "swipe"] if len(dim.options) == 2 else ["choice", "swipe"]
+    elif dim.kind == "rank":
+        extra = ["rank", "points"]
+    elif dim.kind == "text" and dim.options:
+        extra = ["toggle_set", "tristate", "swipe"]
+    elif dim.kind == "number":
+        lo, hi = dim.min, dim.max
+        extra = ["slider", "dial", "range"]
+        if dim.unit and len(dim.unit) == 1 and not dim.unit.isalpha():
+            extra.append("budget_band")               # a money amount: comfortable and stretch
+        if lo is not None and hi is not None and hi - lo <= 20:
+            extra.append("stepper")
+        if lo is not None and hi is not None and lo >= 1 and hi <= 5:
+            extra.append("scale")
+    elif dim.kind == "place":
+        extra = ["map_pin", "map_radius"]
+    for w in extra:
+        if w not in out:
+            out.append(w)
     return out
+
+
+def _widget_fits(widget: str, inv: dict, dim) -> bool:
+    """A widget can only replace the pack's when the pack gives it what it needs."""
+    if widget in OPTION_WIDGETS and not (inv.get("options") or (dim is not None and dim.options)):
+        return False
+    if widget in NUMBER_WIDGETS and inv.get("min") is None and (dim is None or dim.min is None):
+        return False
+    return True
+
+
+def widget_params(inv: dict, dim) -> dict:
+    """Fill the params a widget needs from the pack (never from the model): bounds, options, points total."""
+    inv = dict(inv)
+    w = inv.get("widget")
+    if w in OPTION_WIDGETS and not inv.get("options") and dim is not None and dim.options:
+        inv["options"] = list(dim.options)
+    if w in NUMBER_WIDGETS and dim is not None:
+        for k in ("min", "max"):
+            if inv.get(k) is None and getattr(dim, k) is not None:
+                inv[k] = getattr(dim, k)
+        if dim.unit and not inv.get("unit"):
+            inv["unit"] = dim.unit
+    if w == "scale":
+        inv.update(min=1, max=5, step=1)
+    if w == "stepper":
+        inv.setdefault("step", 1)
+    if w == "points":
+        inv["total"] = 100
+    if w == "swipe":
+        inv["examples"] = list(inv.get("examples") or inv.get("options") or [])
+    return inv
 
 
 def _base_invitation(pack, dim_id: str) -> dict:
@@ -93,8 +145,67 @@ def _answers_text(pack, intent: Intent) -> str:
 
 # ---------- deriving the structured intent from answers ----------
 
+RAW_KEY = "_raw"          # values[RAW_KEY][dim id] = the widget's own answer, before it was turned into the intent
+EXTRA_KEY = "_extra"      # plain-words lines the widgets add to the brief (comfortable amount, likes, ...)
+NICE_KEY = "_nice_to_haves"
+
+
+def normalize(pack, intent: Intent) -> Intent:
+    """Turn structured widget answers into plain values the rest of the system reads.
+    budget_band {comfort, stretch} -> the limit is the stretch; range {min, max} -> the limit is the max;
+    points {option: n} -> options by weight; tristate {option: must|nice|no}; swipe {example: yes|no|maybe};
+    map_radius {place, minutes}. The original answer is kept under values["_raw"]."""
+    raw = intent.values.setdefault(RAW_KEY, {})
+    extra, nice = {}, []
+    for d in pack.dimensions:
+        v = intent.values.get(d.id)
+        if isinstance(v, dict):
+            raw[d.id] = v
+        v = raw.get(d.id, v)
+        if not isinstance(v, dict):
+            continue
+        keys = {str(k).lower() for k in v}
+        if {"comfort", "stretch"} & keys:
+            comfort, stretch = v.get("comfort"), v.get("stretch", v.get("comfort"))
+            intent.values[d.id] = stretch
+            if comfort is not None and comfort != stretch:
+                intent.values[f"{d.id}_comfort"] = comfort
+                extra[d.id] = (f"{d.label}: comfortable at {_fmt(comfort, d.unit)}, could stretch to "
+                               f"{_fmt(stretch, d.unit)}")
+        elif {"min", "max"} <= keys:
+            intent.values[d.id] = v["max"]
+            intent.values[f"{d.id}_min"] = v["min"]
+            extra[d.id] = f"{d.label}: between {_fmt(v['min'], d.unit)} and {_fmt(v['max'], d.unit)}"
+        elif {"place", "minutes"} <= keys:
+            intent.values[d.id] = v["place"]
+            intent.values[f"{d.id}_minutes"] = v["minutes"]
+            extra[d.id] = f"{d.label}: within {v['minutes']} min of {_fmt(v['place'])}"
+        elif v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v.values()):
+            ranked = [k for k, n in sorted(v.items(), key=lambda kv: -kv[1]) if n > 0]   # points
+            intent.values[d.id] = ranked
+            intent.values[f"{d.id}_weights"] = {k: v[k] for k in ranked}
+            extra[d.id] = f"{d.label}, by weight: " + ", ".join(f"{k} {v[k]}" for k in ranked)
+        elif v and all(str(x).lower() in ("must", "nice", "no") for x in v.values()):
+            intent.values[d.id] = [k for k, x in v.items() if str(x).lower() == "no"]       # tristate
+            musts = [k for k, x in v.items() if str(x).lower() == "must"]
+            nice += [k for k, x in v.items() if str(x).lower() == "nice"]
+            if musts:
+                intent.values[f"{d.id}_musts"] = musts
+        elif v and all(str(x).lower() in ("yes", "no", "maybe") for x in v.values()):
+            likes = [k for k, x in v.items() if str(x).lower() == "yes"]                    # swipe
+            nos = [k for k, x in v.items() if str(x).lower() == "no"]
+            intent.values[d.id] = likes
+            bits = ([f"likes {', '.join(likes)}"] if likes else []) + ([f"not keen on {', '.join(nos)}"] if nos else [])
+            if bits:
+                extra[d.id] = f"{d.label}: " + "; ".join(bits)
+    intent.values[EXTRA_KEY] = list(extra.values())
+    intent.values[NICE_KEY] = list(dict.fromkeys(nice))
+    return intent
+
+
 def derive(pack, intent: Intent) -> Intent:
     """Fill priorities, deal-breakers and trade-offs from the answers. Fields the user edited are left alone."""
+    normalize(pack, intent)
     edited = set(intent.values.get(EDITED_KEY) or [])
     pri, breakers, trades = [], [], []
     for d in pack.dimensions:
@@ -103,9 +214,10 @@ def derive(pack, intent: Intent) -> Intent:
         v = intent.values[d.id]
         if d.kind == "rank" and isinstance(v, list):
             pri = [_fmt(x) for x in v]
-        elif d.id == "deal_breakers" or (d.hint == "toggle_set" and d.kind == "text"):
+        elif d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
             items = v if isinstance(v, list) else [v] if v else []
             breakers += [f"No: {_fmt(x)}" for x in items]
+            breakers += [f"Must have: {_fmt(x)}" for x in intent.values.get(f"{d.id}_musts") or []]
         elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
             other = d.options[1 - d.options.index(v)]
             trades.append(f"{d.label}: {v} over {other}")
@@ -208,13 +320,9 @@ async def next_invitation(pack, intent: Intent) -> dict | None:
         inv = _base_invitation(pack, dim_id)
         if widget != inv.get("widget"):
             dim = pack.dimension(dim_id)
-            needs_options = widget in ("this_or_that", "choice", "rank", "toggle_set")
-            if needs_options and not inv.get("options") and not dim.options:
+            if not _widget_fits(widget, inv, dim):
                 return fallback
-            if widget == "slider" and (dim.min is None and inv.get("min") is None):
-                return fallback
-            if needs_options and not inv.get("options"):
-                inv["options"] = list(dim.options)
+            inv = widget_params(dict(inv, widget=widget), dim)
         inv.update(widget=widget, prompt=prompt, why=why)
         return inv
     except Exception:
@@ -235,6 +343,10 @@ def intent_text(pack, intent: Intent) -> str:
             if d.id in intent.values and d.kind != "rank"]
     if vals:
         lines.append("Their answers: " + "; ".join(vals))
+    for x in intent.values.get(EXTRA_KEY) or []:
+        lines.append(x)
+    if intent.values.get(NICE_KEY):
+        lines.append("Nice to have (not required): " + "; ".join(intent.values[NICE_KEY]))
     if intent.must_ask_first:
         lines.append("Ask before: " + "; ".join(intent.must_ask_first))
     if intent.notes:
@@ -282,6 +394,8 @@ def fallback_playback(pack, intent: Intent) -> dict:
     out = {"headline": headline, "summary": summary, "priorities": list(intent.priorities),
            "deal_breakers": list(intent.deal_breakers), "trade_offs": list(intent.trade_offs),
            "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
+    if intent.values.get(NICE_KEY):
+        out["nice_to_haves"] = list(intent.values[NICE_KEY])
     focus = _focus_brief(pack, intent)
     if focus:
         out["focus"] = focus
@@ -396,7 +510,7 @@ async def _playback_text(pack, intent: Intent) -> dict:
 
 SURVEY_TIMEOUT = 20
 SURVEY_MODEL = "sonnet"
-CHOICE_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set")
+CHOICE_WIDGETS = OPTION_WIDGETS
 
 SURVEY_SYSTEM = """You turn someone's vague goal into a short, friendly survey, grounded in what a quick look at the
 real world just found. You get the fixed list of questions (each with its widget options and the facts found).
@@ -405,6 +519,11 @@ For EACH question: write a warm, specific prompt (one sentence, under 20 words) 
 (e.g. "Typical prices there run around X, so this decides where we can look."). Give the index of the fact you cite,
 or -1 if none genuinely bears on that question (then keep the why plain and true; never force a fact
 that doesn't explain why we ask). Order the questions so the most decisive come first. Never invent facts, numbers or options.
+Pick each question's widget from the ones listed for it, choosing the one that asks it most naturally:
+budget_band for a money ceiling (a comfortable figure and a stretch), points to weigh priorities (share 100 points),
+tristate for deal-breakers vs nice-to-haves (must / nice / no per option), range for a min-max band, dial or
+slider for one number, stepper for a small count, scale for "how much do you care" (1-5), swipe to react to a few
+concrete examples, map_radius for a place plus how far they'd travel. Keep the pack's widget if none fits better.
 These facts come from a quick first look, not careful measurement, and agents will check them properly later.
 So when a why line quotes a number, say where it came from and that it is rough (e.g. "a quick search suggests
 about X", "local guides put it at around X"); never present it as measured or door to door.
@@ -516,12 +635,9 @@ async def make_survey(pack, goal: str, scout: dict | None) -> dict:
             inv.update(prompt=prompt, why=why)
             ok_widget = d is not None and widget in _widgets_for(d, by_dim[dim_id])
             if ok_widget and widget != inv["widget"]:
-                if widget in CHOICE_WIDGETS and not inv.get("options"):
-                    ok_widget = False
-                if widget == "slider" and inv.get("min") is None:
-                    ok_widget = False
-            if ok_widget:
-                inv["widget"] = widget
+                ok_widget = _widget_fits(widget, inv, d)
+            if ok_widget and widget != inv["widget"]:
+                inv = widget_params(dict(inv, widget=widget), d)
             fi = q.get("fact")
             if isinstance(fi, int) and 0 <= fi < len(facts) and facts[fi] not in cited:
                 cited.append(facts[fi])
