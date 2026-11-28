@@ -164,7 +164,7 @@ export function createMock(qs) {
         e('calendar.needs_you', { id: a.id, message: 'Tap Yes on your phone to let Holo read your calendar' });
         await sleep(T(2500));
         e('agent.step', { source: a.id, text: 'Reading this week' });
-        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
+        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Using your usual free times' });
         await sleep(T(400)); e('act.done', { id: a.id }); return;
       }
       if (a.kind === 'checkout') { await checkoutScript(runId, e, a, wait); return; }

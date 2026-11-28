@@ -360,7 +360,7 @@ def test_calendar_signin_times_out_to_saved_times(monkeypatch):
     slots = asyncio.run(calendar.free_slots(load_pack("house").act["slot_rules"],
                                             datetime(2026, 11, 28, 12, 0, tzinfo=calendar.TZ)))
     assert calendar.LAST_SOURCE == "fallback" and len(slots) == 3
-    assert calendar.LAST_NOTE == "Calendar sign-in timed out; using your saved free times"
+    assert calendar.LAST_NOTE == "Using your usual free times"
 
 
 def test_calendar_signin_without_email_falls_back(monkeypatch):

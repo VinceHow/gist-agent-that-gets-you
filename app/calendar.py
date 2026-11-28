@@ -295,7 +295,7 @@ async def free_slots(rules: dict, now: datetime | None = None, on_step=None) -> 
             LAST_NOTE = ("Calendar sign-in didn't finish; using your saved free times" if src == "signin"
                          else "calendar not signed in")
         except asyncio.TimeoutError:
-            LAST_NOTE = ("Calendar sign-in timed out; using your saved free times" if src == "signin"
+            LAST_NOTE = ("Using your usual free times" if src == "signin"
                          else "couldn't read the calendar in time")
         except Exception:
             LAST_NOTE = "couldn't read the calendar; using your saved free times"  # never surface the error text
