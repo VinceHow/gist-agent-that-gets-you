@@ -165,3 +165,17 @@ def test_after_pay_only_that_card_may_be_typed(client, card):  # noqa: F811
     assert not _types_card_digits(typing("4000 0566 5566 5556"), ok)
     assert _types_card_digits(typing("4111 1111 1111 1111"), ok)
     assert _types_card_digits(typing("4000 0566 5566 5556"), "")
+
+
+def test_a_short_card_code_inside_a_number_never_breaks_an_event(card, tmp_path, monkeypatch):
+    """The CVC (737) appearing inside a timestamp or price must not corrupt the event line (this was a flake:
+    it failed whenever the wall clock contained 737)."""
+    monkeypatch.setattr(events, "RUNS", tmp_path)
+    monkeypatch.setattr(events.time, "time", lambda: 1764337371.737)
+    run = events.new_run()
+    ev = events.log_event(run, "act.ready", {"id": "buy-1", "summary": "Card cvv 737, total 1737 items",
+                                             "price": 737, "n": [1737, "x737y"]})
+    line = (tmp_path / f"{run}.jsonl").read_text().strip()
+    assert json.loads(line)["t"] == 1764337371.737 and ev["data"]["price"] == 737
+    assert "cvv [card]" in ev["data"]["summary"] and "1737" in ev["data"]["summary"]
+    assert ev["run"] == run
