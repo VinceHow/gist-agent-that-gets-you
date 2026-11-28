@@ -97,7 +97,9 @@ def health():
 
 @app.get("/api/packs")
 def packs():
-    return [_pack_card(load_pack(n)) for n in list_packs()]
+    first = os.environ.get("GIST_DEFAULT_PACK", "")  # the default pack leads, so the UI shows its example
+    names = sorted(list_packs(), key=lambda n: n != first)
+    return [_pack_card(load_pack(n)) for n in names]
 
 
 @app.post("/api/session")
