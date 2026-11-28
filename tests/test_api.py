@@ -45,11 +45,14 @@ def walk(client, pack, bodies=None):
     run = keep(client.post(f"/api/session/{s['id']}/go", json={"edits": {"deal_breakers": ["none"]}}))["run"]
     for _ in range(300):
         evs = keep(client.get(f"/api/run/{run}"))["events"]
-        if evs and evs[-1]["type"] == "run.done":
+        if any(e["type"] == "run.done" for e in evs):
             break
         time.sleep(0.05)
     else:
         pytest.fail(f"run never finished: {[e['type'] for e in evs]}")
+    from app.core import act
+    if act.has(run):  # stays open past run.done for the act stage; test_act covers its stream
+        return run, evs
     with client.stream("GET", f"/api/run/{run}/stream") as r:
         text = "".join(r.iter_text())
     if bodies is not None:
@@ -87,7 +90,7 @@ def journey(client, goal, pack=None, bodies=None):
     run = keep(client.post(f"/api/session/{s['id']}/go", json={}))["run"]
     for _ in range(300):
         evs = keep(client.get(f"/api/run/{run}"))["events"]
-        if evs and evs[-1]["type"] == "run.done":
+        if any(e["type"] == "run.done" for e in evs):
             break
         time.sleep(0.05)
     else:

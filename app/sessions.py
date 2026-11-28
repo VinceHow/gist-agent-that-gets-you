@@ -226,11 +226,15 @@ def progress(pack: Pack, intent: Intent) -> dict:
 
 async def run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
     x = _executor()
+    from app.core import act
+    acting = act.prepare(run_id, pack, intent)   # before the run, so the stream stays open for the act events
     try:
         if x and hasattr(x, "run_plan"):
             await x.run_plan(run_id, pack, intent)
         else:
             await _fb_run_plan(run_id, pack, intent)
+        if acting:
+            act.propose(run_id)
         from app import shots
         if shots.recording():  # keep this run's screenshots for an offline replay
             await shots.save_all(events.read_events(run_id))

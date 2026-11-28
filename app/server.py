@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import sessions, shots
-from app.core import events
+from app.core import act, events
 from app.core.packs import list_packs, load_pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ def load_env_file(path: Path) -> list[str]:
 load_env_file(ROOT / ".env.local")
 WEB = ROOT / "web"
 HEARTBEAT = 15.0
-END_TYPES = {"run.done", "scout.done"}  # a stream closes after its run's last event
+END_TYPES = {"run.done", "scout.done", "act.closed"}  # a stream closes after its run's last event
 
 app = FastAPI(title="Gist")
 if WEB.is_dir():
@@ -169,7 +169,8 @@ async def stream(run: str, request: Request):
             for ev in events.read_events(run):
                 seen.add((ev["t"], ev["type"], json.dumps(ev["data"], sort_keys=True)))
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] in END_TYPES:
+                if ev["type"] == "act.closed" or (ev["type"] in END_TYPES and not act.has(run)):
+                    # a run with actions stays open past run.done until act.closed
                     return
             while True:
                 if await request.is_disconnected():
@@ -183,7 +184,8 @@ async def stream(run: str, request: Request):
                 if key in seen:
                     continue
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] in END_TYPES:
+                if ev["type"] == "act.closed" or (ev["type"] in END_TYPES and not act.has(run)):
+                    # a run with actions stays open past run.done until act.closed
                     return
         finally:
             events.unsubscribe(run, q)
@@ -216,3 +218,39 @@ async def shot(u: str = ""):
     body, ctype, real = await shots.get(u)
     cache = "private, max-age=86400, immutable" if real else "no-store"
     return Response(body, media_type=ctype, headers={"Cache-Control": cache, "X-Gist-Shot": "real" if real else "placeholder"})
+
+
+# ---------- act stage: each action runs only after the person approves it; a form is sent only after Send ----------
+def _act_call(fn, run: str, act_id: str):
+    try:
+        act._get(run, act_id)
+    except KeyError:
+        raise HTTPException(404, "no such action")
+    return fn(run, act_id)
+
+
+@app.post("/api/run/{run}/act/{act_id}/approve")
+async def act_approve(run: str, act_id: str):
+    return _act_call(act.approve, run, act_id)
+
+
+@app.post("/api/run/{run}/act/{act_id}/decline")
+async def act_decline(run: str, act_id: str):
+    return await _act_call(act.decline, run, act_id)
+
+
+@app.post("/api/run/{run}/act/{act_id}/send")
+async def act_send(run: str, act_id: str):
+    return await _act_call(act.send, run, act_id)
+
+
+@app.get("/api/run/{run}/act/{act_id}/shot")
+async def act_shot(run: str, act_id: str):
+    """The latest screenshot of an act agent, live only: never cached on disk, never in a recording."""
+    u = act.latest_shot(run, act_id)
+    body, ctype = shots.PLACEHOLDER, "image/png"
+    if u and shots.allowed(u) and os.environ.get("GIST_FAKE") != "1":
+        got = await shots._fetch(u)
+        if got:
+            body, ctype = got
+    return Response(body, media_type=ctype, headers={"Cache-Control": "no-store"})
