@@ -106,35 +106,53 @@ sources:
     agent: h/web-scraper-flash
     task: >-
       In under a minute: typical asking or sold prices for 3-bed houses in those commuter areas. Goal: {goal}
+  # Area lenses, tuned from probe runs 11:15 (flash unless noted; seconds include ~60-100 s start-up).
   - id: schools
     stage: area
     lens: Schools
-    name: Compare school performance (gov.uk) and Ofsted reports
-    url: https://www.compare-school-performance.service.gov.uk/
+    name: Ofsted reports
+    url: https://reports.ofsted.gov.uk/
+    agent: h/web-surfer-flash
+    per_candidate: true          # one agent per area, in parallel: the big speed win (70-120 s each)
+    max_seconds: 180
     task: >-
-      For each area in {candidates}, find the best two state primary schools and their latest Ofsted rating.
+      Find two state primary schools in {candidate} (Greater Manchester) with the best latest Ofsted rating.
+      Search by location '{candidate}' with the Primary filter. Accept or reject cookies if asked.
+      Answer as a list: school name - latest Ofsted rating - date of inspection.
   - id: commute
     stage: area
     lens: Commute
-    name: Google Maps directions (public transport)
+    name: Google Maps directions
     url: https://www.google.com/maps
+    agent: h/web-surfer-flash
+    max_seconds: 200
     task: >-
-      For each area in {candidates}, get the public transport journey time on a weekday at 8am to {work}.
+      Using public transport directions, find the journey time on a weekday arriving around 8am at {work} from each
+      of {candidates}. Reject cookies if asked. Answer as a list: area - minutes - main mode (tram/train/bus).
   - id: green
     stage: area
     lens: Green space
-    name: Google Maps parks and green space
+    name: Google Maps
     url: https://www.google.com/maps
+    agent: h/web-surfer-flash
+    per_candidate: true
+    max_seconds: 180
     task: >-
-      For each area in {candidates}, name the nearest large park or nature reserve and how far it is from the centre.
+      Find the nearest LARGE park, country park or nature reserve to {candidate}, Greater Manchester (not a small
+      local park or playground) and the rough walking distance from its centre. Reject cookies if asked.
+      Answer: park name - rough distance.
   - id: vibe
     stage: area
     lens: Local vibe
-    name: Local guides and police.uk crime summary
+    name: police.uk neighbourhood data
     url: https://www.police.uk/
+    agent: h/web-surfer-flash
+    max_seconds: 200
+    indicative: true             # crime level is low/average/high only; label it indicative, never exact counts
     task: >-
-      For each area in {candidates}, describe the local feel in one line (high street, cafes, quiet or lively) and
-      whether reported crime is low, average or high compared with Greater Manchester.
+      For each of {candidates}, search the neighbourhood on police.uk and say whether reported crime is low, average
+      or high compared with Greater Manchester (use the crime map or neighbourhood figures). Then give a one-line
+      local feel for each. Answer as a list: area - crime level - one-line feel.
   - id: listings
     stage: listing
     lens: Homes for sale
