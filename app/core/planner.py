@@ -69,6 +69,7 @@ From their goal, write the whole journey as JSON:
   that works without logging in (prefer UK sites for UK goals), per_candidate true when the lens checks one
   candidate at a time; exactly 1 stage listing source on a real marketplace that finds actual items to buy;
   optionally 1 stage check source with url "{listing_url}" that opens a listing and verifies it.
+  The listing source runs once per best candidate: its task searches {candidate} (one at a time).
   Each task is concrete and short and uses placeholders: {candidates} (all candidates), {candidate} (one, for
   per_candidate), {areas} (the best candidates after research), {city}, and any dimension id in braces.
   The scout runs BEFORE any answers, so a scout task may use only {goal} and {city}.
@@ -175,20 +176,23 @@ def _agent_count(sources: list[dict]) -> int:
 def _fit_budget(sources: list[dict], max_agents: int) -> list[dict]:
     """Trim the plan until it fits: fan-outs first, then extra research lenses, then the check stage."""
     sources = [dict(s) for s in sources]
-    for s in sources:                                    # later stages never fan out per candidate
-        if s["stage"] in ("listing", "check") and s.get("per_candidate"):
+    for s in sources:                                    # checks never fan out per candidate
+        if s["stage"] == "check" and s.get("per_candidate"):
             s["per_candidate"] = False
+    def unfan(s):
+        s["per_candidate"] = False
+        s["task"] = s["task"].replace("{candidate}", "{candidates}")
     while _agent_count(sources) > max_agents:
         fan = [s for s in sources if s["stage"] == "area" and s.get("per_candidate")]
         area = [s for s in sources if s["stage"] == "area"]
         if len(fan) > 1:
-            fan[-1]["per_candidate"] = False
+            unfan(fan[-1])
         elif len(area) > 2:
             sources.remove(area[-1])
         elif any(s["stage"] == "check" for s in sources):
             sources = [s for s in sources if s["stage"] != "check"]
         elif fan:
-            fan[0]["per_candidate"] = False
+            unfan(fan[0])
         elif len(area) > 1:
             sources.remove(area[-1])
         else:
@@ -306,7 +310,11 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             task = re.sub(r"\s{2,}", " ", task).strip()
             if "{goal}" not in task:
                 task += " Goal: {goal}"
-        per = bool(s.get("per_candidate")) and stage == "area"
+        per = (bool(s.get("per_candidate")) and stage == "area") or stage == "listing"
+        if stage == "listing":                # one listing search per best candidate, so each gets its own results
+            task = task.replace("{areas}", "{candidate}")
+            if "{candidate}" not in task:
+                task += " Search in: {candidate}."
         if stage == "area" and per and "{candidate}" not in task:
             task = task + " Candidate: {candidate}."
         if stage == "area" and not per and "{candidate}" in task:

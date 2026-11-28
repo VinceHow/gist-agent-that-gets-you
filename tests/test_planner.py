@@ -166,3 +166,18 @@ def test_defaults_for_lists_and_units():
     assert errs == [] and pack.persona["defaults"]["deal_breakers"] == "none"
     assert pack.persona["defaults"]["priorities"] == ["Cushioning", "Weight", "Price", "Durability"]
     assert "£{budget}" not in next(s for s in pack.sources if s["stage"] == "listing")["task"]
+
+
+def test_listing_runs_per_candidate():
+    pack, errs = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    shop = next(s for s in pack.sources if s["stage"] == "listing")
+    assert shop.get("per_candidate") and "{candidate}" in shop["task"] and "{areas}" not in shop["task"]
+    assert planner._agent_count(pack.sources) <= 6
+
+
+def test_trimmed_fanout_keeps_a_fillable_task():
+    pack, errs = planner.build(_draft(), "x", None, {"max_agents": 4, "max_minutes": 4})
+    for s in pack.sources:
+        if s["stage"] == "area" and not s.get("per_candidate"):
+            assert "{candidate}" not in s["task"]
+    assert planner._agent_count(pack.sources) <= 4

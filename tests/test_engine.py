@@ -121,13 +121,13 @@ def test_survey_ranges_only_widen_and_default_is_the_packs():
     s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
     b = next(q for q in s["questions"] if q["dimension"] == "budget")
     scripted = next(q for q in pack.scripted if q["dimension"] == "budget")
-    assert b["default"] == scripted["default"]                       # never the scout's typical price
+    assert b["default"]["stretch"] == scripted["default"]            # never the scout's typical price
     assert (b["min"], b["max"]) == (100000, 900000)                  # widened to the real range
     c = next(q for q in s["questions"] if q["dimension"] == "commute_max")
     assert (c["min"], c["max"]) == (10, 75)                          # a narrower real range never narrows it
     narrow = dict(SCOUT, ranges={"budget": {"min": 300000, "max": 450000, "typical": 290000}})
     b = next(q for q in asyncio.run(engine.make_survey(pack, "x", narrow))["questions"] if q["dimension"] == "budget")
-    assert (b["min"], b["max"], b["default"]) == (250000, 600000, scripted["default"])
+    assert (b["min"], b["max"], b["default"]["stretch"]) == (250000, 600000, scripted["default"])
 
 
 def test_survey_model_grounds_and_keeps_all(monkeypatch):
@@ -246,3 +246,20 @@ def test_widget_kit_answer_shapes():
     assert i.values["vibe"] == ["Quiet and leafy"] and i.values["work"] == "Piccadilly"
     assert i.values["work_minutes"] == 35
     assert "not keen on Village high street with cafes" in engine.intent_text(pack, i)
+
+
+def test_survey_prefers_budget_band_and_tristate():
+    pack = load_pack("house")
+    s = asyncio.run(engine.make_survey(pack, "x", {}))                  # fakes -> fallback survey
+    w = {q["dimension"]: q["widget"] for q in s["questions"]}
+    assert w["budget"] == "budget_band" and w["deal_breakers"] == "tristate"
+    band = next(q for q in s["questions"] if q["dimension"] == "budget")
+    assert band["min"] == 250000 and band["default"] == {"comfortable": 380000, "stretch": 400000}
+
+
+def test_skipped_place_gets_a_destination():
+    pack = load_pack("house")
+    i = _answer(pack, budget=400000)                                     # answered something, skipped the pin
+    assert i.values["work"] == "Manchester Piccadilly station"
+    assert "Manchester Piccadilly station" in engine.intent_text(pack, i)
+    assert "work" not in engine.derive(pack, Intent(pack="house")).values   # nothing filled before any answer
