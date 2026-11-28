@@ -1,15 +1,37 @@
 # Gist
 
-**Say what you want in your own words. Gist asks the few questions that matter, sends a team of computer-use agents
-across the web for you, and comes back with choices you can trust, and the evidence behind them.**
+**Agents can now do almost anything on the web. The hard part is telling them what you actually want.**
 
-## Why we built it
-The big, personal jobs in life don't fit in a search box. "Near a good school but not a long commute, and a garden
-matters more than a fourth bedroom, unless the price is right." Wants like that are full of trade-offs, and the sites
-you need (listings, ratings, maps, reviews) don't talk to each other and have no API.
+Gist is an intent layer for computer-use agents. You say a goal in your own words; Gist draws out what really matters
+to you, writes it back so you can correct it, sends a team of agents across the web to do the job, and comes back
+with choices you can trust, each with the evidence behind it. It only acts in your name with your OK.
 
-Chat agents make you write an essay, then guess. The answer is technically right and still wrong for you. The hard
-part isn't the browsing. It's that people can't hand over a complex intent in one prompt.
+## The bigger idea
+The things we most want help with are personal, and personal wants are messy. They're full of trade-offs we've never
+put into words: cheap but not *that* cheap, close to work unless the place is perfect, quality first except when it's
+a gift. They conflict with each other, they depend on what turns out to be possible, and we often only discover them
+when we see an option that's wrong.
+
+A prompt box can't carry that. Chat agents make you write an essay and then guess; the result is technically right and
+still wrong for you. As agents get more capable, this gap becomes the bottleneck: **a powerful agent pointed at a
+half-understood goal just gets the wrong thing done faster.**
+
+We think the fix is a new kind of conversation between people and agents, built around intent rather than
+instructions:
+- **The agent asks, you don't have to explain.** It looks at the real world first, then invites you in with the few
+  questions that matter for *this* goal, in forms that make trade-offs easy to express: budgets with a comfort zone and
+  a stretch, points to share out between things that compete, must / nice / no.
+- **Your intent is made visible and editable.** Before anything runs, Gist plays your goal back in plain words: your
+  priorities, your deal-breakers, the trade-offs you'd make, what it may do alone and what it must ask first.
+- **The agent stays aligned while it works.** When the world doesn't fit what you asked for, it comes back with one
+  sharp question instead of guessing. Every recommendation is tied to evidence from a named source.
+- **Nothing irreversible without you.** Agents research freely, but sending, booking or paying happens only after you
+  approve that one action and press its Send.
+- **It learns you.** Your preferences carry over between goals, so each journey starts closer to what you mean.
+
+Gist is general on purpose. Nothing in it knows about any particular kind of job: for every goal, the agent plans the
+questions, the sources, the ranking, the key facts and the possible actions at runtime. Finding a flat to rent,
+choosing a family car or buying the right pair of shoes for wide feet all run on the same engine.
 
 ## What it does
 1. **You say the goal**, typed or spoken: "I'm moving to London and want to rent a flat."
