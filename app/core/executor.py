@@ -147,7 +147,11 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                 k = ev.get("kind")
                 if k == "step":
                     stats["steps"] += 1
-                    log_event(run_id, "agent.step", {"source": src_id, "text": ev.get("text", "")})
+                    step = {"source": src_id, "text": ev.get("text", "")}
+                    shots = getattr(run, "shots", None)
+                    if shots:
+                        step["shot"] = shots[-1]
+                    log_event(run_id, "agent.step", step)
                 elif k == "ask":
                     log_event(run_id, "agent.ask", {"source": src_id, "question": ev.get("question", ""),
                                                     "options": ev.get("options", [])})
@@ -451,6 +455,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
         if stage != STAGES[-1]:
             await _check_in(run_id, pack, intent, ctx, results, ids, stage)
 
+    log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
     synth = await _synthesise(pack, ctx["intent"], results, areas, listings, intent)
     log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),

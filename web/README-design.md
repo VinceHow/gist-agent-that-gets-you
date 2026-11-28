@@ -70,6 +70,8 @@ Go → `POST /api/session/{id}/go {edits?}` → run.
 | `checkin-option` | | button; `.picked` after click → `POST /api/run/{run}/reply {source, text}` |
 | `stage` | `pending` / `active` / `complete` | `data-stage=<name>`; `.stage-num`, `.stage-name`, `.stage-line`, `.stage-count` |
 | `agent-tile` | `queued` / `working` / `asking` / `done` / `error` | `data-source`; `.tile-lens`, `.tile-site`, `.tile-step` (last step, `.flash` on update), `.tile-foot` (step count, "watch live" link when `view_url`) |
+| `agent-shot` | | `.tile-shot` (`data-slot="shot"`) inside each tile: latest screenshot `img` (via `/api/shot?u=`), `hidden` until the first one arrives; updates from `shot`/`shots` on `agent.started`/`agent.step` and `findings[].shots` on `agent.answer` |
+| `indicative-tag` | | `span.tag-indicative` "indicative" in the tile top (hidden unless the plan entry or `agent.started` has `indicative`); tile also gets `data-indicative="1"`. `.tile-lens` reads "Lens · Candidate" when `agent.started.candidate` is set |
 | `status-pill` | same as tile | |
 
 Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.started` → stage `active`; `agent.started` →
@@ -81,6 +83,11 @@ Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.starte
 |---|---|
 | `choices` | `section.results`: heading + `safety-note` ("Stopped before anything irreversible — nothing sent, nothing paid") |
 | `choice-card` | `.rank-badge`, `.area`, `h3` title, `.price`, `.facts .fact` (key: value), "Why it fits you" `.reasons li` |
-| `evidence-chip` | under each reason (`synthesis.top[].evidence[i]` pairs with `reasons[i]`), "lens · source", linked, fact as tooltip; extra evidence in `.evidence.more` |
+| `evidence-chip` (old) | under each reason (`synthesis.top[].evidence[i]` pairs with `reasons[i]`), "lens · source", linked, fact as tooltip; extra evidence in `.evidence.more` |
 | `areas-table` | `areas[]`: name, summary, score bar |
+| reasons (new shape) | `top[].reasons[]` may be `{text, brief_line, evidence[]}`: `li > .reason-text`, `.serves` ("serves: <brief_line>", `serves-tag`), `.evidence` with one `evidence-chip` per evidence item. Plain-string reasons still pair with `top[].evidence[i]` |
+| `evidence-thumb` | `img.ev-thumb` at the start of an evidence chip when the evidence has `shot`; chip gets `data-indicative="1"` + an `indicative-tag` when the evidence (or its lens's tile) is indicative |
+| `priority-table` | `.by-priority`: rows = areas, columns = keys of `areas[].by_priority` ("—" when missing); hidden when no area has any |
+| `ruled-out` | `.ruled-out` "What we ruled out": `li` = `b` title, " — why", `.serves` "breaks: <brief_line>"; hidden when `ruled_out` is empty |
+| `scoreboard` | `.scoreboard` in `data-slot="scoreboard"` "Side by side": table, `th/td[data-col=baseline\|gist]` ("A plain agent" / "Gist"), `tr[data-row=<key>]`; from `run.done.scoreboard`, hidden when absent |
 | `stats-strip` | agents run, sites visited, steps taken, minutes (from `run.done.stats`) |

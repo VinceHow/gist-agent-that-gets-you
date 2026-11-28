@@ -25,6 +25,8 @@ const COMPONENTS = {
   'pb-card': 'brief-card', 'pb-sec': 'brief-section',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
+  'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
+  'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
   safe: 'safety-note', timer: 'run-timer',
 };
 function h(tag, attrs = {}, ...kids) {
@@ -513,17 +515,45 @@ function ensureAgent(run, source, info = {}) {
   const link = h('span', {});
   let host = '';
   try { host = info.url && !info.url.includes('{') ? new URL(info.url).hostname.replace(/^www\./, '') : ''; } catch (e) { /* ignore */ }
-  const el = h('div', { class: 'tile queued', 'data-state': 'queued', 'data-source': source },
-    h('div', { class: 'tile-top' }, h('div', { class: 'tile-lens' }, info.lens || humanKey(source)), pill),
+  const lensEl = h('div', { class: 'tile-lens' }, tileTitle(info, source));
+  const shotEl = h('div', { class: 'tile-shot', 'data-slot': 'shot', hidden: true });
+  const tagEl = h('span', { class: 'tag-indicative', hidden: !info.indicative }, 'indicative');
+  const el = h('div', { class: 'tile queued', 'data-state': 'queued', 'data-source': source, 'data-indicative': info.indicative ? '1' : null },
+    h('div', { class: 'tile-top' }, lensEl, tagEl, pill),
     h('div', { class: 'tile-site', title: info.name || '' }, info.name || host || source),
+    shotEl,
     stepEl,
     h('div', { class: 'tile-foot' }, steps, link));
   st.tiles.append(el);
   st.sources.push(source);
-  const a = { source, info, st, el, pill, stepEl, steps, link, n: 0, status: 'queued' };
+  const a = { source, info, st, el, pill, stepEl, steps, link, lensEl, shotEl, tagEl, n: 0, status: 'queued' };
   run.agents.set(source, a);
   updateStageCount(st, run);
   return a;
+}
+
+function tileTitle(info, source) {
+  return [info.lens || humanKey(source), info.candidate].filter(Boolean).join(' · ');
+}
+
+function shotSrc(u) { return u.startsWith('data:image/') ? u : `/api/shot?u=${encodeURIComponent(u)}`; }
+
+// Latest screenshot URL carried by an event: `shot`, `screenshot`, last of `shots`, or the findings' shots.
+function shotOf(d) {
+  if (!d) return null;
+  if (typeof d.shot === 'string') return d.shot;
+  if (typeof d.screenshot === 'string') return d.screenshot;
+  if (Array.isArray(d.shots) && d.shots.length) return d.shots[d.shots.length - 1];
+  const fs = d.data && Array.isArray(d.data.findings) ? d.data.findings : [];
+  for (const f of fs) if (f && Array.isArray(f.shots) && f.shots.length) return f.shots[f.shots.length - 1];
+  return null;
+}
+
+function setShot(a, u) {
+  if (!u || a.shotUrl === u) return;
+  a.shotUrl = u;
+  a.shotEl.hidden = false;
+  a.shotEl.replaceChildren(h('img', { src: shotSrc(u), alt: 'Latest screen', loading: 'lazy' }));
 }
 
 function setStatus(run, a, status) {
@@ -570,7 +600,13 @@ function onEvent(run, ev) {
       if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
       activateStage(run, a.st.name);
       setStatus(run, a, 'working');
+      if (d.candidate || d.indicative) {
+        if (d.candidate) a.info.candidate = d.candidate;
+        if (d.indicative) { a.info.indicative = true; a.tagEl.hidden = false; a.el.dataset.indicative = '1'; }
+        a.lensEl.textContent = tileTitle(a.info, a.source);
+      }
       a.stepEl.textContent = 'Opening the site…';
+      setShot(a, shotOf(d));
       if (d.view_url) a.link.replaceChildren(h('a', { href: d.view_url, target: '_blank', rel: 'noopener' }, 'watch live'));
       break;
     }
@@ -581,6 +617,7 @@ function onEvent(run, ev) {
       a.n += 1;
       a.steps.textContent = `${a.n} step${a.n === 1 ? '' : 's'}`;
       a.stepEl.textContent = d.text || '';
+      setShot(a, shotOf(d));
       a.stepEl.classList.remove('flash'); void a.stepEl.offsetWidth; a.stepEl.classList.add('flash');
       break;
     }
@@ -598,6 +635,7 @@ function onEvent(run, ev) {
       setStatus(run, a, 'done');
       const n = d.data && Array.isArray(d.data.findings) ? d.data.findings.length : null;
       a.stepEl.textContent = n != null ? `Finished, ${n} finding${n === 1 ? '' : 's'}` : 'Finished';
+      setShot(a, shotOf(d));
       a.link.replaceChildren();
       clearCheckpoint(run, d.source);
       break;
@@ -617,6 +655,7 @@ function onEvent(run, ev) {
       clearInterval(timerInt);
       run.stages.forEach((st) => { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; });
       renderStats(run, d.stats || {});
+      renderScoreboard(run, d.scoreboard);
       setDots('results');
       if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
       run.els.sub.textContent = 'Done. Here’s the shortlist, and why each one fits.';
@@ -655,15 +694,48 @@ function clearCheckpoint(run, source) {
 
 const SHIELD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 
-function evidenceChip(e) {
+function evidenceChip(e, run) {
   const label = [e.lens, e.source].filter(Boolean).join(' · ');
-  const attrs = { class: 'ev-chip', title: e.fact || '' };
-  return e.url ? h('a', { ...attrs, href: e.url, target: '_blank', rel: 'noopener' }, label) : h('span', attrs, label);
+  const indicative = e.indicative || (run && indicativeLens(run, e.lens));
+  const attrs = { class: 'ev-chip', title: e.fact || '', 'data-indicative': indicative ? '1' : null };
+  const kids = [e.shot && h('img', { class: 'ev-thumb', src: shotSrc(e.shot), alt: '', loading: 'lazy' }), label,
+    indicative && h('span', { class: 'tag-indicative' }, 'indicative')];
+  return e.url ? h('a', { ...attrs, href: e.url, target: '_blank', rel: 'noopener' }, ...kids) : h('span', attrs, ...kids);
+}
+
+function indicativeLens(run, lens) {
+  if (!lens) return false;
+  for (const a of run.agents.values()) if (a.info.indicative && a.info.lens === lens) return true;
+  return false;
+}
+
+// A reason is a plain string (older shape) or {text, brief_line, evidence:[...]}.
+function reasonItem(t, r, ri, run) {
+  if (r && typeof r === 'object') {
+    const ev = Array.isArray(r.evidence) ? r.evidence : [];
+    return h('li', {}, h('span', { class: 'reason-text' }, r.text || ''),
+      r.brief_line && h('span', { class: 'serves' }, 'serves: ' + r.brief_line),
+      ev.length > 0 && h('div', { class: 'evidence' }, ev.map((e) => evidenceChip(e, run))));
+  }
+  return h('li', {}, String(r),
+    (t.evidence || [])[ri] && h('div', { class: 'evidence' }, evidenceChip(t.evidence[ri], run)));
+}
+
+function priorityTable(areas) {
+  const cols = [];
+  areas.forEach((a) => Object.keys((a && a.by_priority) || {}).forEach((k) => { if (!cols.includes(k)) cols.push(k); }));
+  if (!cols.length) return null;
+  return h('div', { class: 'by-priority' }, h('h3', {}, 'By what matters to you'),
+    h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, ''), cols.map((c) => h('th', {}, c)))),
+      h('tbody', {}, areas.map((a) => h('tr', {}, h('td', { class: 'name' }, a.name),
+        cols.map((c) => { const v = (a.by_priority || {})[c]; return h('td', { class: 'score' }, v == null ? '—' : String(v)); }))))));
 }
 
 function renderResults(run, d) {
   const top = d.top || [];
   const areas = d.areas || [];
+  const ruled = Array.isArray(d.ruled_out) ? d.ruled_out : [];
   const maxScore = Math.max(1, ...areas.map((a) => Number(a.score) || 0));
   const scale = maxScore <= 1 ? 1 : maxScore <= 5 ? 5 : maxScore <= 10 ? 10 : 100;
   const el = h('section', { class: 'results' },
@@ -678,20 +750,24 @@ function renderResults(run, d) {
       t.facts && Object.keys(t.facts).length && h('div', { class: 'facts' },
         Object.entries(t.facts).map(([k, v]) => h('span', { class: 'fact' }, humanKey(k) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
       h('div', { class: 'reasons-title' }, 'Why it fits you'),
-      h('ul', { class: 'reasons' }, (t.reasons || []).slice(0, 3).map((r, ri) => h('li', {}, r,
-        (t.evidence || [])[ri] && h('div', { class: 'evidence' }, evidenceChip(t.evidence[ri]))))),
+      h('ul', { class: 'reasons' }, (t.reasons || []).slice(0, 3).map((r, ri) => reasonItem(t, r, ri, run))),
       (t.evidence || []).length > Math.min(3, (t.reasons || []).length) && h('div', { class: 'evidence more' },
         h('span', { class: 'ev-label' }, 'Also checked'),
-        t.evidence.slice(Math.min(3, (t.reasons || []).length)).map(evidenceChip)),
+        t.evidence.slice(Math.min(3, (t.reasons || []).length)).map((e) => evidenceChip(e, run))),
       t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →')))),
     d.note && h('div', { class: 'synth-note' }, d.note),
-    areas.length && h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
+    areas.length > 0 && h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
       h('table', {}, h('tbody', {}, areas.map((a) => h('tr', {},
         h('td', { class: 'name' }, a.name), h('td', { class: 'sum' }, a.summary || ''),
         h('td', { class: 'score' }, a.score != null && h('div', { class: 'bar' },
           h('span', {}, h('i', { style: `width:${Math.max(4, Math.min(100, (Number(a.score) / scale) * 100))}%` })),
           h('b', {}, String(a.score))))))))),
-    h('div', { class: 'stats-slot' }));
+    areas.length > 0 && priorityTable(areas),
+    ruled.length > 0 && h('div', { class: 'ruled-out' }, h('h3', {}, 'What we ruled out'),
+      h('ul', {}, ruled.map((r) => h('li', {}, h('b', {}, r.title || ''), r.why ? ' — ' + r.why : '',
+        r.brief_line && h('span', { class: 'serves' }, 'breaks: ' + r.brief_line))))),
+    h('div', { class: 'stats-slot' }),
+    h('div', { class: 'scoreboard-slot', 'data-slot': 'scoreboard' }));
   run.els.results.replaceChildren(el);
   setDots('results');
   setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
@@ -705,6 +781,25 @@ function renderStats(run, s) {
   let slot = run.els.results.querySelector('.stats-slot');
   if (!slot) { slot = h('div', { class: 'stats-slot' }); run.els.results.append(slot); }
   slot.replaceChildren(stats);
+}
+
+const SCORE_ROWS = [['questions_asked', 'Questions asked'], ['constraints_followed', 'Constraints followed'],
+  ['sites', 'Sites visited'], ['agents', 'Agents run'], ['steps', 'Steps taken'], ['minutes', 'Minutes'],
+  ['over_limit_picks', 'Picks over your limits']];
+
+function renderScoreboard(run, sb) {
+  if (!sb || !sb.gist) return;
+  const base = sb.baseline || {};
+  const fmt = (v) => (v == null ? '—' : typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(1) : String(v));
+  const keys = SCORE_ROWS.filter(([k]) => sb.gist[k] != null || base[k] != null);
+  const el = h('div', { class: 'scoreboard' }, h('h3', {}, 'Side by side'),
+    h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { 'data-col': 'baseline' }, 'A plain agent'), h('th', { 'data-col': 'gist' }, 'Gist'))),
+      h('tbody', {}, keys.map(([k, label]) => h('tr', { 'data-row': k }, h('td', { class: 'name' }, label),
+        h('td', { 'data-col': 'baseline' }, fmt(base[k])), h('td', { 'data-col': 'gist' }, fmt(sb.gist[k])))))));
+  let slot = run.els.results.querySelector('.scoreboard-slot');
+  if (!slot) { slot = h('div', { class: 'scoreboard-slot', 'data-slot': 'scoreboard' }); run.els.results.append(slot); }
+  slot.replaceChildren(el);
 }
 
 // ---------------------------------------------------------------- replay key

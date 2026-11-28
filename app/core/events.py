@@ -40,11 +40,11 @@ def read_events(run: str) -> list[dict]:
     if not p.exists():
         return []
     out = []
-    for l in p.read_text().splitlines():
+    for line in p.read_text().splitlines():
         try:
-            out.append(json.loads(l))
-        except json.JSONDecodeError:  # a long line still being written; the next read gets it whole
-            break
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass  # a line still being written by another task; it arrives on the live stream
     return out
 
 
