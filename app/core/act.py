@@ -38,6 +38,7 @@ class Action:
     status: str = "proposed"   # proposed | running | ready | sending | sent | done | declined | error
     run: object = None
     decision: asyncio.Queue | None = None
+    asking: bool = False       # the agent asked an ordinary question and waits for /reply
 
 
 @dataclass
@@ -150,6 +151,18 @@ async def send(run_id: str, act_id: str) -> dict:
     return {"status": a.status}
 
 
+async def reply(run_id: str, source: str, text: str) -> bool:
+    """Answer an act agent's ordinary question. False when `source` isn't an act agent of this run."""
+    st = ACTS.get(run_id)
+    a = st.actions.get(source) if st else None
+    if not a or a.run is None or not a.asking:
+        return False
+    a.asking = False
+    log_event(run_id, "agent.step", {"source": a.id, "text": f"You answered: {text}"[:90]})
+    await a.run.reply(text)
+    return True
+
+
 def latest_shot(run_id: str, act_id: str) -> str | None:
     try:
         _, a = _get(run_id, act_id)
@@ -255,10 +268,16 @@ async def _book(run_id: str, st: ActState, a: Action) -> None:
     async for ev in run.events():
         if ev["kind"] == "step":
             log_event(run_id, "agent.step", {"source": a.id, "text": ev.get("text", "")})
+        elif ev["kind"] == "ask" and not ev.get("send"):
+            # an ordinary question: a normal check-in card, answered through /api/run/{run}/reply
+            a.asking = True
+            log_event(run_id, "agent.ask", {"source": a.id, "question": ev.get("question", ""),
+                                            "options": ev.get("options", [])})
         elif ev["kind"] == "ask" and not approved:
             a.status = "ready"
             log_event(run_id, "act.ready", {"id": a.id, "shot": f"/api/run/{run_id}/act/{a.id}/shot",
-                                            "summary": ev.get("question", "")})
+                                            "summary": ev.get("question", ""), "button": ev.get("button", ""),
+                                            "fields": ev.get("fields") or {}})
             try:
                 choice = await asyncio.wait_for(a.decision.get(), SEND_WAIT)
             except asyncio.TimeoutError:
@@ -313,12 +332,17 @@ class FakeActRun:
         self.sent = False
         self._replies: asyncio.Queue = asyncio.Queue()
         self.cancelled = False
+        self.answer = None
 
     async def events(self):
         for t in ("Opening the page", "Filling in the form"):
             await asyncio.sleep(0.01)
             yield {"kind": "step", "text": t}
-        yield {"kind": "ask", "question": "The form is filled. Send it?", "options": ["Send", "Don't send"]}
+        if "{ask_first}" in self.task:
+            yield {"kind": "ask", "question": "Which time suits best?", "options": ["The first", "Any"]}
+            self.answer = await self._replies.get()
+        yield {"kind": "ask", "question": "The form is filled. Send it?", "options": ["Send", "Don't send"],
+               "send": True, "button": "Send", "fields": {"name": "(filled)"}}
         reply = await self._replies.get()
         if self.cancelled or not reply.startswith("Approved"):
             return

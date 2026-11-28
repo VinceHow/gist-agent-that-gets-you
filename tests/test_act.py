@@ -280,3 +280,19 @@ def test_calendar_agent_name_means_profile(monkeypatch):
     from app import calendar
     monkeypatch.setenv("GIST_CALENDAR", "agent")
     assert calendar._source() == "profile"
+
+
+def test_ordinary_question_is_a_check_in_not_the_send_card(client, me, monkeypatch):  # noqa: F811
+    run = _run_with_picks(1)
+    spec = act.ACTS[run].actions["book-1"].spec
+    monkeypatch.setitem(spec, "task", spec["task"] + " {ask_first}")
+    client.post(f"/api/run/{run}/act/book-1/approve")
+    q = _wait(client, run, "agent.ask")[0]
+    assert q["data"]["source"] == "book-1" and q["data"]["question"] == "Which time suits best?"
+    a = act.ACTS[run].actions["book-1"]
+    assert a.status == "running"
+    assert not any(e["type"] == "act.ready" for e in events.read_events(run))
+    client.post(f"/api/run/{run}/reply", json={"source": "book-1", "text": "The first"})
+    ready = _wait(client, run, "act.ready", "book-1")[0]
+    assert a.run.answer == "The first" and ready["data"]["button"] == "Send" and "fields" in ready["data"]
+    client.post(f"/api/run/{run}/act/book-1/decline")
