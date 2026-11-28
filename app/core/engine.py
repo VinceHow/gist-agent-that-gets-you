@@ -305,7 +305,7 @@ async def playback(pack, intent: Intent) -> dict:
 
 # ---------- the grounded survey: the whole set of questions at once, built on what the scout found ----------
 
-SURVEY_TIMEOUT = 12
+SURVEY_TIMEOUT = 20
 SURVEY_MODEL = "sonnet"
 CHOICE_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set")
 
@@ -314,7 +314,8 @@ real world just found. You get the fixed list of questions (each with its widget
 For EACH question: write a warm, specific prompt (one sentence, under 20 words) that speaks to them, and a
 "why we ask" line (under 22 words) that cites one real fact from the list in plain words
 (e.g. "Typical prices there run around X, so this decides where we can look."). Give the index of the fact you cite,
-or -1 if none fits. Order the questions so the most decisive come first. Never invent facts, numbers or options.
+or -1 if none genuinely bears on that question (then keep the why plain and true; never force a fact
+that doesn't explain why we ask). Order the questions so the most decisive come first. Never invent facts, numbers or options.
 title: under 8 words. intro: one or two sentences saying what we found and why these questions."""
 
 
@@ -347,7 +348,7 @@ def _ground(pack, inv: dict, scout: dict) -> dict:
         step = _num(inv.get("step")) or 0
         if plo is not None and phi is not None:
             nlo = max(plo, lo) if lo is not None else plo
-            nhi = min(phi, hi) if hi is not None else phi
+            nhi = phi       # never cap the top at what's typical: people stretch, and the brief is theirs
             if nlo < nhi:
                 nlo = _snap(nlo, plo, phi, step) if step else nlo
                 nhi = _snap(nhi, plo, phi, step) if step else nhi
