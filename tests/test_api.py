@@ -126,6 +126,11 @@ def test_health_hides_key(client, monkeypatch):
     assert r.status_code == 200 and "SENTINEL" not in r.text
     h = r.json()
     assert h["holo_key_present"] is True and isinstance(h["claude_cli"], bool) and "car" in h["packs"]
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Zed Sentinelson")
+    monkeypatch.setenv("GIST_CONTACT_EMAIL", "zed@example.invalid")
+    monkeypatch.setenv("GIST_CONTACT_PHONE", "07700 900123")
+    r = client.get("/api/health")
+    assert r.json()["contact_present"] is True and "Sentinelson" not in r.text
 
 
 def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
