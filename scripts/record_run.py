@@ -7,7 +7,8 @@
 With --goal alone, the planner builds the journey from the goal and each question gets its default answer
 (or first option), as a person accepting the suggestions would. The intent file holds the answers a person would give ({pack, values, priorities, deal_breakers, trade_offs, notes}).
 Check-in questions get --reply (default: their first option) after a short pause, as a person tapping would.
-Prints per-source timings at the end.
+Prints per-source timings at the end. Never commits: the saved files are scrubbed of keys and personal details,
+and you review and commit them yourself.
 """
 import argparse, asyncio, json, os, shutil, sys, time
 from pathlib import Path
@@ -16,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 if "--dry" in sys.argv:
     os.environ["GIST_FAKE"] = "1"   # before any import reads it
 from app.core import executor  # noqa: E402
-from app.core.events import RUNS, new_run, read_events, subscribe  # noqa: E402
+from app.core.events import RUNS, new_run, read_events, scrub, subscribe  # noqa: E402
 from app.core.intent import Intent  # noqa: E402
 from app.core.packs import load_pack  # noqa: E402
 
@@ -118,7 +119,9 @@ async def main(a):
     shutil.copy(RUNS / f"{run}.jsonl", REC / f"{run}.jsonl")
     found = executor._found({e["data"]["source"]: e["data"].get("data") or {}
                              for e in read_events(run) if e["type"] == "agent.answer"})
-    (REC / f"{run}.findings.json").write_text(json.dumps(found, indent=1, default=str))
+    (REC / f"{run}.findings.json").write_text(scrub(json.dumps(found, indent=1, default=str), name_parts=True))
+    for p in (REC / "scout" / f"{sc}.jsonl", REC / f"{run}.jsonl"):     # belt and braces: scrub the copies too
+        p.write_text(scrub(p.read_text(), name_parts=True))
     print(f"saved docs/recorded/{run}.jsonl (+ findings, scout/{sc}.jsonl)")
 
 
