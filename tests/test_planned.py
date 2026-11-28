@@ -97,7 +97,7 @@ def test_explicit_pack_and_replay_keep_the_written_pack(client):  # noqa: F811
 
 def test_examples(client):  # noqa: F811
     ex = client.get("/api/examples").json()
-    assert len(ex) == 3 and all(isinstance(g, str) and g for g in ex)
+    assert len(ex) == 5 and all(isinstance(g, str) and g for g in ex)
 
 
 def test_planner_fallback_is_marked_not_planned(client, planner, monkeypatch):  # noqa: F811

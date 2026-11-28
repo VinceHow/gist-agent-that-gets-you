@@ -127,7 +127,7 @@ def examples():
         data = yaml.safe_load(p.read_text()) or {}
     except (OSError, yaml.YAMLError):
         return []
-    return [str(g.get("goal") if isinstance(g, dict) else g) for g in _example_items(data)][:3]
+    return [str(g.get("goal") if isinstance(g, dict) else g) for g in _example_items(data)][:5]
 
 
 def _example_items(data: dict | None = None) -> list:

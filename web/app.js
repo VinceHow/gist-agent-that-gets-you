@@ -212,7 +212,7 @@ async function screenStart() {
   }
   try {
     const ex = await api('GET', '/api/examples');
-    state.examples = (Array.isArray(ex) ? ex : ex.examples || []).map((x) => (typeof x === 'string' ? x : x.text || x.goal || '')).filter(Boolean).slice(0, 3);
+    state.examples = (Array.isArray(ex) ? ex : ex.examples || []).map((x) => (typeof x === 'string' ? x : x.text || x.goal || '')).filter(Boolean).slice(0, 5);
   } catch (e) { /* fall back below */ }
   state.packs = [];
   const want = qs.get('pack');
