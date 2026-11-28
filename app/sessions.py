@@ -209,9 +209,19 @@ async def next_invitation(pack: Pack, intent: Intent) -> dict | None:
     return await e.next_invitation(pack, intent) if e else _fb_next(pack, intent)
 
 
-async def playback(pack: Pack, intent: Intent) -> dict:
+async def playback(pack: Pack, intent: Intent, scout: dict | None = None) -> dict:
     e = _engine()
-    return await e.playback(pack, intent) if e else _fb_playback(pack, intent)
+    if not e:
+        return _fb_playback(pack, intent)
+    try:
+        return await e.playback(pack, intent, scout)
+    except TypeError:  # an engine without the scout argument
+        return await e.playback(pack, intent)
+
+
+def session_scout(s: "Session") -> dict | None:
+    """What the session's scout found (scout.done data), if it has finished."""
+    return scout_result(s)[1] if s.scout_run else None
 
 
 def apply_edits(intent: Intent, edits: dict) -> Intent:
