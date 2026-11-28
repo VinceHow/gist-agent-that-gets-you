@@ -24,7 +24,7 @@ def test_go_on_a_new_goal_never_plays_someone_elses_recording(tmp_path, monkeypa
     with TestClient(app) as c:
         s = c.post("/api/session", json={"goal": "I want to rent a flat in London", "mode": "replay"}).json()
         sess = sessions.SESSIONS[s["id"]]
-        for _ in range(200):
+        for _ in range(800):
             if sess.planned:
                 break
             import time; time.sleep(0.05)

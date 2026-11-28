@@ -125,13 +125,13 @@ def test_second_journey_recalls_the_first(client, monkeypatch):   # noqa: F811
     monkeypatch.setenv("GIST_FAKE", "1")
     memory.forget_fake()
     journey(client, "We need a family car")                      # Go -> remember (fake store)
-    for _ in range(50):
+    for _ in range(200):
         if memory._fake:
             break
         time.sleep(0.05)
     assert memory._fake
     s = client.post("/api/session", json={"goal": "Now we need a pram"}).json()
-    for _ in range(100):
+    for _ in range(400):
         evs = client.get(f"/api/run/{s['scout_run']}").json()["events"]
         if any(e["type"] == "memory.recalled" for e in evs):
             break

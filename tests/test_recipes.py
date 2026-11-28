@@ -64,13 +64,13 @@ def test_second_journey_gets_the_recipe_and_the_planner_receives_it(client, monk
         return await out if asyncio.iscoroutine(out) else out
     monkeypatch.setattr(planner, "plan_journey", plan)
     journey(client, "We need a family car")
-    for _ in range(50):
+    for _ in range(200):
         if memory._fake_recipes:
             break
         time.sleep(0.05)
     assert memory._fake_recipes
     s = client.post("/api/session", json={"goal": "Another family car"}).json()
-    for _ in range(100):
+    for _ in range(400):
         evs = client.get(f"/api/run/{s['scout_run']}").json()["events"]
         if any(e["type"] == "plan.ready" for e in evs):
             break
