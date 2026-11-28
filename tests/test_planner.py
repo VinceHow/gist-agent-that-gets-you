@@ -95,7 +95,7 @@ def test_checkout_act_for_shopping():
     d = _draft()
     d["dimensions"].append({"id": "shoe_size", "label": "Size", "kind": "choice", "hint": "choice",
                             "options": ["UK 8", "UK 9", "UK 10"], "prompt": "Your size?", "why": "To buy the right pair."})
-    d["act"] = {"kind": "checkout", "calendar": False, "action_title": "Buy {title}", "action_task": "",
+    d["act"] = {"kind": "checkout", "ships_to_address": True, "calendar": False, "action_title": "Buy {title}", "action_task": "",
                 "message": "", "variant": [{"label": "Size", "dimension": "shoe_size"}]}
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == [] and pack.act["actions"] == [{"id": "buy", "kind": "checkout", "per_pick": True,
@@ -399,3 +399,13 @@ def test_open_on_a_site_with_a_public_form_still_offers_the_enquiry():
     d["act"] = {"kind": "open", "calendar": False, "action_title": "", "action_task": "", "message": ""}
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == [] and pack.act["actions"][-1]["kind"] == "book" and "STOP" in pack.act["actions"][-1]["task"]
+
+
+def test_no_checkout_for_a_dated_booking():
+    d = _draft()
+    d["act"] = {"kind": "checkout", "calendar": False, "action_title": "Book {title}", "action_task": "",
+                "message": ""}
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    a = pack.act["actions"][-1]
+    assert errs == [] and a["kind"] == "book" and a["title"] == "Ask about {title}" and "STOP" in a["task"]
+    assert not any(x["kind"] == "checkout" for x in pack.act["actions"])
