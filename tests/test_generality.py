@@ -1,7 +1,7 @@
 """The core knows no domain: no domain words in app/ or web/, and the same flow runs on a second pack."""
 import re
 from pathlib import Path
-from tests.test_api import walk, client  # noqa: F401
+from tests.test_api import walk, journey, client  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 WORDS = ["house", "home", "school", "rightmove", "garden", "bedroom", "commute", "mortgage", "property",
@@ -28,3 +28,7 @@ def test_walk_house(client):  # noqa: F811
 
 def test_walk_car(client):  # noqa: F811
     walk(client, "car")
+
+
+def test_journey_car(client):  # noqa: F811
+    journey(client, "first family car", "car")
