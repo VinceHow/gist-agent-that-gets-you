@@ -59,10 +59,12 @@ bash scripts/demo.sh
 Wait for `READY`. If it says `NOT READY`, the line tells you what's missing (key, Claude, your contact details, or
 a recorded run).
 
-Open **http://127.0.0.1:8000/?pack=house&replay=1** in the browser. This is the stage path: the research recorded
-earlier plays back about 8× faster (`&speed=12` to change it), then everything after the shortlist is live. Your
-calendar is read for real, and each viewing request is filled for real and sent only when you press its Send.
-- **http://127.0.0.1:8000/?pack=house** without `replay=1` runs the research live (about 11 minutes).
+Open **http://127.0.0.1:8000/?pack=house&research=replay&speed=8** in the browser. This is the stage path: the
+quick scout and survey run live, the research recorded earlier plays back 8× faster (change `speed=`), then
+everything after the shortlist is live. Your calendar is read for real, and each viewing request is filled for real
+and sent only when you press its Send.
+- `?pack=house&replay=1` also replays the scout (fully rehearsable offline, apart from the live actions).
+- `?pack=house` alone runs everything live (the research takes about 11 minutes).
 - Press **R** to watch the recorded run alone, with no actions afterwards.
 
 ## Reset

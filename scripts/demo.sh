@@ -37,6 +37,6 @@ for name, ok in checks:
     print(f"  {'ok ' if ok else 'NO '} {name}")
 print(f"  ..  {h.get('recorded_shots', 0)} screenshots saved for offline replay")
 bad = [n for n, ok in checks if not ok]
-print(("READY" if not bad else "NOT READY: " + "; ".join(bad)) + f"  ->  http://127.0.0.1:{sys.argv[2]}/?pack=house&replay=1")
+print(("READY" if not bad else "NOT READY: " + "; ".join(bad)) + f"  ->  http://127.0.0.1:{sys.argv[2]}/?pack=house&research=replay&speed=8")
 PY
 wait $PID
