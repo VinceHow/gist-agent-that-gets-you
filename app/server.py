@@ -1,6 +1,6 @@
 """HTTP API: packs, sessions (invitations, playback, go), runs (SSE stream, replies, replay)."""
 from __future__ import annotations
-import asyncio, json
+import asyncio, json, os, shutil
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -13,6 +13,26 @@ from app.core import events
 from app.core.packs import list_packs, load_pack
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Read KEY=VALUE lines into the environment (existing values win). Returns the names set, never values."""
+    names = []
+    if not path.is_file():
+        return names
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.removeprefix("export ").split("=", 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        if k and v and k not in os.environ:
+            os.environ[k] = v
+            names.append(k)
+    return names
+
+
+load_env_file(ROOT / ".env.local")
 WEB = ROOT / "web"
 HEARTBEAT = 15.0
 
@@ -58,6 +78,13 @@ def index():
     if (WEB / "index.html").exists():
         return FileResponse(WEB / "index.html")
     return HTMLResponse("<!doctype html><title>Gist</title><p>UI not built yet.</p>")
+
+
+@app.get("/api/health")
+def health():
+    return {"claude_cli": shutil.which("claude") is not None,
+            "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
+            "packs": list_packs()}
 
 
 @app.get("/api/packs")

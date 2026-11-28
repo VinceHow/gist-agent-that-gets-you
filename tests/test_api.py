@@ -77,3 +77,23 @@ def test_index_and_404s(client):
     assert client.get("/").status_code == 200
     assert client.post("/api/session", json={"pack": "nope"}).status_code == 404
     assert client.get("/api/session/nope/playback").status_code == 404
+
+
+def test_health_hides_key(client, monkeypatch):
+    monkeypatch.setenv("HAI_API_KEY", "hai-SENTINEL-health-123456")
+    r = client.get("/api/health")
+    assert r.status_code == 200 and "SENTINEL" not in r.text
+    h = r.json()
+    assert h["holo_key_present"] is True and isinstance(h["claude_cli"], bool) and "car" in h["packs"]
+
+
+def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
+    from app.server import load_env_file
+    f = tmp_path / ".env.local"
+    f.write_text("# c\nGIST_T_A=one\nexport GIST_T_B='two'\nGIST_T_C=three\n")
+    monkeypatch.setenv("GIST_T_C", "kept")
+    monkeypatch.delenv("GIST_T_A", raising=False)
+    monkeypatch.delenv("GIST_T_B", raising=False)
+    assert sorted(load_env_file(f)) == ["GIST_T_A", "GIST_T_B"]
+    assert os.environ["GIST_T_A"] == "one" and os.environ["GIST_T_B"] == "two" and os.environ["GIST_T_C"] == "kept"
+    monkeypatch.delenv("GIST_T_A"); monkeypatch.delenv("GIST_T_B")
