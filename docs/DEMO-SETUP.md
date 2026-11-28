@@ -35,6 +35,15 @@ and keep your phone at hand: when you approve "Check your calendar", Holo opens 
 (never a password) and asks Google for the phone prompt. The card then says **"Tap Yes on your phone"**; tap Yes,
 and it reads your week. If nothing happens within about 2½ minutes, it uses your saved free times instead.
 Make sure your Google account offers "Tap Yes on your phone" (Google Account > Security > 2-Step Verification).
+
+**Steadier option: the calendar computer.** Set `GIST_CALENDAR=workstation`. Once, before the demo:
+```bash
+python scripts/workstation_login.py   # opens a cloud computer's Chrome, enters your email; tap Yes on your phone
+bash scripts/ws_warm.sh               # leave running in its own Terminal: keeps that computer awake and signed in
+```
+Its Chrome keeps the sign-in, so on stage it reads your week without asking you again. Only one session can use that
+computer at a time: if it says "busy", wait or keep using the warm one. If it's signed out or slow, your saved free
+times are used.
 Set `GIST_FALLBACK_SLOTS` to three times you're free, used if the calendar can't be read on the day:
 `GIST_FALLBACK_SLOTS=Tue 1 Dec 18:00; Thu 3 Dec 18:30; Sat 5 Dec 11:00`. Check each date's weekday: the date wins.
 
