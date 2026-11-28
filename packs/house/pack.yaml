@@ -22,6 +22,7 @@ dimensions:
      options: [Village high street with cafes, Quiet and leafy]}
   - {id: school, label: School standard, kind: choice, hint: choice,
      options: [Ofsted Outstanding only, Good or Outstanding, Doesn't matter yet]}
+  - {id: places, label: Areas that appeal, kind: choice, hint: toggle_set, from_scout: true}
   - {id: deal_breakers, label: Deal-breakers, kind: text, hint: toggle_set,
      options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]}
 
@@ -66,6 +67,12 @@ scripted:
     prompt: Any of these a hard no?
     why: Hard nos are filtered out before you ever see a listing.
     options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]
+  - id: q-places
+    widget: toggle_set
+    dimension: places
+    prompt: Which of these areas would you be happy to live in?
+    why: These are the areas families moving here most often look at; we'll compare the ones you pick.
+    options: [Didsbury, Chorlton, Sale, Altrincham, Urmston, Prestwich, Heaton Moor, Marple]
   - id: q-budget
     widget: slider
     dimension: budget

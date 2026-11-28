@@ -18,6 +18,7 @@ class Dimension:
     unit: str = ""
     min: float | None = None
     max: float | None = None
+    from_scout: bool = False  # options come from the scout's candidates when it found any
 
 
 @dataclass
