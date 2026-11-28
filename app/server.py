@@ -35,6 +35,7 @@ def load_env_file(path: Path) -> list[str]:
 load_env_file(ROOT / ".env.local")
 WEB = ROOT / "web"
 HEARTBEAT = 15.0
+END_TYPES = {"run.done", "scout.done"}  # a stream closes after its run's last event
 
 app = FastAPI(title="Gist")
 if WEB.is_dir():
@@ -164,7 +165,7 @@ async def stream(run: str, request: Request):
             for ev in events.read_events(run):
                 seen.add((ev["t"], ev["type"], json.dumps(ev["data"], sort_keys=True)))
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] == "run.done":
+                if ev["type"] in END_TYPES:
                     return
             while True:
                 if await request.is_disconnected():
@@ -178,7 +179,7 @@ async def stream(run: str, request: Request):
                 if key in seen:
                     continue
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] == "run.done":
+                if ev["type"] in END_TYPES:
                     return
         finally:
             events.unsubscribe(run, q)
