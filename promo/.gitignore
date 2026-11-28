@@ -1,0 +1,4 @@
+# rendered videos and audio: rebuild with render.mjs and music.py
+out/
+# the Pixabay track: its licence does not allow sharing the file on its own
+assets/music/

@@ -1,0 +1,56 @@
+/* Day board tokens, copied from the app (web/style.css) */
+:root {
+  --bg: #f6f1e6; --bg-2: #ece5d6; --card: #fffdf8; --ink: #151513; --ink-2: #45433d; --muted: #666259;
+  --line: #d9d1bf; --pop: #ffdc85; --accent-soft: #fff0b8;
+  --good: #23704f; --good-soft: #dcefe3; --warn: #8f5d00; --warn-soft: #fdf1d8; --bad: #b23a30; --bad-soft: #fbe3e0;
+  --serif: "Bricolage Grotesque", system-ui, sans-serif;
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink);
+  font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+.stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+.abs { position: absolute; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -.03em; margin: 0; text-wrap: balance; }
+p { margin: 0; }
+
+/* top bar, as in the app */
+.topbar { position: absolute; left: 0; right: 0; top: 0; height: 110px; display: flex; align-items: center; justify-content: center; }
+.brand { position: absolute; left: 56px; top: 36px; font-family: var(--serif); font-size: 40px; font-weight: 600; display: flex; align-items: center; gap: 14px; letter-spacing: -.01em; }
+.mark { width: 28px; height: 28px; border-radius: 50%; background: var(--ink); box-shadow: 4px 4px 0 0 var(--pop); display: inline-block; flex: none; }
+.dots { display: flex; gap: 11px; }
+.dots i { width: 11px; height: 11px; border-radius: 99px; background: var(--line); display: block; }
+.dots i.done { background: var(--pop); }
+.dots i.now { background: var(--ink); width: 34px; }
+
+.eyebrow { font-family: var(--mono); font-size: 24px; color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 22px; letter-spacing: .08em; text-transform: uppercase; }
+.pill b { width: 42px; height: 42px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; font-family: var(--sans); font-size: 20px; letter-spacing: 0; box-shadow: 3px 3px 0 0 var(--pop); }
+.card { background: var(--card); border-radius: 22px; box-shadow: 0 0 0 2px var(--ink), 7px 8px 0 1px var(--pop); }
+.status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; font-size: 19px; font-weight: 500; white-space: nowrap; }
+.status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.status.good { background: var(--good-soft); color: var(--good); }
+.status.warn { background: var(--accent-soft); color: var(--warn); }
+mark { background: linear-gradient(transparent 58%, var(--pop) 58%, var(--pop) 92%, transparent 92%); background-size: var(--hl, 0%) 100%; background-repeat: no-repeat; color: inherit; }
+
+/* typing */
+.ch.cur { position: relative; }
+.ch.cur::after { content: ""; position: absolute; right: -6px; top: 8%; height: 84%; width: 3px; background: var(--ink); }
+
+/* mascot */
+.mascot { position: absolute; z-index: 30; }
+.m-fur { position: absolute; left: -12%; top: -12%; width: 124%; height: 124%; display: none; }
+.has-fur .m-fur { display: block; }
+.m-flat { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff7d6 0, #ffe08f 30%, #ffcf5c 62%, #eeb23c 100%); }
+.has-fur .m-flat { display: none; }
+.m-face { position: absolute; inset: 0; }
+.m-face i { position: absolute; display: block; }
+.m-face .eye { top: 37%; width: 11%; height: 16%; border-radius: 50%; background: var(--ink); }
+.m-face .eye::after { content: ""; position: absolute; width: 38%; height: 30%; right: 14%; top: 14%; border-radius: 50%; background: #fff; }
+.m-face .eye.l { left: 31%; } .m-face .eye.r { right: 31%; }
+.mascot.blink .eye { transform: scaleY(.1); }
+.m-face .mouth { left: 50%; top: 56%; width: 11%; height: calc(6% * var(--smile, 1)); transform: translateX(-50%); border: calc(var(--sz) / 90) solid var(--ink); border-top: 0; border-radius: 0 0 99px 99px; }
+.m-face .blush { top: 53%; width: 15%; height: 8%; border-radius: 50%; background: rgba(240, 110, 100, .42); filter: blur(calc(var(--sz) / 80)); }
+.m-face .blush.l { left: 17%; } .m-face .blush.r { right: 17%; }
+.m-shadow { position: absolute; border-radius: 50%; background: rgba(21, 21, 19, .13); filter: blur(4px); z-index: 1; }

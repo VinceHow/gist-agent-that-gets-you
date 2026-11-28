@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gist</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* the deck: a 1920 x 1080 stage scaled to fit the window */
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); cursor: default; }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  .layer { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; transition: opacity .45s cubic-bezier(.16, 1, .3, 1); pointer-events: none; background: var(--bg); }
+  .layer.on { opacity: 1; }
+
+  /* the demo slide */
+  #demo .dots { position: absolute; left: 0; right: 0; top: 50px; justify-content: center; }
+  #demo .pill { position: absolute; left: 240px; top: 96px; }
+  #screen { position: absolute; left: 240px; top: 170px; width: 1440px; height: 810px; overflow: hidden; display: grid; place-items: center; }
+  #screen a { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 22px; overflow: hidden; }
+  #screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.18); } /* the thumbnail has black bars baked in */
+  #screen .play { position: relative; width: 140px; height: 140px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; box-shadow: 7px 8px 0 0 var(--pop); }
+  #screen .play::after { content: ""; border-left: 46px solid var(--card); border-top: 28px solid transparent; border-bottom: 28px solid transparent; margin-left: 12px; }
+  #demo.on #screen { pointer-events: auto; }
+
+  #hint { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; font-family: var(--mono); font-size: 13px; color: var(--muted); transition: opacity .6s; }
+  #hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <iframe class="layer" id="intro" src="intro.html" title="Opening and problem"></iframe>
+  <div class="layer" id="demo">
+    <div class="brand abs"><span class="mark"></span>Gist</div>
+    <div class="dots" style="display:flex"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i></div>
+    <div class="pill"><b>▶</b>Live demo</div>
+    <div class="card" id="screen">
+      <!-- swap for the YouTube embed by hand if you like; this thumbnail works anywhere, even opened from disk -->
+      <a href="https://www.youtube.com/watch?v=0nS6BJTzMlw" target="_blank" rel="noopener" title="Play the demo on YouTube">
+        <img src="assets/demo-thumb.jpg" alt="Gist demo"><span class="play"></span></a>
+    </div>
+  </div>
+  <iframe class="layer" id="future" src="future.html" title="What's next"></iframe>
+</div>
+<div id="hint">→ / space next · ← back · F full screen</div>
+
+<script>
+// Each slide is a stop on one of the clip timelines; moving forward plays the clip from the last stop to the next,
+// so the slides animate exactly as the videos do. Going back jumps straight to the earlier stop.
+const SLIDES = [
+  { layer: 'intro', stop: 6.55 },   // Gist + one line + the agents at work
+  { layer: 'intro', stop: 14.0 },   // what you want doesn't fit in a search box
+  { layer: 'intro', stop: 19.6 },   // a hundred-plus steps
+  { layer: 'intro', stop: 24.5 },   // the hard part is telling them what you actually want
+  { layer: 'demo' },
+  { layer: 'future', stop: 3.8 },   // today a house
+  { layer: 'future', stop: 11.2 },  // same engine, any journey
+  { layer: 'future', stop: 17.2 },  // hours handed back
+  { layer: 'future', stop: 23.0 },  // end card
+];
+const frames = { intro: document.getElementById('intro'), future: document.getElementById('future') };
+const layers = { ...frames, demo: document.getElementById('demo') };
+const ready = new Set();
+let playing = null;   // the layer currently animating towards its stop
+window.addEventListener('message', (e) => {
+  const name = Object.keys(frames).find((k) => frames[k].contentWindow === e.source);
+  if (!name) return;
+  if (e.data.ready) { ready.add(name); if (SLIDES[cur].layer === name && !started) show(cur, -1); }
+  if (e.data.done && playing === name) playing = null;
+});
+const send = (name, msg) => frames[name].contentWindow.postMessage(msg, '*');
+
+let cur = Math.min(SLIDES.length - 1, Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+let started = false;
+
+function show(i, from) {
+  const s = SLIDES[i];
+  history.replaceState(null, '', `#${i + 1}`);
+  for (const [k, el] of Object.entries(layers)) el.classList.toggle('on', k === s.layer);
+  if (!frames[s.layer] || !ready.has(s.layer)) return;
+  started = true;
+  const prev = from >= 0 ? SLIDES[from] : null;
+  if (prev && i === from + 1 && prev.layer === s.layer) { send(s.layer, { from: prev.stop, to: s.stop }); playing = s.layer; }
+  else if (i > from && (!prev || prev.layer !== s.layer) && SLIDES.findIndex((x) => x.layer === s.layer) === i) { send(s.layer, { from: 0, to: s.stop }); playing = s.layer; }
+  else { send(s.layer, { jump: s.stop }); playing = null; }
+}
+
+function go(d) {
+  const s = SLIDES[cur];
+  // first press while a slide is still animating finishes it; the next press moves on
+  if (d > 0 && playing && playing === s.layer) { send(s.layer, { jump: s.stop }); playing = null; return; }
+  const next = Math.min(SLIDES.length - 1, Math.max(0, cur + d));
+  if (next === cur) return;
+  const from = cur;
+  cur = next;
+  show(cur, from);
+}
+
+addEventListener('keydown', (e) => {
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); go(1); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); go(-1); }
+  else if (e.key === 'Home') { const f = cur; cur = 0; show(0, -1); }
+  else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+addEventListener('click', (e) => { if (!e.target.closest('#screen a')) go(1); });
+// the iframes take focus when clicked; keep keys working by sending clicks through the stage
+document.getElementById('stage').addEventListener('mousedown', (e) => { if (!e.target.closest('#screen a')) e.preventDefault(); });
+
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  document.getElementById('stage').style.transform = `scale(${k}) translate(-50%, -50%)`;
+}
+addEventListener('resize', fit);
+fit();
+show(cur, -1);
+setTimeout(() => document.getElementById('hint').classList.add('gone'), 3500);
+</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gist: what's next</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* 1: today a house */
+  #pill { left: 160px; top: 270px; }
+  #t1 { left: 160px; top: 340px; font-size: 150px; line-height: 1; letter-spacing: -.045em; }
+  #sub1 { left: 164px; top: 540px; width: 1180px; font-family: var(--serif); font-weight: 500; font-size: 58px; line-height: 1.15; letter-spacing: -.02em; color: var(--ink-2); }
+
+  /* 2: same engine, any journey */
+  #t2 { left: 0; right: 0; top: 150px; text-align: center; font-size: 96px; }
+  .col { top: 300px; width: 620px; padding: 30px 36px 18px; }
+  #b2c { left: 160px; } #b2b { left: 1140px; }
+  .col .eyebrow { display: flex; justify-content: space-between; text-transform: uppercase; letter-spacing: .08em; font-size: 21px; margin-bottom: 8px; }
+  .row { display: flex; align-items: center; gap: 18px; font-size: 31px; font-weight: 500; padding: 17px 0; border-top: 1.5px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); box-shadow: 2px 2px 0 0 var(--pop); flex: none; }
+  .row.house { color: var(--muted); }
+  .row.house i { background: var(--pop); box-shadow: 0 0 0 1.5px var(--ink); }
+  #engine { left: 0; right: 0; top: 760px; text-align: center; font-family: var(--mono); font-size: 22px; color: var(--muted); }
+  #foot2 { left: 0; right: 0; top: 940px; text-align: center; font-size: 30px; color: var(--ink-2); }
+
+  /* 3: the money */
+  #t3 { left: 0; right: 0; top: 160px; text-align: center; font-size: 96px; }
+  #num { left: 0; right: 0; top: 290px; text-align: center; font-family: var(--serif); font-weight: 600; font-size: 280px; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+  #per { left: 0; right: 0; top: 590px; text-align: center; font-size: 38px; color: var(--ink-2); }
+  #maths { left: 0; right: 0; top: 690px; display: flex; justify-content: center; align-items: center; gap: 22px; font-size: 30px; font-weight: 500; }
+  #maths .chip { padding: 16px 28px; border-radius: 99px; background: var(--card); box-shadow: 0 0 0 2px var(--ink), 4px 5px 0 1px var(--pop); white-space: nowrap; }
+  #maths .x { font-family: var(--serif); font-size: 40px; color: var(--muted); }
+  #note3 { left: 0; right: 0; top: 830px; text-align: center; }
+  #plus3 { left: 0; right: 0; top: 890px; text-align: center; font-size: 32px; color: var(--ink-2); }
+
+  /* 4: end card */
+  #word { left: 0; right: 0; top: 470px; display: flex; justify-content: center; align-items: center; gap: 34px; font-family: var(--serif); font-weight: 600; font-size: 170px; line-height: 1; letter-spacing: -.04em; }
+  #word .mark { width: 88px; height: 88px; box-shadow: 10px 10px 0 0 var(--pop); }
+  #line4 { left: 0; right: 0; top: 690px; text-align: center; font-size: 58px; }
+  #sig { left: 0; right: 0; top: 800px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="topbar"><div class="dots" id="dots"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i></div></div>
+  <div class="brand abs" id="brand"><span class="mark"></span>Gist</div>
+  <div id="m"></div>
+
+  <!-- 1 -->
+  <div class="abs pill" id="pill"><b>→</b>What's next</div>
+  <h1 class="abs" id="t1">Today, it's a house.</h1>
+  <p class="abs" id="sub1">Tomorrow, it's any goal that's <mark id="hl1">personal, full of trade-offs</mark>, and spread across a messy web.</p>
+
+  <!-- 2 -->
+  <h1 class="abs" id="t2">Same engine. Any journey.</h1>
+  <div class="abs card col" id="b2c"><div class="eyebrow"><span>For people</span><span>B2C</span></div>
+    <div class="row house"><i></i>A family home near a good school</div>
+    <div class="row"><i></i>A car that fits three car seats</div>
+    <div class="row"><i></i>A care home near Mum</div>
+    <div class="row"><i></i>Switching the family's insurance</div>
+    <div class="row"><i></i>Padel shoes for wide feet</div>
+  </div>
+  <div class="abs card col" id="b2b"><div class="eyebrow"><span>For businesses</span><span>B2B</span></div>
+    <div class="row"><i></i>Choosing a supplier</div>
+    <div class="row"><i></i>Hiring your first employee</div>
+    <div class="row"><i></i>Booking a team offsite</div>
+    <div class="row"><i></i>Vendor due diligence</div>
+    <div class="row"><i></i>Comparing software quotes</div>
+  </div>
+  <div class="abs" id="engine">one intent layer · any computer-use agent</div>
+  <p class="abs" id="foot2">Gist plans every journey on the spot: its own questions, sources and checks.</p>
+
+  <!-- 3 -->
+  <h1 class="abs" id="t3">Hours of web legwork, handed back.</h1>
+  <div class="abs" id="num">£0.0M</div>
+  <p class="abs" id="per">a year, for just one 1,000-person organisation</p>
+  <div class="abs" id="maths">
+    <span class="chip">1,000 people</span><span class="x">×</span>
+    <span class="chip">4 hrs a week on web research</span><span class="x">×</span>
+    <span class="chip">£50 an hour</span><span class="x">×</span>
+    <span class="chip">48 weeks</span>
+  </div>
+  <div class="abs eyebrow" id="note3">Illustrative maths, not a measured result</div>
+  <p class="abs" id="plus3">And for people: every big decision, minus the weekend of tabs.</p>
+
+  <!-- 4 -->
+  <div class="abs" id="word"><span class="mark"></span>Gist</div>
+  <h2 class="abs" id="line4">Say what you <mark id="hl4">really want.</mark> Agents do the rest.</h2>
+  <div class="abs eyebrow" id="sig">Built in a day · London · 28 November 2026</div>
+</div>
+
+<script src="lib.js"></script>
+<script>
+const { $, p, out, cubic, inout, env, rise, track } = G;
+window.TOTAL = 23;
+const rows = [...document.querySelectorAll('.row')];
+let M;
+
+const PATH = [[0, 1440, 330, 280], [4.0, 1440, 330, 280], [4.9, 860, 450, 200], [11.3, 860, 450, 200],
+  [12.1, 1660, 830, 150], [17.3, 1660, 830, 150], [18.1, 840, 160, 240]];
+const LOOK = [[0, 0, 0], [0.8, -0.9, 0.2], [3.9, -0.9, 0.2], [4.8, -0.7, 0.1], [7.5, -0.7, 0.1], [8.0, 0.7, 0.1], [11, 0.7, 0.1],
+  [12, -0.9, -0.5], [17.2, -0.9, -0.5], [18.2, 0, 0.5], [23, 0, 0.5]];
+const BLINKS = [2.6, 6.9, 10.2, 15.1, 20.4];
+
+window.renderAt = (t) => {
+  rise($('#brand'), t, 0, 17.6, 0);
+
+  // mascot
+  const [x, y, size] = track(t, PATH);
+  const k = p(t, 0.05, 0.75);
+  const c1 = 1.70158, c3 = c1 + 1;
+  const pop = k <= 0 ? 0 : 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+  const s = size * pop;
+  M.draw(G.live(t), { x: x + (size - s) / 2, y: y + (size - s) / 2 + Math.sin(G.live(t) * 2.1) * 5, size: Math.max(1, s), look: track(t, LOOK),
+    blink: G.idleBlink() || BLINKS.some((b) => t >= b && t < b + 0.13), o: pop > 0 ? 1 : 0 });
+
+  // 1
+  rise($('#pill'), t, 0.2, 4.2);
+  rise($('#t1'), t, 0.4, 4.2, 24);
+  rise($('#sub1'), t, 1.4, 4.2);
+  $('#hl1').style.setProperty('--hl', `${out(p(t, 2.2, 3.0)) * 100}%`);
+
+  // 2
+  rise($('#t2'), t, 4.4, 11.6);
+  rise($('#b2c'), t, 4.8, 11.6);
+  rise($('#b2b'), t, 5.0, 11.6);
+  // home first (it's today), then people and businesses alternate
+  const order = [0, 5, 1, 6, 2, 7, 3, 8, 4, 9];
+  order.forEach((ri, n) => rise(rows[ri], t, 5.3 + n * 0.32, 11.6, 10));
+  rise($('#engine'), t, 8.6, 11.6);
+  rise($('#foot2'), t, 9.0, 11.6);
+
+  // 3
+  rise($('#t3'), t, 11.8, 17.6);
+  rise($('#num'), t, 12.3, 17.6);
+  $('#num').textContent = `£${(9.6 * cubic(p(t, 12.4, 14.6))).toFixed(1)}M`;
+  rise($('#per'), t, 12.8, 17.6);
+  rise($('#maths'), t, 13.4, 17.6);
+  rise($('#note3'), t, 14.2, 17.6);
+  rise($('#plus3'), t, 15.0, 17.6);
+
+  // 4
+  rise($('#word'), t, 18.3, 1e9, 24);
+  rise($('#line4'), t, 18.9);
+  $('#hl4').style.setProperty('--hl', `${out(p(t, 19.7, 20.5)) * 100}%`);
+  rise($('#sig'), t, 20.2);
+};
+
+window.setup = (async () => {
+  M = await G.mascot($('#m'));
+  await G.ready();
+  window.renderAt(0);
+  G.deck(window.renderAt);
+  return M.fur;
+})();
+</script>
+</body>
+</html>

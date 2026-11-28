@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gist: opening and problem</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* scene 1: who we are */
+  #word { left: 130px; top: 430px; font-family: var(--serif); font-weight: 600; font-size: 176px; letter-spacing: -.04em; display: flex; align-items: center; gap: 34px; line-height: 1; }
+  #word .mark { width: 92px; height: 92px; box-shadow: 10px 10px 0 0 var(--pop); }
+  #eyebrow1 { left: 136px; top: 650px; }
+  #line1 { left: 132px; top: 700px; width: 720px; white-space: nowrap; font-size: 54px; line-height: 1.12; }
+  #shot { left: 850px; top: 236px; width: 960px; height: 564px; overflow: hidden; }
+  #shot img { width: 100%; height: 100%; display: block; transform-origin: 70% 40%; }
+  #chip1 { left: 850px; top: 160px; font-size: 22px; padding: 10px 20px; }
+
+  /* scene 2: intent doesn't fit a search box */
+  #pill { left: 160px; top: 150px; }
+  #t2 { left: 160px; top: 214px; width: 1600px; font-size: 86px; line-height: 1.02; }
+  #bubble { left: 160px; top: 390px; width: 1280px; padding: 34px 44px 40px; }
+  #bubble .who { font-family: var(--mono); font-size: 22px; color: var(--muted); display: block; margin-bottom: 12px; }
+  #quote { font-family: var(--serif); font-weight: 500; font-size: 50px; line-height: 1.2; letter-spacing: -.02em; }
+  #quote .k .ch { position: relative; }
+  #quote .k .ch.x { color: var(--muted); }
+  #quote .k .ch.x::before { content: ""; position: absolute; left: 0; right: -1px; top: 54%; height: 5px; background: var(--bad); }
+  #search { left: 160px; top: 790px; width: 900px; height: 104px; border-radius: 99px; background: var(--card); box-shadow: 0 0 0 2px var(--ink);
+    display: flex; align-items: center; gap: 22px; padding: 0 40px; font-size: 40px; font-weight: 500; }
+  #search svg { flex: none; }
+  #lost { left: 1100px; top: 812px; font-size: 30px; font-weight: 600; color: var(--bad); background: var(--bad-soft); padding: 14px 26px; border-radius: 99px; }
+
+  /* scene 3: the legwork */
+  #t3 { left: 160px; top: 214px; width: 1640px; font-size: 76px; line-height: 1.04; }
+  #tiles { left: 160px; top: 420px; display: grid; grid-template-columns: repeat(4, 290px); gap: 26px; }
+  .tile { height: 214px; padding: 20px 22px; display: flex; flex-direction: column; }
+  .tile h3 { font-size: 27px; line-height: 1.1; letter-spacing: -.02em; }
+  .tile .site { font-size: 18px; color: var(--muted); margin-top: 6px; }
+  .tile .doing { font-size: 18px; color: var(--ink-2); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; border-top: 1.5px solid var(--line); padding-top: 12px; }
+  .tile .steps { font-size: 19px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tile .status { font-size: 17px; padding: 4px 12px; }
+  #counter { left: 1460px; top: 390px; width: 400px; }
+  #counter b { display: block; font-family: var(--serif); font-weight: 600; font-size: 210px; line-height: .9; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+  #counter span { display: block; font-size: 29px; line-height: 1.25; color: var(--ink-2); margin-top: 14px; }
+  #src { left: 160px; top: 920px; }
+
+  /* scene 4: the line */
+  #a4 { left: 0; right: 0; top: 500px; text-align: center; font-family: var(--serif); font-weight: 500; font-size: 58px; color: var(--muted); letter-spacing: -.02em; }
+  #b4 { left: 160px; right: 160px; top: 590px; text-align: center; font-size: 96px; line-height: 1.04; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="topbar"><div class="dots" id="dots"><i></i><i></i><i></i><i></i><i></i></div></div>
+  <div class="brand abs" id="brand"><span class="mark"></span>Gist</div>
+  <div id="m"></div>
+
+  <!-- 1 -->
+  <div class="abs" id="word"><span class="mark"></span>Gist</div>
+  <div class="abs eyebrow" id="eyebrow1">An intent layer for computer-use agents</div>
+  <h2 class="abs" id="line1">Say what you <mark id="hl1">really want.</mark><br>A team of agents does the rest.</h2>
+  <div class="abs status good" id="chip1">8 agents working real websites, side by side</div>
+  <div class="abs card" id="shot"><img src="assets/agents.webp" alt=""></div>
+
+  <!-- 2 -->
+  <div class="abs pill" id="pill"><b>!</b>The problem</div>
+  <h1 class="abs" id="t2">What you want doesn't fit in a search box.</h1>
+  <div class="abs card" id="bubble"><span class="who">Maya &amp; Tom, moving to Manchester, baby on the way</span>
+    <p id="quote">Somewhere near a <span class="k">good school</span>, but <span class="k">not a long commute</span> for Tom. <span class="k">A garden matters more than a third bedroom</span>… <span class="k">unless the price is right.</span></p>
+  </div>
+  <div class="abs" id="search">
+    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#151513" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></svg>
+    <span id="q">3 bed house Manchester under £400k</span>
+  </div>
+  <div class="abs" id="lost">Every trade-off, lost</div>
+
+  <!-- 3 -->
+  <h1 class="abs" id="t3">And the legwork is a hundred-plus steps on websites built for people, not agents.</h1>
+  <div class="abs" id="tiles"></div>
+  <div class="abs" id="counter"><b id="count">0</b><span>steps by 8 agents, just to compare three areas. Before a single home.</span></div>
+  <div class="abs eyebrow" id="src">Step counts from one real run · Gist · 28 Nov 2026</div>
+
+  <!-- 4 -->
+  <p class="abs" id="a4">Agents can now do almost anything on the web.</p>
+  <h1 class="abs" id="b4">The hard part is telling them <mark id="hl4">what you actually want.</mark></h1>
+</div>
+
+<script src="lib.js"></script>
+<script>
+const { $, p, out, cubic, inout, env, rise, chars, type, track, lerp } = G;
+window.TOTAL = 24.5;
+
+// the eight agents, as captured in the real run (step counts from the screenshot)
+const AGENTS = [
+  ['Schools · Stockport', 'Ofsted reports', 32, 'Reading the inspection report', true],
+  ['Schools · Altrincham', 'Ofsted reports', 9, 'Searching schools near WA14', true],
+  ['Schools · Macclesfield', 'Ofsted reports', 14, 'Opening the school list', true],
+  ['Commute', 'Google Maps directions', 20, 'Setting arrival 8am, Piccadilly', true],
+  ['Green space · Stockport', 'Google Maps', 10, 'Searching nature reserves', true],
+  ['Green space · Altrincham', 'Google Maps', 11, 'Measuring distance to the park', true],
+  ['Green space · Macclesfield', 'Google Maps', 11, 'Using Starting point input field', false],
+  ['Local vibe', 'police.uk neighbourhood data', 9, 'Clicking Close cookie banner button', false],
+];
+const tilesEl = $('#tiles');
+const tiles = AGENTS.map(([title, site, steps, doing]) => {
+  const d = document.createElement('div');
+  d.className = 'card tile';
+  d.innerHTML = `<h3>${title}</h3><div class="site">${site}</div><div class="doing">${doing}</div>
+    <div class="foot"><span class="status warn">working</span><span class="steps">0 steps</span></div>`;
+  tilesEl.appendChild(d);
+  return d;
+});
+
+const quote = chars($('#quote'));
+const query = chars($('#q'));
+const strikes = [...document.querySelectorAll('#quote .k')];
+const dots = [...document.querySelectorAll('#dots i')];
+let M;
+
+// mascot path: [t, x, y, size]
+const PATH = [[0, 150, 170, 240], [6.7, 150, 170, 240], [7.5, 1560, 610, 220], [14.1, 1560, 610, 220],
+  [14.9, 1590, 780, 180], [19.7, 1590, 780, 180], [20.5, 840, 220, 240]];
+const LOOK = [[0, 0, 0], [2.2, 0, 0], [2.8, 0.9, 0.1], [6.8, 0.9, 0.1], [7.6, -0.9, -0.2], [12.4, -0.9, -0.2], [12.9, -0.8, 0.5],
+  [14.2, -0.8, 0.5], [15, -0.9, -0.4], [19.6, -0.9, -0.4], [20.6, 0, 0.6], [24.5, 0, 0.6]];
+const SMILE = [[0, 1], [12.8, 1], [13.3, 0.25], [14.3, 0.25], [14.9, 1]];
+const BLINKS = [3.4, 9.7, 16.4, 18.9, 23.1];
+
+window.renderAt = (t) => {
+  // dots: which beat we're on
+  const beat = t < 7 ? 0 : t < 14.4 ? 1 : t < 20 ? 2 : 3;
+  dots.forEach((d, i) => { d.className = i === beat ? 'now' : i < beat ? 'done' : ''; });
+  rise($('#brand'), t, 7.2, 1e9, 0);
+
+  // mascot
+  let [x, y, size] = track(t, PATH);
+  const pop = t < 1 ? (() => { const k = p(t, 0.05, 0.75); const c1 = 1.70158, c3 = c1 + 1; return k <= 0 ? 0 : 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); })() : 1;
+  const s = size * pop;
+  const bob = Math.sin(G.live(t) * 2.1) * 5;
+  M.draw(G.live(t), { x: x + (size - s) / 2, y: y + (size - s) / 2 + bob, size: Math.max(1, s), look: track(t, LOOK), smile: track(t, SMILE)[0],
+    blink: G.idleBlink() || BLINKS.some((b) => t >= b && t < b + 0.13), o: pop > 0 ? 1 : 0 });
+
+  // 1
+  rise($('#word'), t, 0.45, 7.0, 24);
+  rise($('#eyebrow1'), t, 1.0, 7.0);
+  rise($('#line1'), t, 1.35, 7.0);
+  $('#hl1').style.setProperty('--hl', `${out(p(t, 2.1, 2.9)) * 100}%`);
+  const ks = env(t, 2.0, 7.0, 0.8);
+  const shot = $('#shot');
+  shot.style.opacity = ks;
+  shot.style.visibility = ks > 0 ? 'visible' : 'hidden';
+  shot.style.transform = `translateX(${(1 - out(p(t, 2.0, 2.8))) * 140}px) translateY(${-(1 - (t > 6.6 ? 1 - cubic(p(t, 6.6, 7.0)) : 1)) * 18}px) rotate(${lerp(1.2, 0, out(p(t, 2.0, 3.0)))}deg)`;
+  $('#shot img').style.transform = `scale(${lerp(1, 1.07, inout(p(t, 2.4, 7.0)))})`;
+  rise($('#chip1'), t, 2.9, 7.0);
+
+  // 2
+  rise($('#pill'), t, 7.2, 20.0);
+  rise($('#t2'), t, 7.4, 14.4);
+  rise($('#bubble'), t, 8.0, 14.4);
+  type(quote, p(t, 8.4, 11.0));
+  rise($('#search'), t, 11.1, 14.4);
+  type(query, p(t, 11.4, 12.4));
+  strikes.forEach((el, i) => {
+    const cs = el.querySelectorAll('.ch');
+    const n = Math.round(cs.length * out(p(t, 12.6 + i * 0.2, 13.05 + i * 0.2)));
+    cs.forEach((c, j) => c.classList.toggle('x', j < n));
+  });
+  rise($('#lost'), t, 13.4, 14.4);
+
+  // 3
+  rise($('#t3'), t, 14.6, 20.0);
+  let total = 0;
+  tiles.forEach((el, i) => {
+    rise(el, t, 15.0 + i * 0.1, 20.0);
+    const [, , steps, , finishes] = AGENTS[i];
+    const end = finishes ? 16.4 + ((i * 0.37) % 1.6) + steps / 40 : 19.1;
+    const k = p(t, 15.3 + i * 0.1, end);
+    const n = Math.round(steps * (finishes ? inout(k) : k));
+    total += n;
+    el.querySelector('.steps').textContent = `${n} steps`;
+    const done = finishes && k >= 1;
+    const st = el.querySelector('.status');
+    st.className = `status ${done ? 'good' : 'warn'}`;
+    st.textContent = done ? 'done' : 'working';
+    el.querySelector('.doing').textContent = done ? 'Finished, 1 finding' : AGENTS[i][3];
+  });
+  rise($('#counter'), t, 15.3, 20.0);
+  $('#count').textContent = total;
+  rise($('#src'), t, 16.0, 20.0);
+
+  // 4
+  rise($('#a4'), t, 20.3);
+  rise($('#b4'), t, 21.0);
+  $('#hl4').style.setProperty('--hl', `${out(p(t, 21.9, 22.8)) * 100}%`);
+};
+
+window.setup = (async () => {
+  M = await G.mascot($('#m'));
+  await G.ready();
+  window.renderAt(0);
+  G.deck(window.renderAt);
+  return M.fur;
+})();
+</script>
+</body>
+</html>
