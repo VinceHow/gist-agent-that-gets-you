@@ -306,11 +306,15 @@ def _add_glance(pack, synth: dict, results: dict) -> dict:
     if not getattr(pack, "glance", None):
         return synth
     try:
-        from app.core.glance import glance
+        from app.core.glance import glance, photo
         found = _found(results)
         for t in synth.get("top") or []:
             if isinstance(t, dict):
                 t["glance"] = glance(pack, t, found)
+                if not t.get("photo"):
+                    p = photo(t, found)
+                    if p:
+                        t["photo"] = p
     except Exception:
         pass
     return synth

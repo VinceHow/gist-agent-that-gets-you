@@ -173,7 +173,8 @@ sources:
     task: >-
       On this listing, find price, tenure (freehold/leasehold), garden, parking and nearest station. Then write a
       short, friendly viewing request to the estate agent in your answer only. Do NOT click any contact, request
-      viewing or submit button, and do not type into any form. Include "submitted": false in your answer.
+      viewing or submit button, and do not type into any form. Include "submitted": false in your answer, and
+      photo: the full URL of the listing's main photo (the image's address, not the page's), if you can see it.
 
 task_template: |
   You are one of several agents helping a family buy a home. Your part: {task}
