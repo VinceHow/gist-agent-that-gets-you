@@ -216,3 +216,37 @@ result_schema:
         required: [subject, summary]
     note: {type: string}
   required: [findings]
+
+act:
+  slot_rules:
+    weekday: {from: "17:30", to: "19:30"}
+    weekend: {from: "10:00", to: "16:00"}
+    length_minutes: 45
+    days_ahead: 10
+    count: 3
+  actions:
+    - id: calendar
+      kind: calendar
+      title: Check your calendar for free viewing times
+    - id: book
+      kind: book
+      per_pick: true            # one action per top pick, each approved separately
+      title: "Request a viewing: {title}"
+      agent: h/web-surfer-flash
+      max_seconds: 360
+      task: >-
+        Open this property listing and use its "Request viewing" or "Email agent" form. Fill it in with:
+        name {contact_name}, email {contact_email}, phone {contact_phone}, and this message:
+        "{message}". Tick only what is required, untick any marketing or newsletter boxes.
+        When the form is filled, STOP before pressing the final send/submit button and ask the user for approval.
+        Only press send after the user approves. Then report the confirmation text you see.
+      message: >-
+        Hello, we're relocating to Manchester and would love to view this home. We're free {slots}. Many thanks,
+        {contact_name}
+  cancel:
+    agent: h/web-surfer-flash
+    task: >-
+      Open this property listing and use its "Email agent" form to send a short note with name {contact_name},
+      email {contact_email}, phone {contact_phone}: "Hello, please disregard my viewing request from earlier today;
+      our plans have changed. Apologies for any trouble, {contact_name}". Untick marketing boxes. Send it, then
+      report the confirmation text.

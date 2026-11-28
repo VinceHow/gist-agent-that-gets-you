@@ -36,6 +36,7 @@ class Pack:
     synthesis: str                  # how to rank candidates across all lenses against the intent
     guardrails: list[str]           # domain words for irreversible actions, added to the core ones
     result_schema: dict             # JSON schema of the agent's final answer
+    act: dict = field(default_factory=dict)         # optional: actions after the proposal (CONTRACT.md, Act stage)
     candidates: dict = field(default_factory=dict)  # {label, seed}: what the area stage compares
     agent: str = "h/web-surfer-pro"
 
