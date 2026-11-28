@@ -6,3 +6,4 @@ screens/
 runs/
 .pytest_cache/
 docs/baseline/*.err
+runs/bookings.jsonl
