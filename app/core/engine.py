@@ -301,3 +301,135 @@ async def playback(pack, intent: Intent) -> dict:
         return res
     except Exception:
         return base
+
+
+# ---------- the grounded survey: the whole set of questions at once, built on what the scout found ----------
+
+SURVEY_TIMEOUT = 12
+SURVEY_MODEL = "sonnet"
+CHOICE_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set")
+
+SURVEY_SYSTEM = """You turn someone's vague goal into a short, friendly survey, grounded in what a quick look at the
+real world just found. You get the fixed list of questions (each with its widget options and the facts found).
+For EACH question: write a warm, specific prompt (one sentence, under 20 words) that speaks to them, and a
+"why we ask" line (under 22 words) that cites one real fact from the list in plain words
+(e.g. "Typical prices there run around X, so this decides where we can look."). Give the index of the fact you cite,
+or -1 if none fits. Order the questions so the most decisive come first. Never invent facts, numbers or options.
+title: under 8 words. intro: one or two sentences saying what we found and why these questions."""
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _snap(v, lo, hi, step):
+    v = max(lo, min(hi, v))
+    if step:
+        v = lo + round((v - lo) / step) * step
+        v = max(lo, min(hi, v))
+    return int(v) if float(v).is_integer() else v
+
+
+def _ground(pack, inv: dict, scout: dict) -> dict:
+    """Bounds, default and options from the scout, never wider than the pack allows."""
+    inv = dict(inv)
+    dim = pack.dimension(inv["dimension"])
+    if not dim:
+        return inv
+    r = (scout.get("ranges") or {}).get(dim.id) or {}
+    if inv.get("widget") == "slider" and r:
+        plo = _num(inv.get("min", dim.min))
+        phi = _num(inv.get("max", dim.max))
+        lo, hi, typ = _num(r.get("min")), _num(r.get("max")), _num(r.get("typical"))
+        step = _num(inv.get("step")) or 0
+        if plo is not None and phi is not None:
+            nlo = max(plo, lo) if lo is not None else plo
+            nhi = min(phi, hi) if hi is not None else phi
+            if nlo < nhi:
+                nlo = _snap(nlo, plo, phi, step) if step else nlo
+                nhi = _snap(nhi, plo, phi, step) if step else nhi
+                inv["min"], inv["max"] = (int(nlo) if float(nlo).is_integer() else nlo,
+                                          int(nhi) if float(nhi).is_integer() else nhi)
+            if typ is not None:
+                inv["default"] = _snap(typ, _num(inv["min"]), _num(inv["max"]), step)
+    cands = [str(c) for c in (scout.get("candidates") or []) if str(c).strip()]
+    if inv.get("widget") in CHOICE_WIDGETS and not inv.get("options") and not dim.options and cands:
+        inv["options"] = cands[:8]
+    return inv
+
+
+def fallback_survey(pack, scout: dict | None = None) -> dict:
+    return {"title": pack.title, "intro": pack.goal,
+            "questions": [_ground(pack, inv, scout or {}) for inv in pack.scripted], "grounded_in": []}
+
+
+async def make_survey(pack, goal: str, scout: dict | None) -> dict:
+    scout = scout or {}
+    base = fallback_survey(pack, scout)
+    facts = [f for f in (scout.get("facts") or []) if isinstance(f, dict) and f.get("fact")]
+    dims = [q["dimension"] for q in base["questions"]]
+    by_dim = {q["dimension"]: q for q in base["questions"]}
+    qs_in = []
+    for q in base["questions"]:
+        d = pack.dimension(q["dimension"])
+        c = {"dimension": q["dimension"], "label": d.label if d else q["dimension"],
+             "widgets": _widgets_for(d, q) if d else [q["widget"]], "seed_prompt": q.get("prompt", ""),
+             "seed_why": q.get("why", "")}
+        for k in ("options", "min", "max", "default", "unit"):
+            if k in q:
+                c[k] = q[k]
+        qs_in.append(c)
+    user = (f"Their goal, in their words: {goal}\nThe kind of job: {pack.goal}\n"
+            f"Who (if it helps): {pack.persona.get('name', '')}. {pack.persona.get('situation', '')}\n\n"
+            f"Facts found just now (cite by index):\n"
+            + ("\n".join(f"[{i}] {f['fact']} (source: {f.get('source', '')})" for i, f in enumerate(facts))
+               or "(none)")
+            + f"\nCandidates found: {', '.join(map(str, scout.get('candidates') or [])) or '(none)'}\n\n"
+            f"Questions (keep every one; use one of its widgets):\n{json.dumps(qs_in, ensure_ascii=False, indent=1)}")
+    schema = {"type": "object", "properties": {
+        "title": {"type": "string"}, "intro": {"type": "string"},
+        "questions": {"type": "array", "items": {"type": "object", "properties": {
+            "dimension": {"type": "string", "enum": dims},
+            "widget": {"type": "string", "enum": sorted({w for c in qs_in for w in c["widgets"]})},
+            "prompt": {"type": "string"}, "why": {"type": "string"}, "fact": {"type": "integer"}},
+            "required": ["dimension", "widget", "prompt", "why", "fact"]}}},
+        "required": ["title", "intro", "questions"]}
+    try:
+        out = await asyncio.wait_for(call_model(SURVEY_SYSTEM, user, schema, model=SURVEY_MODEL,
+                                                timeout=SURVEY_TIMEOUT), SURVEY_TIMEOUT)
+    except Exception:
+        return base
+    title, intro = str(out.get("title", "")).strip(), str(out.get("intro", "")).strip()
+    if len(title) < 4 or len(intro) < 12:
+        return base
+    questions, cited, used = [], [], set()
+    for q in out.get("questions") or []:
+        dim_id = q.get("dimension")
+        if dim_id not in by_dim or dim_id in used:
+            continue
+        inv = dict(by_dim[dim_id])
+        d = pack.dimension(dim_id)
+        widget = q.get("widget")
+        prompt, why = str(q.get("prompt", "")).strip(), str(q.get("why", "")).strip()
+        if len(prompt) >= 8 and len(why) >= 8:
+            inv.update(prompt=prompt, why=why)
+            ok_widget = d is not None and widget in _widgets_for(d, by_dim[dim_id])
+            if ok_widget and widget != inv["widget"]:
+                if widget in CHOICE_WIDGETS and not inv.get("options"):
+                    ok_widget = False
+                if widget == "slider" and inv.get("min") is None:
+                    ok_widget = False
+            if ok_widget:
+                inv["widget"] = widget
+            fi = q.get("fact")
+            if isinstance(fi, int) and 0 <= fi < len(facts) and facts[fi] not in cited:
+                cited.append(facts[fi])
+        used.add(dim_id)
+        questions.append(inv)
+    questions += [by_dim[d] for d in dims if d not in used]   # never lose a question the pack needs
+    grounded = [{"fact": str(f["fact"]), "source": str(f.get("source", "")), "url": str(f.get("url", ""))}
+                for f in cited]
+    return {"title": title, "intro": intro, "questions": questions, "grounded_in": grounded}
