@@ -746,6 +746,7 @@ a.glance-item:hover { background: var(--accent-soft); }
   .survey { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .found { position: static; }
 }
+
 /* ---- checkout: order summary, pay / pay-on-shop, calm stop notes (restyle freely) ---- */
 .co-summary { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: 14px; background: var(--bg); }
 .co-item b { display: block; font-size: 16px; }
@@ -760,3 +761,9 @@ a.glance-item:hover { background: var(--accent-soft); }
 .ac-middle .act-needs { justify-content: center; text-align: center; padding: 22px; font-size: 20px; background: var(--accent-soft); color: var(--ink); }
 .rc-checked { position: absolute; right: 14px; bottom: 14px; z-index: 1; padding: 5px 11px; border-radius: 999px; background: rgba(255, 255, 255, .94); color: var(--good); font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px rgba(43, 36, 32, .15); }
 .plan-note { font-size: 13px; color: var(--muted); margin: -8px 0 14px; }
+
+/* ---- privacy mode (default on): act-stage screens blurred, no reveal ---- */
+.private-shot { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.private-shot img { filter: blur(14px) saturate(.9); transform: scale(1.12); cursor: default !important; pointer-events: none; user-select: none; }
+.private-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 7px 14px; border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--ink-2); font-size: 13px; font-weight: 600; box-shadow: 0 4px 14px rgba(43, 36, 32, .18); white-space: nowrap; }
+.pill.privacy { background: var(--good-soft); color: var(--good); }

@@ -11,6 +11,12 @@ const SCOUT_MODE = (qs.has('replay') || qs.get('scout') === 'replay') ? 'replay'
 const SPEED = Number(qs.get('speed')) || 8;
 const MOCK = qs.has('mock');
 const FAST = qs.has('fast');
+// Privacy mode (default on; ?privacy=0 turns it off for private testing): nothing personal reaches the screen.
+// Screens from the agents acting for you are blurred with no reveal, contact values become ••••, the calendar
+// shows free slots only, and links to the live (unblurred) agent view are hidden on those cards.
+const PRIVACY = qs.get('privacy') !== '0';
+const MASK = '••••';
+const unmask = (t) => (PRIVACY ? String(t ?? '').replace(/\[(you|card)\]/gi, MASK) : String(t ?? ''));
 let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
@@ -657,6 +663,7 @@ function startRunView(runId, isReplay) {
   const sub = h('div', { class: 'sub' }, 'A team of agents is working the sites for you. They’ll only come back if they really need you.');
   const timer = h('span', { class: 'timer' }, '0:00');
   const modePill = h('span', { class: 'pill live' }, 'Live');
+  const privacyPill = PRIVACY && h('span', { class: 'pill privacy', title: 'Your details and the agents’ screens are hidden' }, 'Privacy on');
   const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
   const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
   const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
@@ -669,7 +676,7 @@ function startRunView(runId, isReplay) {
     agents: h('section', { class: 'step', 'data-screen': 'agents' },
       h('div', { class: 'run-head' },
         h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
-        h('div', { class: 'run-meta' }, modePill, timer)),
+        h('div', { class: 'run-meta' }, privacyPill, modePill, timer)),
       summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist)),
     shortlist: h('section', { class: 'step', 'data-screen': 'shortlist', hidden: true },
       back('agents', 'Agents at work'), results, h('div', { class: 'step-foot' }, toAct)),
@@ -862,7 +869,7 @@ function onEvent(run, ev) {
       }
       a.stepEl.textContent = 'Opening the site…';
       setShot(a, shotOf(d));
-      if (d.view_url) a.link.replaceChildren(h('a', { href: d.view_url, target: '_blank', rel: 'noopener' }, 'watch live'));
+      if (d.view_url && !(PRIVACY && run.acts && run.acts.has(d.source))) a.link.replaceChildren(h('a', { href: d.view_url, target: '_blank', rel: 'noopener' }, 'watch live'));
       break;
     }
     case 'agent.step': {
@@ -950,7 +957,7 @@ function showCheckpoint(run, a, d) {
     h('div', { class: 'cp-icon' }, '?'),
     h('div', { class: 'cp-body' },
       h('div', { class: 'cp-from' }, `${a.info.lens || a.source} needs you`),
-      h('div', { class: 'cp-q' }, d.question),
+      h('div', { class: 'cp-q' }, unmask(d.question)),
       h('div', { class: 'cp-opts' }, (d.options || []).map((o) => h('button', {
         class: 'cp-opt',
         onclick: async (e) => {
@@ -1394,8 +1401,8 @@ function actSummary(run) {
 function actStep(run, id, text) {
   const c = run.acts.get(id);
   if (c.state === 'proposed') actState(run, id, 'working');
-  if (c.kind === 'calendar') { if (!c.card.dataset.needsYou) c.status.textContent = text || ''; return; }
-  c.stepEl.textContent = text || '';
+  if (c.kind === 'calendar') { if (!c.card.dataset.needsYou) c.status.textContent = PRIVACY ? 'Checking your calendar…' : (text || ''); return; }
+  c.stepEl.textContent = unmask(text);
   c.stepEl.classList.remove('flash'); void c.stepEl.offsetWidth; c.stepEl.classList.add('flash');
 }
 
@@ -1420,7 +1427,7 @@ function actSlots(run, d) {
     const slots = d.slots || [];
     c.status.replaceChildren(h('div', { class: 'act-slots', 'data-source': d.source || '' },
       slots.length ? h('span', { class: 'slots-label' }, 'Free:') : h('span', { class: 'act-note' }, 'No free times found'),
-      slots.map((x) => h('span', { class: 'slot' }, x.label || [x.start, x.end].filter(Boolean).join(' – '))),
+      slots.map((x) => h('span', { class: 'slot' }, x.label || [x.start, x.end].filter(Boolean).join(' – '))),   // free times only
       d.note && h('div', { class: 'act-note' }, d.note)));
   });
 }
@@ -1428,11 +1435,12 @@ function actSlots(run, d) {
 // The details line: an object {name, email, phone} or a ready-made string.
 function detailsLine(d) {
   if (!d) return '';
-  if (typeof d === 'string') return d;
-  if (Array.isArray(d)) {                      // [{label, value}]: values are masked, so show what is filled in
-    const labels = d.map((x) => (x && (x.label || x.value)) || '').filter(Boolean);
-    return labels.length ? `${labels.join(' · ')} — your details` : '';
+  if (typeof d === 'string') return unmask(d);
+  if (Array.isArray(d)) {                      // [{label, value}]: show which details are filled in, never the values
+    const parts = d.filter((x) => x && (x.label || x.value)).map((x) => (PRIVACY ? `${x.label || ''} ${MASK}`.trim() : `${x.label ? x.label + ': ' : ''}${x.value ?? ''}`));
+    return parts.length ? `${parts.join(' · ')} — your details` : '';
   }
+  if (PRIVACY && typeof d === 'object') return Object.keys(d).map((k) => `${humanKey(k)} ${MASK}`).join(' · ');
   return Object.values(d).filter((v) => v != null && v !== '' && typeof v !== 'boolean').join(' · ');
 }
 
@@ -1448,17 +1456,24 @@ function actReady(run, d) {
   const details = detailsLine(d.details);
   c.mail.replaceChildren(
     d.to && h('div', { class: 'ac-to' }, h('span', {}, 'To: '), h('b', {}, d.to)),
-    d.message ? h('blockquote', { class: 'ac-message' }, d.message)
-      : fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
+    d.message ? h('blockquote', { class: 'ac-message' }, unmask(d.message))
+      : fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, PRIVACY ? MASK : String(v)))))),
     details && h('div', { class: 'ac-details' }, Array.isArray(d.details) ? details : [h('span', {}, 'Your details: '), details]));
   if (d.shot) {
     const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
-    const img = h('img', { class: 'act-shot', alt: 'The filled form', src: fresh(), title: 'Click to zoom' });
-    img.onclick = () => zoomImage(img.src);
-    c.shotBox.replaceChildren(img);
+    const img = h('img', { class: 'act-shot', alt: 'The filled form', src: fresh() });
+    c.shotBox.replaceChildren(privateShot(img));
     if (!d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
   }
   setButtons(run, c, [[d.to ? `Send to ${d.to}` : 'Send', 'send', 'primary lg'], ['Don’t send', 'decline', 'ghost']]);
+}
+
+// An act-stage screenshot: blurred, labelled and not zoomable in privacy mode.
+function privateShot(img) {
+  if (!PRIVACY) { img.onclick = () => zoomImage(img.src); img.title = 'Click to zoom'; return img; }
+  img.removeAttribute('title');
+  img.onclick = null;
+  return h('div', { class: 'private-shot', 'data-private': '1' }, img, h('span', { class: 'private-label' }, 'Hidden for privacy'));
 }
 
 function zoomImage(src) {
@@ -1475,15 +1490,14 @@ function checkoutReady(run, c, d) {
   c.stepEl.textContent = 'Stopped at the payment page';
   const row = (k, v) => v != null && v !== '' && h('div', { class: 'co-row' }, h('span', {}, k), h('b', {}, String(v)));
   c.mail.replaceChildren(h('div', { class: 'co-summary' },
-    h('div', { class: 'co-item' }, h('b', {}, d.item || c.title || ''), d.variant && h('span', {}, d.variant)),
+    h('div', { class: 'co-item' }, h('b', {}, unmask(d.item || c.title || '')), d.variant && h('span', {}, unmask(d.variant))),
     d.total != null && d.total !== '' && h('div', { class: 'co-total' }, String(d.total)),
-    row('Delivery', d.delivery_date), row('Returns', d.returns), row('From', d.shop),
+    row('Delivery', unmask(d.delivery_date)), row('Returns', unmask(d.returns)), row('From', d.shop),
     d.max_spend != null && d.max_spend !== '' && h('div', { class: 'co-limit' }, `Your limit: ${d.max_spend}`)));
   if (d.shot) {
     const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
-    const img = h('img', { class: 'act-shot', alt: 'The checkout page', src: fresh(), title: 'Click to zoom' });
-    img.onclick = () => zoomImage(img.src);
-    c.shotBox.replaceChildren(img);
+    const img = h('img', { class: 'act-shot', alt: 'The checkout page', src: fresh() });
+    c.shotBox.replaceChildren(privateShot(img));
     if (!d.shot.startsWith('data:')) { clearInterval(c.shotTimer); c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000); }
   }
   if (d.pay) {
@@ -1505,7 +1519,7 @@ function actSent(run, d) {
     actState(run, d.id, 'sent');
     c.card.querySelector('.act-needs')?.remove();
     c.stepEl.textContent = d.paid === false ? 'Order placed (not paid yet)' : 'Paid and ordered';
-    c.btns.replaceChildren(h('span', { class: 'act-sent' }, `Ordered ✓${d.order ? ' ' + d.order : ''}`), d.confirmation && h('div', { class: 'act-confirmation' }, d.confirmation));
+    c.btns.replaceChildren(h('span', { class: 'act-sent' }, `Ordered ✓${d.order ? ' ' + unmask(d.order) : ''}`), d.confirmation && h('div', { class: 'act-confirmation' }, unmask(d.confirmation)));
     actSummary(run);
     return;
   }
@@ -1513,7 +1527,7 @@ function actSent(run, d) {
   let when = '';
   try { when = d.sent_at ? new Date(d.sent_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''; } catch (e) { /* ignore */ }
   c.stepEl.textContent = when ? `Sent at ${when}` : 'Sent';
-  c.btns.replaceChildren(h('span', { class: 'act-sent' }, 'Sent ✓'), d.confirmation && h('div', { class: 'act-confirmation' }, d.confirmation));
+  c.btns.replaceChildren(h('span', { class: 'act-sent' }, 'Sent ✓'), d.confirmation && h('div', { class: 'act-confirmation' }, unmask(d.confirmation)));
   actSummary(run);
 }
 
