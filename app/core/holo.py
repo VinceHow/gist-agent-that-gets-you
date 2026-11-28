@@ -218,12 +218,29 @@ class HoloRun:
             elif ct in done and ct.exception() is not None:
                 raise ct.exception()
             elif not got_answer and not self._done:
-                await self._q.put({"kind": "error", "error": "finished without an answer"})
+                ans = await self._stored_answer()
+                if ans is not None:
+                    await self._q.put({"kind": "answer", "data": parse_answer(ans)})
+                else:
+                    await self._q.put({"kind": "error", "error": "finished without an answer"})
         except Exception as exc:
             from app.core.events import scrub
             await self._q.put({"kind": "error", "error": _short(scrub(f"{type(exc).__name__}: {exc}"), 200)})
         finally:
             await self._q.put(None)
+
+    async def _stored_answer(self):
+        """The session's answer as the server keeps it; the stream can end before its answer event is read."""
+        for _ in range(3):
+            try:
+                ch = await self._handle.changes(from_index=0)
+                ans = getattr(ch, "answer", None) if ch is not None else None
+                if ans is not None:
+                    return ans.model_dump() if hasattr(ans, "model_dump") else ans
+            except Exception:
+                pass
+            await asyncio.sleep(2)
+        return None
 
     async def _final_answer(self):
         async for ev in self._handle.stream(until="settled", timeout_seconds=45):
