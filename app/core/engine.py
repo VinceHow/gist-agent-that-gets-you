@@ -316,6 +316,9 @@ For EACH question: write a warm, specific prompt (one sentence, under 20 words) 
 (e.g. "Typical prices there run around X, so this decides where we can look."). Give the index of the fact you cite,
 or -1 if none genuinely bears on that question (then keep the why plain and true; never force a fact
 that doesn't explain why we ask). Order the questions so the most decisive come first. Never invent facts, numbers or options.
+These facts come from a quick first look, not careful measurement, and agents will check them properly later.
+So when a why line quotes a number, say where it came from and that it is rough (e.g. "a quick search suggests
+about X", "local guides put it at around X"); never present it as measured or door to door.
 title: under 8 words. intro: one or two sentences saying what we found and why these questions."""
 
 
