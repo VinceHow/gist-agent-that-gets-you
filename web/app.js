@@ -332,7 +332,7 @@ function screenScout(scoutRun) {
 // "Remembered": what memory brought back about this person, shown before anything is asked.
 function memoryCard(facts) {
   return h('article', { class: 'memory-card', role: 'status' },
-    h('div', { class: 'eyebrow' }, 'Remembered from last time'),
+    h('div', { class: 'eyebrow' }, 'Gist remembers you'),
     h('ul', {}, facts.map((f) => h('li', {}, unmask(f)))),
     h('p', { class: 'memory-note' }, 'You can change or remove any of this on the brief.'));
 }
