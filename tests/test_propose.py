@@ -127,8 +127,12 @@ def test_messy_model_cannot_sneak_in(monkeypatch):
     monkeypatch.setattr(P, "call_model", m)
     out = asyncio.run(P.propose(load_pack("house"), intent, findings))
     assert "also_listed_on" in seen_user[0]
-    assert [t["title"] for t in out["top"]] == ["Penroy Avenue, Didsbury M20"]
-    assert {e["source"] for e in out["top"][0]["reasons"][0]["evidence"]} == {"Rightmove", "Zoopla"}
+    titles = [t["title"] for t in out["top"]]
+    assert len(titles) == 3 and titles.count("Penroy Avenue, Didsbury M20") == 1
+    assert not any(b in t for t in titles for b in ("Homestead", "Lansdowne", "Lapwing", "Heaton", "Fog"))
+    penroy = next(t for t in out["top"] if t["title"].startswith("Penroy Avenue"))
+    assert penroy["reasons"][0]["text"] == "Garden first"              # the model's wording is kept
+    assert {e["source"] for e in penroy["reasons"][0]["evidence"]} == {"Rightmove", "Zoopla"}
 
 
 def test_real_shape_price_and_area_from_prose():
@@ -146,3 +150,23 @@ def test_real_shape_price_and_area_from_prose():
     assert [t["title"] for t in out["top"]] == ["Lily Close, Stockport SK3 8QH"]
     assert out["top"][0]["price"] == "£320,000" and out["top"][0]["area"] == "Stockport"
     assert any("Alberbury" in r["title"] and "over" in r["why"].lower() for r in out["ruled_out"])
+
+
+def test_top3_stable_whatever_the_model_picks(monkeypatch):
+    intent, findings = _messy()
+    items = P._items(findings)
+    names = ["Penroy Avenue", "Craigmore Avenue", "Burton Road", "Wilmslow Road"]
+    idx = {n: next(it["i"] for it in items if n in it["subject"]) for n in names}
+
+    def answer(order):
+        async def m(system, user, schema, **k):
+            return {"top": [{"title": next(it["subject"] for it in items if it["i"] == idx[n]), "limit_values": [],
+                             "breaks": [], "reasons": [{"text": f"Because {n}", "brief_line": "A garden",
+                                                        "evidence": [{"i": idx[n], "fact": "x"}]}]} for n in order],
+                    "areas": [], "ruled_out": [], "note": "ok"}
+        return m
+    tops = []
+    for order in (names, list(reversed(names)), names[1:3]):
+        monkeypatch.setattr(P, "call_model", answer(order))
+        tops.append([t["title"] for t in asyncio.run(P.propose(load_pack("house"), intent, findings))["top"]])
+    assert tops[0] == tops[1] == tops[2]

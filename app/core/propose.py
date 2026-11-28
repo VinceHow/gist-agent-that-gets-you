@@ -18,7 +18,7 @@ TOP_N = 3
 
 SYSTEM = """You turn many research agents' findings into a short, honest decision for someone.
 Rank the candidates against their brief: deal-breakers and limits first (anything that breaks one goes in
-ruled_out with a one-line why), then their priority order. For each of the top 3 candidates give 2 short reasons in
+ruled_out with a one-line why), then their priority order. For each candidate that passes the rules (up to 6, best first) give 2 short reasons in
 their own words. Every reason must cite at least one finding by its index and quote the fact it relies on;
 never state a fact no finding supports. brief_line must be the exact brief line the reason serves.
 Also score each place/group the findings compare (0-10), overall and per priority.
@@ -331,6 +331,41 @@ def _stage_of(pack, item) -> str:
     return (s or {}).get("stage", "")
 
 
+STOP = {"a", "an", "the", "good", "more", "nearby", "short", "local", "near", "with", "and", "of", "to", "in",
+        "for", "real", "big", "nice"}
+
+
+def _tokens(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z]+", str(text).lower()) if len(w) > 2 and w not in STOP}
+
+
+def _matched(it: dict, pri: list[str]) -> list[str]:
+    own = _tokens(it["subject"] + " " + it["summary"] + " " + json.dumps(it["facts"], default=str))
+    return [p for p in pri if _tokens(p) and _tokens(p) <= own]
+
+
+def _det_score(it: dict, pri: list[str], dupes: dict) -> float:
+    """Priority-weighted evidence in the agent's own words, plus a little for being found on several sites."""
+    n = len(pri)
+    score = sum(n - pri.index(p) for p in _matched(it, pri))
+    sites = {it["site"] or it["source"]} | {d["site"] or d["source"] for d in dupes.get(it["i"], [])}
+    return score + 0.5 * (len(sites) - 1)
+
+
+def _det_rank(cands: list[dict], pri: list[str], dupes: dict) -> list[dict]:
+    """Same input, same order: score high to low, then cheaper first, then by name."""
+    def key(it):
+        pv, _ = _price(it["facts"].get("price"))
+        return (-_det_score(it, pri, dupes), pv if pv is not None else float("inf"), it["subject"].lower())
+    return sorted(cands, key=key)
+
+
+def _plain_reason(it: dict, pri: list[str], lines: list[str], dupes: dict) -> dict:
+    m = _matched(it, pri)
+    return {"text": it["summary"] or it["subject"], "brief_line": m[0] if m and m[0] in lines else lines[0],
+            "evidence": [_evidence(x) for x in [it] + dupes.get(it["i"], [])][:3]}
+
+
 # ---------- fallback: no model ----------
 
 def fallback_propose(pack, intent: Intent, findings: list) -> dict:
@@ -357,7 +392,8 @@ def fallback_propose(pack, intent: Intent, findings: list) -> dict:
     places = _place_codes(items, pack)
     canon, dupes = _dedupe(cand_items)
     top, ruled = [], []
-    for it in sorted(canon, key=lambda it: -len(dupes.get(it["i"], []))):
+    pri = list(intent.priorities)
+    for it in _det_rank(canon, pri, dupes):
         c = _cand(it)
         bad = _rule_check(c, limits, words, places=places)
         if bad:
@@ -365,11 +401,10 @@ def fallback_propose(pack, intent: Intent, findings: list) -> dict:
             continue
         if len(top) >= TOP_N or not (it["summary"] or it["subject"]):
             continue
-        ev = [_evidence(x) for x in [it] + dupes.get(it["i"], [])][:3]
-        c["reasons"] = [{"text": it["summary"] or it["subject"], "brief_line": lines[0], "evidence": ev}]
+        c["reasons"] = [_plain_reason(it, pri, lines, dupes)]
         top.append(c)
     return {"top": top, "areas": area_out, "ruled_out": ruled,
-            "note": "Ranked by how much the agents found; reasons are the agents' own summaries."}
+            "note": "Ranked by your priorities in the agents' own words; reasons are their summaries."}
 
 
 # ---------- with the model ----------
@@ -435,7 +470,7 @@ async def propose(pack, intent: Intent, findings: list) -> dict:
 def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=None, cand_items=None) -> dict:
     dupes = dupes or {}
     by_i = {it["i"]: it for it in items}
-    top, ruled, seen_keys = [], [], set()
+    top, ruled, seen_keys, bad_keys, worded = [], [], set(), set(), {}
     for r in out.get("ruled_out") or []:
         if isinstance(r, dict) and str(r.get("title", "")).strip():
             ruled.append({"title": str(r["title"]).strip(), "why": str(r.get("why", "")).strip(),
@@ -458,9 +493,7 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
             _rule_check(_cand(real), limits, words, places=places)     # judge the agent's data, not just the model's
         if bad:
             ruled.append({"title": c["title"], "why": bad[0], "brief_line": bad[1]})
-            continue
-        if bad:
-            ruled.append({"title": c["title"], "why": bad[0], "brief_line": bad[1]})
+            bad_keys.add(real["key"] if real["key"][0] else ("#", real["i"]))
             continue
         reasons = []
         for r in c.get("reasons") or []:
@@ -478,13 +511,23 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
                                 else lines[0], "evidence": ev})
         if not reasons:
             continue
-        rc = _cand(real)                                 # price, area, url and facts come from the agent's data
-        top.append({"title": str(c["title"]).strip(), "price": rc["price"], "area": rc["area"],
-                    "url": rc["url"] or str(c.get("url") or ""), "facts": rc["facts"], "reasons": reasons})
+        worded[real["key"] if real["key"][0] else ("#", real["i"])] = (str(c["title"]).strip(), reasons)
+    if not worded:
+        return dict(base, ruled_out=base["ruled_out"] or ruled)
+    # Which candidates make the top, and in what order, is decided here in code, so the same findings always
+    # give the same shortlist; the model only supplies the wording and the cited evidence.
+    canon, _ = _dedupe(cand_items or items)
+    for it in _det_rank(canon, pri, dupes):
         if len(top) >= TOP_N:
             break
-    if not top:
-        return dict(base, ruled_out=base["ruled_out"] or ruled)
+        k = it["key"] if it["key"][0] else ("#", it["i"])
+        if k in bad_keys or _rule_check(_cand(it), limits, words, places=places):
+            continue
+        rc = _cand(it)                                   # price, area, url and facts come from the agent's data
+        reasons = worded.get(k, (None, [_plain_reason(it, pri, lines, dupes)]))[1]
+        title = rc["title"]                              # the agent's own name for it, so it reads the same each run
+        top.append({"title": title, "price": rc["price"], "area": rc["area"], "url": rc["url"],
+                    "facts": rc["facts"], "reasons": reasons})
     areas = []
     for a in out.get("areas") or []:
         if isinstance(a, dict) and str(a.get("name", "")).strip():
