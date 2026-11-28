@@ -1,0 +1,70 @@
+import asyncio, os
+
+os.environ.setdefault("GIST_FAKE", "1")
+
+from app.core import propose as P
+from app.core.intent import Intent
+from app.core.packs import load_pack
+
+
+def _intent():
+    return Intent(pack="house", values={"budget": 400000, "commute_max": 35,
+                                        "priorities": ["A garden", "Short commute"],
+                                        "deal_breakers": ["Leasehold"]})
+
+
+FINDINGS = [
+    {"source": "commute", "lens": "Commute", "site": "Maps", "url": "https://maps.example/", "shots": [],
+     "data": {"findings": [{"subject": "Sale", "summary": "25 min to the station", "score": 8},
+                           {"subject": "Marple", "summary": "50 min", "score": 3}]}},
+    {"source": "listings", "lens": "Homes for sale", "site": "Portal", "url": "https://portal.example/",
+     "shots": ["https://shots.example/1.png"],
+     "data": {"findings": [
+         {"subject": "Sale 3-bed", "summary": "3 bed, garden, freehold", "url": "https://portal.example/a",
+          "facts": {"price": "£390,000", "area": "Sale"}},
+         {"subject": "Didsbury 3-bed", "summary": "3 bed, garden", "url": "https://portal.example/b",
+          "facts": {"price": "£520,000", "area": "Didsbury"}},
+         {"subject": "Chorlton flat", "summary": "2 bed", "url": "https://portal.example/c",
+          "facts": {"price": "£300,000", "tenure": "Leasehold"}}]}}]
+
+
+def test_fallback_rules_and_evidence():
+    out = asyncio.run(P.propose(load_pack("house"), _intent(), FINDINGS))  # fakes -> fallback
+    titles = [t["title"] for t in out["top"]]
+    assert "Sale 3-bed" in titles and "Didsbury 3-bed" not in titles and "Chorlton flat" not in titles
+    ruled = {r["title"]: r for r in out["ruled_out"]}
+    assert "over your limit" in ruled["Didsbury 3-bed"]["why"] and "Leasehold" in ruled["Chorlton flat"]["why"]
+    for t in out["top"]:
+        assert t["reasons"] and all(r["evidence"] for r in t["reasons"])
+    assert {a["name"] for a in out["areas"]} == {"Sale", "Marple"}
+
+
+def test_model_reasons_validated_and_rules_enforced(monkeypatch):
+    async def m(system, user, schema, **k):
+        return {"top": [
+            {"title": "Didsbury 3-bed", "price": "£520,000", "limit_values": [], "breaks": [],
+             "reasons": [{"text": "Lovely", "brief_line": "A garden", "evidence": [{"i": 3, "fact": "garden"}]}]},
+            {"title": "Sale 3-bed", "price": "£390,000", "limit_values": [{"id": "commute_max", "value": 25}],
+             "breaks": [], "reasons": [
+                 {"text": "Has the garden you put first", "brief_line": "A garden",
+                  "evidence": [{"i": 2, "fact": "3 bed, garden"}]},
+                 {"text": "Invented", "brief_line": "A garden", "evidence": [{"i": 99, "fact": "made up"}]}]},
+            {"title": "Marple house", "price": "£350,000", "limit_values": [{"id": "commute_max", "value": 50}],
+             "breaks": [], "reasons": [{"text": "Cheap", "brief_line": "A garden",
+                                        "evidence": [{"i": 1, "fact": "50 min"}]}]}],
+            "areas": [{"name": "Sale", "summary": "Close and green", "score": 8,
+                       "by_priority": [{"priority": "Short commute", "score": 9}, {"priority": "bogus", "score": 1}]}],
+            "ruled_out": [], "note": "ok"}
+    monkeypatch.setattr(P, "call_model", m)
+    out = asyncio.run(P.propose(load_pack("house"), _intent(), FINDINGS))
+    assert [t["title"] for t in out["top"]] == ["Sale 3-bed"]
+    rs = out["top"][0]["reasons"]
+    assert len(rs) == 1 and rs[0]["evidence"][0]["url"] == "https://portal.example/a"
+    assert rs[0]["evidence"][0]["shot"] == "https://shots.example/1.png"
+    assert {r["title"] for r in out["ruled_out"]} == {"Didsbury 3-bed", "Marple house"}
+    assert out["areas"][0]["by_priority"] == {"Short commute": 9}
+
+
+def test_car_pack_and_empty():
+    out = asyncio.run(P.propose(load_pack("car"), Intent(pack="car"), []))
+    assert out["top"] == [] and out["ruled_out"] == []
