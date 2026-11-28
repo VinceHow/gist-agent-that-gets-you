@@ -175,13 +175,13 @@ export function budget_band(inv) {
   const { body, vals } = track2(inv, {
     names: ['comfy', 'stretch'], labels: [inv.comfortable_label || 'Comfortable', inv.stretch_label || 'At a stretch'], klass: 'budget',
     initial: (min, max) => {
-      if (d && typeof d === 'object') return [num(d.comfortable, min + (max - min) * 0.5), num(d.stretch, min + (max - min) * 0.65)];
+      if (d && typeof d === 'object') return [num(d.comfort ?? d.comfortable, min + (max - min) * 0.5), num(d.stretch, min + (max - min) * 0.65)];
       const c = num(d, min + (max - min) * 0.5);
       return [c, Math.min(max, c + (max - min) * 0.15)];
     },
   });
   body.dataset.component = 'widget-budget-band';
-  return { body, getValue: () => ({ comfortable: vals[0], stretch: vals[1] }) };
+  return { body, getValue: () => ({ comfort: vals[0], stretch: vals[1] }) };
 }
 
 // ------------------------------------------------------------------ scale (1–5)
@@ -225,7 +225,13 @@ const TRI = [
 export function tristate(inv) {
   const st = new Map((inv.options || []).map((o) => [o, 0]));
   const d = inv.default;
-  if (d && typeof d === 'object') for (const [k, idx] of [['must', 1], ['nice', 2], ['no', 3]]) (d[k] || []).forEach((o) => st.has(o) && st.set(o, idx));
+  const IDX = { must: 1, nice: 2, no: 3 };
+  if (d && typeof d === 'object') {
+    for (const [k, x] of Object.entries(d)) {
+      if (Array.isArray(x) && IDX[k]) x.forEach((o) => st.has(o) && st.set(o, IDX[k]));       // {must:[], nice:[], no:[]}
+      else if (st.has(k) && IDX[String(x).toLowerCase()]) st.set(k, IDX[String(x).toLowerCase()]);   // {option: state}
+    }
+  }
   const legend = h('div', { class: 'tri-legend', 'aria-hidden': 'true' },
     TRI.slice(1).map((t) => h('span', { class: `tri-key ${t.key}` }, h('i', {}, t.icon), t.label)), h('span', { class: 'tri-tip' }, 'tap to cycle'));
   const wrap = h('div', { class: 'tri-chips' });
@@ -241,9 +247,9 @@ export function tristate(inv) {
   wrap.append(...[...st.keys()].map(chip));
   return {
     body,
-    getValue: () => {
-      const out = { must: [], nice: [], no: [] };
-      for (const [o, i] of st) if (i) out[TRI[i].key].push(o);
+    getValue: () => {      // {option: "must"|"nice"|"no"}; untouched options are left out
+      const out = {};
+      for (const [o, i] of st) if (i) out[o] = TRI[i].key;
       return out;
     },
   };
@@ -297,7 +303,18 @@ export function points(inv) {
   };
   const add = (o, dx) => setTo(o, pts.get(o) + dx);
   paint();
-  return { body, getValue: () => Object.fromEntries(pts) };
+  // The answer always sums to the total: unspent points are shared out in proportion (evenly if none were given).
+  const share = () => {
+    const keys = [...pts.keys()];
+    if (!keys.length) return {};
+    const u = used();
+    const raw = keys.map((k) => (u ? (pts.get(k) / u) * total : total / keys.length));
+    const out = raw.map(Math.floor);
+    let rest = total - out.reduce((a, b) => a + b, 0);
+    raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (rest > 0) { out[i]++; rest--; } });
+    return Object.fromEntries(keys.map((k, i) => [k, out[i]]));
+  };
+  return { body, getValue: share };
 }
 
 // ------------------------------------------------------------------ swipe cards
@@ -364,7 +381,7 @@ export function swipe(inv) {
     if (v) { e.preventDefault(); decide(v); }
   });
   draw();
-  return { body, getValue: () => verdicts.map((x) => ({ ...x })) };
+  return { body, getValue: () => Object.fromEntries(verdicts.map((x) => [x.title, x.verdict])) };   // {example: yes|no|maybe}
 }
 
 // ------------------------------------------------------------------ stepper
@@ -465,7 +482,13 @@ export function map_radius(inv, ctx = {}) {
       if (c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))) put(Number(c.lat), Number(c.lng), true);
     }
   })();
-  return { body, getValue: () => ({ label: input.value.trim(), lat: pin.lat, lng: pin.lng, minutes }) };
+  return {
+    body,
+    getValue: () => {      // {place: {label, lat, lng} once pinned, else the typed text, minutes}
+      const label = input.value.trim();
+      return { place: pin.lat != null ? { label, lat: pin.lat, lng: pin.lng } : label, minutes };
+    },
+  };
 }
 
 // ------------------------------------------------------------------ registry

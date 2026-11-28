@@ -401,8 +401,8 @@ function buildWidget(inv) {
       body = h('div', { class: 'map-wrap' }, mapEl, label);
       const pin = { lat: null, lng: null };
       mountMap(inv, mapEl, input, pin);
-      getValue = () => input.value.trim();
-      getExtra = () => (pin.lat != null ? { lat: pin.lat, lng: pin.lng } : {});
+      // str, or {label, lat, lng} once a pin is down
+      getValue = () => (pin.lat != null ? { label: input.value.trim(), lat: pin.lat, lng: pin.lng } : input.value.trim());
       break;
     }
     default: {
