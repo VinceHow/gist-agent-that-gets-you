@@ -81,6 +81,20 @@ def _values_for(row: dict, dim) -> list[float]:
     return vals
 
 
+def _keyed_values(row: dict, dim) -> list[tuple[str, float]]:
+    """Facts whose keys are candidate names and whose values carry the unit: [(name, value)]."""
+    facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
+    out = []
+    for k, v in facts.items():
+        kl = str(k).lower()
+        if (dim.unit.isalpha() and dim.unit.lower() in kl) or dim.id in kl or kl in dim.id or not str(k)[:1].isupper():
+            continue                          # field names (price, minutes) are not candidate names
+        vals = _values_for({"summary": str(v)}, dim)
+        if vals:
+            out.append((str(k).strip(), max(vals)))
+    return out
+
+
 def _fmtn(v: float, unit: str) -> str:
     n = int(v) if float(v).is_integer() else v
     s = f"{n:,}" if isinstance(n, int) and abs(n) >= 10000 else str(n)
@@ -90,13 +104,18 @@ def _fmtn(v: float, unit: str) -> str:
 def limit_conflict(pack, intent: Intent, findings) -> dict | None:
     """A candidate over a numeric limit. Money-like units fire only when nothing found fits (the shortlist already
     drops single over-limit picks); other units fire on the worst offender."""
-    rows = [r for r in _rows(findings) if str(r.get("subject") or r.get("title") or r.get("name") or "").strip()]
+    rows = [r for r in _rows(findings) if str(r.get("subject") or r.get("title") or r.get("name") or "").strip()
+            or isinstance(r.get("facts"), dict)]
     for dim in pack.dimensions:
         lim = intent.values.get(dim.id)
         if dim.kind != "number" or not dim.unit or not isinstance(lim, (int, float)) or isinstance(lim, bool):
             continue
         seen = []
         for r in rows:
+            keyed = _keyed_values(r, dim)
+            if keyed:                         # facts like {"<candidate>": "45 min - Train"}
+                seen += keyed
+                continue
             vals = _values_for(r, dim)
             if vals:
                 seen.append((str(r.get("subject") or r.get("title") or r.get("name")).strip(), max(vals)))
