@@ -70,6 +70,12 @@ def _listing_rows(pick: dict, findings: list[dict]) -> list[tuple[dict, dict]]:
                 own.append((f, r))
             elif key and len(key) > 3 and key in _text(r).lower():
                 (own if f.get("stage") == "listing" and not own else named).append((f, r))
+    if len(own) > 1:
+        # several results share one address (a search-results page): the pick's own row is the one named like it
+        title = (pick.get("title") or "").strip().lower()
+        same = [x for x in own if str(x[1].get("subject") or "").strip().lower() == title] or \
+               [x for x in own if key and len(key) > 3 and key in str(x[1].get("subject") or "").lower()]
+        own = same[:1] or []
     return checked + own[:1] + named
 
 
@@ -147,6 +153,12 @@ def _read(spec: dict, text: str):
         if m and m.group(1).strip() not in ("unknown", "n/a", "none"):
             start = m.start(1)
             return text[start:start + len(m.group(1))].strip()
+        # a finding titled after the fact ("Boot Space. Regular five-seat models have a roomy boot."): its first line
+        for word in [str(spec.get("key", ""))] + re.findall(r"[a-z]{4,}", str(spec.get("label", "")).lower()):
+            m = re.match(r"\s*[^.]{0,40}\b" + re.escape(word.lower()) + r"\w*[^.:]{0,30}[.:]\s*([^.;\n]{3,90})", low)
+            if word and m:
+                start = m.start(1)
+                return text[start:start + len(m.group(1))].strip()
     return None
 
 
