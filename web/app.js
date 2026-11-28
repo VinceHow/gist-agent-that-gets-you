@@ -807,8 +807,8 @@ const PB_FIELDS = [
   ['priorities', 'What matters most', true],
   ['deal_breakers', 'Deal-breakers', false],
   ['trade_offs', "What you'd trade", false],
-  ['may_do_alone', 'Gist may do alone', false],
-  ['must_ask_first', 'Gist asks you first', false],
+  ['may_do_alone', 'I’ll do these myself', false],
+  ['must_ask_first', 'I’ll ask you first', false],
 ];
 
 async function goPlayback(given) {
@@ -990,13 +990,9 @@ function finishAgents(run, stats) {
   const s = stats || {};
   const n = (v, one, many) => (v == null ? null : `${v} ${v === 1 ? one : many}`);
   const parts = [n(s.agents ?? run.agents.size, 'agent', 'agents'), n(s.sites, 'site', 'sites'), n(s.steps, 'step', 'steps')].filter(Boolean);
-  const toggle = h('button', { class: 'summary-toggle', onclick: () => {
-    run.els.stagesEl.hidden = !run.els.stagesEl.hidden;
-    toggle.textContent = run.els.stagesEl.hidden ? 'See the work' : 'Hide the work';
-  } }, 'See the work');
-  run.els.summary.replaceChildren(h('span', { class: 'summary-text' }, parts.join(' · ')), ' — ', toggle);
+  run.els.summary.replaceChildren(h('span', { class: 'summary-text' }, parts.join(' · ')), run.els.toShortlist);
   run.els.summary.hidden = false;
-  run.els.stagesEl.hidden = true;
+  run.els.stagesEl.classList.add('finished');
   offerShortlist(run);
 }
 
@@ -1043,7 +1039,7 @@ function ensureAgent(run, source, info = {}) {
   try { host = info.url && !info.url.includes('{') ? new URL(info.url).hostname.replace(/^www\./, '') : ''; } catch (e) { /* ignore */ }
   const lensEl = h('div', { class: 'tile-lens' }, tileTitle(info, source));
   const shotEl = h('div', { class: 'tile-shot', 'data-slot': 'shot', hidden: true });
-  const tagEl = h('span', { class: 'tag-indicative', hidden: !info.indicative }, 'indicative');
+  const tagEl = h('span', { class: 'tag-indicative', title: ESTIMATE_TIP, hidden: !info.indicative }, 'estimate');
   const el = h('div', { class: 'tile queued', 'data-state': 'queued', 'data-source': source, 'data-indicative': info.indicative ? '1' : null },
     h('div', { class: 'tile-top' }, lensEl, tagEl, pill),
     h('div', { class: 'tile-site', title: info.name || '' }, info.name || host || source),
@@ -1094,7 +1090,7 @@ function setStatus(run, a, status) {
 
 function updateStageCount(st, run) {
   const ags = st.sources.map((s) => run.agents.get(s)).filter(Boolean);
-  const done = ags.filter((a) => a.status === 'done' || a.status === 'error').length;
+  const done = ags.filter((a) => ['done', 'error', 'skipped'].includes(a.status)).length;
   st.count.textContent = `${done} of ${ags.length} done`;
   if (ags.length && done === ags.length) { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; }
 }
@@ -1184,7 +1180,7 @@ function onEvent(run, ev) {
     case 'agent.error': {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.error' === 'agent.answer' || 'agent.error' === 'agent.error') clearCheckpoint(run, d.source); break; }
-      setStatus(run, a, 'error');
+      setStatus(run, a, /\bskipp/i.test(d.error || '') ? 'skipped' : 'error');   // a deliberate skip is not a failure
       a.stepEl.textContent = d.error || 'Something went wrong';
       a.link.replaceChildren();
       clearCheckpoint(run, d.source);
@@ -1219,12 +1215,18 @@ function onEvent(run, ev) {
   }
 }
 
+// Which agent is asking, unless it is the coordinator itself (the label already says Gist).
+function cpWho(a) {
+  const who = a.info.lens || humanKey(a.source);
+  return /^gist$/i.test(String(who).trim()) ? '' : who;
+}
+
 function showCheckpoint(run, a, d) {
   clearCheckpoint(run, a.source);
   const card = h('div', { class: 'checkpoint', 'data-source': a.source, 'data-state': 'open' },
     h('div', { class: 'cp-icon' }, '?'),
     h('div', { class: 'cp-body' },
-      h('div', { class: 'cp-from' }, `${a.info.lens || a.source} needs you`),
+      h('div', { class: 'cp-from' }, 'Gist needs you', cpWho(a) && h('span', { class: 'cp-who' }, cpWho(a))),
       h('div', { class: 'cp-q' }, unmask(d.question)),
       h('div', { class: 'cp-opts' }, (d.options || []).map((o) => h('button', {
         class: 'cp-opt',
@@ -1263,12 +1265,14 @@ function clearCheckpoint(run, source) {
 
 const SHIELD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 
+const ESTIMATE_TIP = 'A rough guide, not a measured figure';
+
 function evidenceChip(e, run) {
   const label = [e.lens, e.source].filter(Boolean).join(' · ');
   const indicative = e.indicative || (run && indicativeLens(run, e.lens));
   const attrs = { class: 'ev-chip', title: e.fact || '', 'data-indicative': indicative ? '1' : null };
   const kids = [e.shot && h('img', { class: 'ev-thumb', src: shotSrc(e.shot), alt: '', loading: 'lazy' }), label,
-    indicative && h('span', { class: 'tag-indicative' }, 'indicative')];
+    indicative && h('span', { class: 'tag-indicative', title: ESTIMATE_TIP }, 'estimate')];
   return e.url ? h('a', { ...attrs, href: e.url, target: '_blank', rel: 'noopener' }, ...kids) : h('span', attrs, ...kids);
 }
 
@@ -1283,7 +1287,7 @@ function reasonItem(t, r, ri, run) {
   if (r && typeof r === 'object') {
     const ev = Array.isArray(r.evidence) ? r.evidence : [];
     return h('li', {}, h('span', { class: 'reason-text' }, r.text || ''),
-      r.brief_line && h('span', { class: 'serves' }, 'serves: ' + r.brief_line),
+      r.brief_line && h('span', { class: 'serves' }, 'for: ' + r.brief_line),
       ev.length > 0 && h('div', { class: 'evidence' }, ev.map((e) => evidenceChip(e, run))));
   }
   return h('li', {}, String(r),
@@ -1392,12 +1396,15 @@ function choiceCard(run, t, i) {
   // Prefer a reason tied to a line of the brief; the listing's own blurb only if there is none.
   const first = reasons.find((r) => r && typeof r === 'object' && r.brief_line) || reasons[0];
   const why = first && typeof first === 'object' ? first.text : first;
-  const nEv = reasons.reduce((n, r) => n + (r && typeof r === 'object' && Array.isArray(r.evidence) ? r.evidence.length : 0), 0) + (t.evidence || []).length;
+  // The two strongest reasons show with their sources; the brief-tied one leads.
+  const shownReasons = (first ? [first, ...reasons.filter((r) => r !== first)] : reasons).slice(0, 2);
+  const restReasons = reasons.filter((r) => !shownReasons.includes(r));
+  const extraEv = (t.evidence || []).slice(Math.min(3, reasons.length));
   const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
   const head = digits(t.price);   // the headline price is already big above: don't repeat it in the row
   const glance = (Array.isArray(t.glance) ? t.glance : []).filter((g) => !(head && g.kind === 'money' && digits(g.value) === head));
   const price = t.price != null && t.price !== '' ? (typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price) : '';
-  const cta = h('button', { class: 'btn rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
+  const cta = h('button', { class: 'btn secondary rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
   const card = h('article', { class: 'rcard', 'data-rank': i + 1 },
     h('div', { class: 'rc-media' }, img, h('span', { class: 'rank-badge' }, i + 1),
       isChecked(run, t) && h('span', { class: 'rc-checked', title: 'An agent opened this page and checked the details' }, '✓ Checked on the page')),
@@ -1407,14 +1414,13 @@ function choiceCard(run, t, i) {
       glance.length > 0 && h('div', { class: 'glance', 'data-slot': 'glance' }, glance.map(glanceItem)),
       !glance.length && factsShown(t).length > 0 && h('div', { class: 'facts' },
         factsShown(t).map(([fk, v]) => h('span', { class: 'fact' }, humanKey(fk) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
-      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
-        first && first.brief_line && h('span', { class: 'rc-for' }, 'For: ' + first.brief_line), why),
-      reasons.length > 0 && h('details', { class: 'rc-evidence' },
-        h('summary', {}, `See the evidence (${nEv || reasons.length})`),
-        h('ul', { class: 'reasons' }, reasons.map((r, ri) => reasonItem(t, r, ri, run))),
-        (t.evidence || []).length > Math.min(3, reasons.length) && h('div', { class: 'evidence more' },
-          h('span', { class: 'ev-label' }, 'Also checked'),
-          t.evidence.slice(Math.min(3, reasons.length)).map((e) => evidenceChip(e, run)))),
+      why && h('div', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
+        h('ul', { class: 'reasons' }, shownReasons.map((r) => reasonItem(t, r, reasons.indexOf(r), run)))),
+      (restReasons.length > 0 || extraEv.length > 0) && h('details', { class: 'rc-evidence' },
+        h('summary', {}, `More evidence (${restReasons.length + extraEv.length})`),
+        restReasons.length > 0 && h('ul', { class: 'reasons' }, restReasons.map((r) => reasonItem(t, r, reasons.indexOf(r), run))),
+        extraEv.length > 0 && h('div', { class: 'evidence more' },
+          h('span', { class: 'ev-label' }, 'Also checked'), extraEv.map((e) => evidenceChip(e, run)))),
       h('div', { class: 'rc-actions' }, cta,
         t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →'))));
   card._cta = cta;
@@ -1478,7 +1484,7 @@ function areasTable(areas, scale) {
 function ruledList(ruled) {
   return h('div', { class: 'ruled-out' },
     h('ul', {}, ruled.map((r) => h('li', {}, h('b', {}, r.title || ''), r.why ? ' — ' + r.why : '',
-      r.brief_line && h('span', { class: 'serves' }, 'breaks: ' + r.brief_line)))));
+      r.brief_line && h('span', { class: 'serves' }, 'rules out: ' + r.brief_line)))));
 }
 
 // The synthesis note as separate points: lines, bullets or sentences.
