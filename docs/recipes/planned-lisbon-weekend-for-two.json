@@ -1,0 +1,95 @@
+{
+ "title": "Lisbon weekend for two",
+ "fields": [
+  {
+   "id": "when",
+   "label": "When",
+   "widget": "when",
+   "options": [
+    "This weekend",
+    "Next weekend",
+    "In a month",
+    "In 3 months"
+   ],
+   "default": "Next weekend"
+  },
+  {
+   "id": "budget",
+   "label": "Hotel budget per night",
+   "widget": "budget_band",
+   "unit": "\u20ac",
+   "default": 130
+  },
+  {
+   "id": "area_style",
+   "label": "Neighbourhood feel",
+   "widget": "swipe",
+   "options": [
+    "Historic and atmospheric",
+    "Lively nightlife",
+    "Quiet and residential",
+    "Riverside and modern"
+   ],
+   "default": "Historic and atmospheric"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Food and drink",
+    "Sights and culture",
+    "Nightlife",
+    "Walkability",
+    "Views",
+    "Quiet sleep"
+   ],
+   "default": "Food and drink"
+  },
+  {
+   "id": "sights_base",
+   "label": "Place you most want to be near",
+   "widget": "map_pin",
+   "default": "Pra\u00e7a do Com\u00e9rcio, Lisbon"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Air conditioning",
+    "Lift or few stairs",
+    "Breakfast included",
+    "Private bathroom",
+    "Late check-in"
+   ],
+   "default": "Private bathroom"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Travel time",
+   "site": "Google Maps",
+   "url": "https://www.google.com/maps",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Traveller guides",
+   "site": "Tripadvisor",
+   "url": "https://www.tripadvisor.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Hotels and prices",
+   "site": "Booking.com",
+   "url": "https://www.booking.com/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "A weekend in Lisbon for two"
+}

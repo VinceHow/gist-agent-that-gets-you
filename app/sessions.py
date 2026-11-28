@@ -114,6 +114,7 @@ async def _fb_run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
                                                     "seconds": round(time.time() - t0, 1)}})
 
 
+SCOUT_FAST_CAP = float(os.environ.get("GIST_SCOUT_FAST_CAP", "15"))   # scout seconds on a close past journey
 SCOUT_LIMIT = 100.0   # seconds before the survey stops waiting for the scout
 CLASSIFY_TIMEOUT = 5.0
 
@@ -149,11 +150,11 @@ async def classify(goal: str, packs: list[str]) -> str:
         return fallback
 
 
-async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
+async def run_scout(run_id: str, pack: Pack, goal: str, cap: float | None = None) -> None:
     x = _executor()
     try:
         if x and hasattr(x, "run_scout"):
-            await x.run_scout(run_id, pack, goal)
+            await (x.run_scout(run_id, pack, goal, cap=cap) if cap else x.run_scout(run_id, pack, goal))
         else:
             await _fb_run_scout(run_id, pack, goal)
     except Exception as exc:
@@ -475,8 +476,9 @@ async def _scout_and_plan(s: "Session", goal: str) -> None:
     run = s.scout_run
     try:
         from app import memory
-        recalled, recipes, _ = await asyncio.gather(memory.recall(goal), memory.recall_recipes(goal),
-                                                    run_scout(run, s.pack, goal))
+        recalled, recipes = await asyncio.gather(memory.recall(goal), memory.recall_recipes(goal))
+        fast = os.environ.get("GIST_RECIPE_FASTPATH", "1") != "0" and memory.close_match(goal, (recipes or [None])[0])
+        await run_scout(run, s.pack, goal, cap=SCOUT_FAST_CAP if fast else None)   # a close past journey: short look
         s.memory = list(recalled or [])
         recipes = list(recipes or [])
         if s.memory:

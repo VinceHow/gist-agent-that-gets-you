@@ -1,0 +1,68 @@
+{
+ "title": "Find a family car",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "distance",
+   "label": "distance",
+   "widget": ""
+  },
+  {
+   "id": "seats",
+   "label": "seats",
+   "widget": ""
+  },
+  {
+   "id": "body",
+   "label": "body",
+   "widget": ""
+  },
+  {
+   "id": "fuel",
+   "label": "fuel",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Travel",
+   "site": "Google Maps",
+   "url": "https://www.google.com/maps",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Owner reviews",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Cars for sale",
+   "site": "Autotrader",
+   "url": "https://www.autotrader.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [
+  "travel"
+ ],
+ "from_run": "130046-d2c106",
+ "source": "real run"
+}

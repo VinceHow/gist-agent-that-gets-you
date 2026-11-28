@@ -1,0 +1,108 @@
+{
+ "title": "Used road bike",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 800
+  },
+  {
+   "id": "search_area",
+   "label": "Where to look",
+   "widget": "map_radius",
+   "default": "London"
+  },
+  {
+   "id": "frame_size",
+   "label": "Frame size",
+   "widget": "choice",
+   "options": [
+    "Small (49-52cm)",
+    "Medium (53-55cm)",
+    "Large (56-58cm)",
+    "XL (59cm+)",
+    "Not sure"
+   ],
+   "default": "Medium (53-55cm)"
+  },
+  {
+   "id": "riding_style",
+   "label": "Type of riding",
+   "widget": "swipe",
+   "options": [
+    "Fast road and club rides",
+    "Commuting",
+    "Long comfortable miles",
+    "Gravel-ish mixed roads"
+   ],
+   "default": "Long comfortable miles"
+  },
+  {
+   "id": "frame_material",
+   "label": "Frame material",
+   "widget": "choice",
+   "options": [
+    "Carbon",
+    "Aluminium",
+    "Steel",
+    "No preference"
+   ],
+   "default": "No preference"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Low weight",
+    "Comfort",
+    "Quality groupset",
+    "Brand",
+    "Condition and low wear"
+   ],
+   "default": "Condition and low wear"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Disc brakes",
+    "Recent service history",
+    "Seller offers returns",
+    "Collection only",
+    "Cracks or frame repairs",
+    "Rim brakes"
+   ],
+   "default": "Recent service history"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Owner and expert reviews",
+   "site": "BikeRadar",
+   "url": "https://www.bikeradar.com/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Used price check",
+   "site": "eBay UK",
+   "url": "https://www.ebay.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Used bikes for sale",
+   "site": "eBay UK",
+   "url": "https://www.ebay.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "A used road bike under \u00a3800"
+}

@@ -197,11 +197,11 @@ def recipe_from(pack, events: list[dict]) -> dict:
     return r
 
 
-async def remember_recipe(pack, events: list[dict]) -> bool:
+async def remember_recipe(pack, events: list[dict], recipe: dict | None = None) -> bool:
     if not enabled():
         return False
     try:
-        r = recipe_from(pack, events)
+        r = recipe or recipe_from(pack, events)
     except Exception:
         return False
     if os.environ.get("GIST_FAKE") == "1":
@@ -255,14 +255,52 @@ async def _recall_recipes(goal: str, n: int) -> list[dict]:
     return pool[:n]
 
 
+SEEDED = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "recipes"
+
+
+def _seeded(goal: str, n: int) -> list[dict]:
+    """Recipes seeded from real runs (docs/recipes), for when Cognee is off, slow or empty."""
+    pool = []
+    for p in sorted(SEEDED.glob("*.json")) if SEEDED.is_dir() else []:
+        try:
+            r = json.loads(p.read_text())
+        except Exception:
+            continue
+        if isinstance(r, dict) and r.get("title"):
+            pool.append(r)
+    g = _words(goal)
+    # score on the recipe's title (filler words aside); real-run recipes win over plan-only ones at a tie
+    scored = sorted(((len((g - _FILLER) & (_words(r["title"]) - _FILLER)), r) for r in pool),
+                    key=lambda x: (-x[0], r_rank(x[1])))
+    return [r for sc, r in scored if sc > 0][:n]
+
+
+_FILLER = {"the", "and", "for", "find", "buy", "get", "need", "near", "around", "under", "with", "our", "new",
+           "search", "first", "want", "looking"}
+
+
+def r_rank(r: dict) -> int:
+    return 0 if r.get("source", "real run") == "real run" else 1
+
+
+def close_match(goal: str, recipe: dict | None) -> bool:
+    """Conservative: most of the recipe title's words (at least two) appear in the goal."""
+    if not recipe:
+        return False
+    t = _words(recipe.get("title", "")) - {"the", "and", "for", "find", "buy", "get"}
+    hit = t & _words(goal)
+    return len(hit) >= 2 and len(hit) >= 0.67 * len(t)
+
+
 async def recall_recipes(goal: str, n: int = 2) -> list[dict]:
-    """The closest past journey recipes (shape only). Empty when off, slow or failing."""
-    if not enabled():
-        return []
-    try:
-        return await asyncio.wait_for(_recall_recipes(goal, n), RECALL_TIMEOUT)
-    except Exception:
-        return []
+    """The closest past journey recipes (shape only): Cognee first, else the seeded ones. Never blocks."""
+    got = []
+    if enabled():
+        try:
+            got = await asyncio.wait_for(_recall_recipes(goal, n), RECALL_TIMEOUT)
+        except Exception:
+            got = []
+    return got or _seeded(goal, n)
 
 
 def forget_fake_recipes() -> None:

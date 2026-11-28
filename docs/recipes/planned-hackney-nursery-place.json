@@ -1,0 +1,100 @@
+{
+ "title": "Hackney nursery place",
+ "fields": [
+  {
+   "id": "child_age",
+   "label": "Child's age",
+   "widget": "choice",
+   "options": [
+    "Under 1",
+    "1 to 2 years",
+    "2 to 3 years",
+    "3 to 4 years"
+   ],
+   "default": "1 to 2 years"
+  },
+  {
+   "id": "start",
+   "label": "Start date",
+   "widget": "when",
+   "options": [
+    "As soon as possible",
+    "Within 3 months",
+    "Next September",
+    "Just exploring"
+   ],
+   "default": "Within 3 months"
+  },
+  {
+   "id": "days",
+   "label": "Days per week",
+   "widget": "stepper",
+   "default": 5
+  },
+  {
+   "id": "budget",
+   "label": "Monthly budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 1600
+  },
+  {
+   "id": "location",
+   "label": "Home or work location",
+   "widget": "map_radius",
+   "default": "Hackney, London city centre"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Ofsted rating",
+    "Short travel",
+    "Outdoor space",
+    "Flexible hours",
+    "Low fees"
+   ],
+   "default": "Ofsted rating"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Ofsted Good or Outstanding",
+    "Accepts funded hours",
+    "Vacancy now",
+    "Open 8am to 6pm",
+    "Step-free access"
+   ],
+   "default": "Ofsted Good or Outstanding"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Ofsted",
+   "site": "Ofsted reports",
+   "url": "https://reports.ofsted.gov.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Fees and funding",
+   "site": "Hackney Families Information Service",
+   "url": "https://www.hackney.gov.uk/childcare",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Vacancies and fees",
+   "site": "Day Nurseries",
+   "url": "https://www.daynurseries.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "A nursery place in Hackney"
+}
