@@ -22,6 +22,7 @@ def scrub(s: str, name_parts: bool = False) -> str:
                 if len(digits) >= 12:
                     s = re.sub(r"[ -]?".join(digits), "[card]", s)
     for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "GIST_ICAL_URL", "COGNEE_API_KEY",
+                 "GIST_INCIDENT_TOKEN",
                  "COGNEE_BASE_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
@@ -86,6 +87,9 @@ def new_run() -> str:
     return time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
 
+LISTENERS: list = []   # callables(event) told about every logged (already scrubbed) event
+
+
 def log_event(run: str, type: str, data: dict | None = None) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     ev = {"t": round(time.time(), 3), "run": run, "type": type, "data": data or {}}
@@ -98,6 +102,11 @@ def log_event(run: str, type: str, data: dict | None = None) -> dict:
     ev = json.loads(line)
     for q in _subs.get(run, []):
         q.put_nowait(ev)
+    for listen in LISTENERS:   # e.g. alerts; a listener never breaks a run
+        try:
+            listen(ev)
+        except Exception:
+            pass
     return ev
 
 
