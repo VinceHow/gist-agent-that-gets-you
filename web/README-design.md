@@ -104,5 +104,6 @@ The stream stays open past `run.done` until `act.closed` when the run proposed a
 | `act-shot` / `act-summary` | | at `act.ready`: the filled form (re-fetched every 3 s while waiting) and the summary |
 | `act-sent` | | "Sent ✓" + `.act-confirmation` after `act.sent`; `.act-note` holds "Not sent" / "Done ✓" / the error |
 | `act-fields` | | at `act.ready`: `table.act-fields` (`th` field, `td` value) of `fields` (field → value, personal details as "[you]"). The Send button reads "Press ‘<button>’ for me" when `button` is given |
+| `act-needs-you` | | calendar card: `.act-needs` (`role=alert`, `.act-needs-icon` phone svg + `.act-needs-text`) from `calendar.needs_you {id, message}`; card gets `data-needs-you="1"`; removed when `calendar.slots` arrives. The calendar agent's `agent.step` (source `calendar`) fills the card's `act-step` line |
 
 A booking agent may ask a question before its form is ready (`agent.ask` with `source` = action id): it shows as a normal `checkin-card` (answer → `POST /api/run/{run}/reply`) and the card's `act-step` reads "Waiting for you: …".

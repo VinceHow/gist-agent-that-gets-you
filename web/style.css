@@ -413,3 +413,4 @@ a.ev-chip:hover { border-color: var(--accent); color: var(--accent); }
 .act-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
 .act-fields { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
 .act-fields th { text-align: left; font-weight: 500; opacity: .7; padding: 2px 10px 2px 0; vertical-align: top; }
+.act-needs { display: flex; align-items: center; gap: 10px; padding: 12px; margin: 8px 0; border-radius: 10px; background: var(--bg-2, #f4efe8); font-size: 18px; font-weight: 600; }
