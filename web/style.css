@@ -746,3 +746,18 @@ a.glance-item:hover { background: var(--accent-soft); }
   .survey { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .found { position: static; }
 }
+
+/* ---- checkout: order summary, pay / pay-on-shop, calm stop notes (restyle freely) ---- */
+.co-summary { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: 14px; background: var(--bg); }
+.co-item b { display: block; font-size: 16px; }
+.co-item span { font-size: 13px; color: var(--ink-2); }
+.co-total { font-family: var(--serif); font-size: 38px; line-height: 1.1; margin: 4px 0; }
+.co-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+.co-row span { color: var(--muted); }
+.co-limit { font-size: 12px; color: var(--muted); }
+.co-hint { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.act-handoff { text-decoration: none; }
+.act-calm { color: var(--ink-2); background: var(--warn-soft); padding: 10px 14px; border-radius: 12px; display: inline-block; }
+.ac-middle .act-needs { justify-content: center; text-align: center; padding: 22px; font-size: 20px; background: var(--accent-soft); color: var(--ink); }
+.rc-checked { position: absolute; right: 14px; bottom: 14px; z-index: 1; padding: 5px 11px; border-radius: 999px; background: rgba(255, 255, 255, .94); color: var(--good); font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px rgba(43, 36, 32, .15); }
+.plan-note { font-size: 13px; color: var(--muted); margin: -8px 0 14px; }

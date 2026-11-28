@@ -61,9 +61,16 @@ export const shoeData = {
     caveats: ['Try them on later in the day, when your feet are biggest', 'Bring the socks you race in'],
   },
   actions: [
-    { id: 'book-1', kind: 'book', title: 'Reserve to try on: Brooks Adrenaline GTS 23', detail: '£110 · Runners Need, Leeds' },
-    { id: 'book-2', kind: 'book', title: 'Reserve to try on: ASICS GT-2000 12', detail: '£105 · SportsShoes' },
+    { id: 'buy-1', kind: 'checkout', title: 'Buy: Brooks Adrenaline GTS 23', detail: '£110 · Runners Need' },
+    { id: 'buy-2', kind: 'checkout', title: 'Buy: ASICS GT-2000 12', detail: '£105 · SportsShoes' },
+    { id: 'buy-3', kind: 'checkout', title: 'Buy: Saucony Guide 17', detail: '£95 · Sweatshop' },
   ],
+  checkout: {
+    'buy-1': { item: 'Brooks Adrenaline GTS 23', variant: 'UK 9 · Black/White', total: '£110.00', delivery_date: 'Tue 1 Dec', returns: 'Free returns within 30 days', shop: 'Runners Need', button: 'Pay now', pay: true, max_spend: '£120' },
+    'buy-2': { item: 'ASICS GT-2000 12', variant: 'UK 9 · Blue', total: '£109.99', delivery_date: 'Wed 2 Dec', returns: '60-day returns', shop: 'SportsShoes', button: 'Place order', pay: false, handoff_url: 'https://www.sportsshoes.com/checkout', max_spend: '£120' },
+    'buy-3': { error: 'stopped before paying: the total £128.50 is over your £120 limit' },
+  },
+  order: { order: 'Order RN-48213', confirmation: 'Arriving Tue 1 Dec. A receipt is on its way to your email.' },
   ask: { question: 'The Brooks only has size 9.5 left in Leeds. Reserve half a size up, or look further away?', options: ['Half a size up is fine', 'Look further away'] },
   to: (id) => (id === 'book-1' ? 'Runners Need Leeds' : 'SportsShoes'),
   message: 'Hello, could you hold a pair in size 9 for me to try on this Saturday? I won’t pay until I’ve tried them. Thanks.',
@@ -72,8 +79,12 @@ export const shoeData = {
     title: 'Running shoes for your first half marathon',
     lenses: plan.filter((p) => p.url).map(({ lens, name, url }) => ({ lens, name, url })),
     questions: 5,
-    actions: ['Reserve your favourite pair to try on in a shop near you'],
+    actions: ['Buy your favourite pair, stopping at the payment page for your OK'],
   },
+  planning: true,
+  // the second synthesis, after a check agent opened pick 1: a photo and the checked mark
+  recheck: (synth) => ({ ...synth, checked: ['https://example.com/shoe-1'],
+    top: synth.top.map((t, i) => (i === 0 ? { ...t, photo: '/web/mock-assets/shoe-1.svg' } : t)) }),
   scout: {
     plan: [
       { source: 'scout-reviews', lens: 'Review scan', name: 'RunRepeat', url: 'https://runrepeat.com/', stage: 'scout' },
