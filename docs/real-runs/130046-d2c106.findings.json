@@ -1,0 +1,146 @@
+[
+ {
+  "source": "distance_time-Volkswagen Golf",
+  "lens": "Travel",
+  "site": "Google Maps",
+  "url": "https://www.google.com/maps",
+  "stage": "area",
+  "candidate": "Volkswagen Golf",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-c7602ab3-1956-452a-880e-3b378cbe953b.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-e5b6ca5b-b88d-46c3-8693-c3400a0bf103.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-74463ea4-e3ff-4790-a7b4-9d3b1cf3c1c1.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Travel Time: Group 1 Volkswagen Manchester \u2192 Manchester Piccadilly Station",
+     "summary": "The fastest driving route from Group 1 Volkswagen Manchester (99 Bridgewater Way, Old Trafford, Stretford, Manchester M16 9SF) to Manchester Piccadilly Station is via A56, taking 17 minutes and covering 3.4 miles. Alternative routes: via Stretford Rd (19 min, 3.2 miles) and via A56/Mancunian Way/Ring Road/A57(M) (20 min, 3.8 miles).",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-c7602ab3-1956-452a-880e-3b378cbe953b.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-e5b6ca5b-b88d-46c3-8693-c3400a0bf103.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/800ece35-7960-438e-93a8-92319c46b2b4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/800ece35-7960-438e-93a8-92319c46b2b4/screenshot-74463ea4-e3ff-4790-a7b4-9d3b1cf3c1c1.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "distance_time-Nissan Qashqai",
+  "lens": "Travel",
+  "site": "Google Maps",
+  "url": "https://www.google.com/maps",
+  "stage": "area",
+  "candidate": "Nissan Qashqai",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-5376fb18-87fb-490a-89ad-22de60cc4a4f.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-3d17dbee-74b2-4e71-9db8-31d0a80c8d64.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-9b8a536a-25e7-4160-91a4-6fe009616e95.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": 1.0,
+     "subject": "Travel Time: Brayley Nissan Manchester to Manchester Piccadilly Station",
+     "summary": "The travel time from Brayley Nissan Manchester (1 Chancellor Ln, Ardwick, Manchester M12 6JZ) to Manchester Piccadilly Station is 5 minutes by car (0.7 mile via Fairfield St). Alternative routes: 6 minutes via Fairfield St and A665. Public transport: 8 minutes (bus 219, 13:04\u201313:12). Walking: 20 minutes. Biking: 6 minutes.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-5376fb18-87fb-490a-89ad-22de60cc4a4f.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-3d17dbee-74b2-4e71-9db8-31d0a80c8d64.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7c7e89e1-8422-4239-9028-edc10307e297/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7c7e89e1-8422-4239-9028-edc10307e297/screenshot-9b8a536a-25e7-4160-91a4-6fe009616e95.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "distance_time-Ford Focus",
+  "lens": "Travel",
+  "site": "Google Maps",
+  "url": "https://www.google.com/maps",
+  "stage": "area",
+  "candidate": "Ford Focus",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-bd46cf72-be99-405d-8769-554b0e2220eb.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-7ac710b8-9625-4756-a485-3b004ff531b8.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-003b36fe-86e0-4da8-a27d-771ee2b2d850.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": 1.0,
+     "subject": "Travel Time: F11 Car Sales Manchester to Manchester Piccadilly Station",
+     "summary": "The travel time from F11 Car Sales Manchester (a used car dealer at 16-18 Hyde Rd, Ardwick, Manchester M12 6BW) to Manchester Piccadilly Station is 10 minutes by car (recommended route). Alternative options: 6 min by bus, 5 min by bike, 17 min walking.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-bd46cf72-be99-405d-8769-554b0e2220eb.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-7ac710b8-9625-4756-a485-3b004ff531b8.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/6302beff-9ce3-4e79-a39a-e60fa2a1925e/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/6302beff-9ce3-4e79-a39a-e60fa2a1925e/screenshot-003b36fe-86e0-4da8-a27d-771ee2b2d850.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "reviews",
+  "lens": "Owner reviews",
+  "site": "What Car?",
+  "url": "https://www.whatcar.com/",
+  "stage": "area",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-73019ec7-8e41-41ad-8187-e1dd49b26d81.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-2c3fc460-4c12-49b9-8e85-1ebd00203fb7.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-1e7195fa-692e-4b52-a067-9319dcd5ed9e.png"
+  ],
+  "data": {
+   "note": "All three cars have 5-star Euro NCAP safety ratings and Isofix points on rear seats. The family's body style preference is SUV (Qashqai is the only SUV of the three). All fit within \u00a315,000 used budget and have 5 seats.",
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Nissan Qashqai",
+     "summary": "Verdict: 4/5 stars. Boot space: 455\u2013504 litres (varies by trim). Safety: 5-star Euro NCAP (2021). Reliability: Mid-pack in 2024 family SUV survey; Nissan brand ranked 28th of 31 manufacturers. Repeated complaints: So-so performance, rivals more fun to drive, lacks seating flexibility.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-73019ec7-8e41-41ad-8187-e1dd49b26d81.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-2c3fc460-4c12-49b9-8e85-1ebd00203fb7.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-1e7195fa-692e-4b52-a067-9319dcd5ed9e.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Volkswagen Golf",
+     "summary": "Verdict: 4/5 stars. Boot space: 381 litres (273L for hybrid/PHEV). Safety: 5-star Euro NCAP (2025). Reliability: 21st of 24 family cars in 2026 survey; VW brand 27th of 30. Repeated complaints: Hesitant automatic gearbox, interior quality could be better, more spacious rivals exist.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-73019ec7-8e41-41ad-8187-e1dd49b26d81.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-2c3fc460-4c12-49b9-8e85-1ebd00203fb7.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-1e7195fa-692e-4b52-a067-9319dcd5ed9e.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Ford Focus",
+     "summary": "Verdict: 3.5/5 stars. Boot space: 358 litres. Safety: 5-star Euro NCAP (2019, rating expired; AEB now standard). Reliability: Ford 15th of 31 in 2024 survey; Focus 9th of 25 family cars. Repeated complaints: Heavy depreciation, so-so reliability, grey/cheap-feeling interior, Leon more affordable, Octavia has bigger boot.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-73019ec7-8e41-41ad-8187-e1dd49b26d81.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-2c3fc460-4c12-49b9-8e85-1ebd00203fb7.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/805c2239-d2e8-46f7-907e-27113fef7771/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/805c2239-d2e8-46f7-907e-27113fef7771/screenshot-1e7195fa-692e-4b52-a067-9319dcd5ed9e.png"
+     ]
+    }
+   ]
+  }
+ }
+]
