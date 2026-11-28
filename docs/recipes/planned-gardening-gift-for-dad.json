@@ -1,0 +1,90 @@
+{
+ "title": "Gardening gift for Dad",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 50
+  },
+  {
+   "id": "gardener_type",
+   "label": "Dad's gardening style",
+   "widget": "choice",
+   "options": [
+    "Veg and allotment",
+    "Flowers and borders",
+    "Lawn and tidy-up",
+    "Greenhouse and seedlings",
+    "Relaxed, just enjoys the garden"
+   ]
+  },
+  {
+   "id": "gift_type",
+   "label": "Type of gift",
+   "widget": "swipe"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Practical and useful",
+    "Good quality, built to last",
+    "Fun or novel",
+    "Personal touch",
+    "Arrives quickly"
+   ]
+  },
+  {
+   "id": "needed_by",
+   "label": "Needed by",
+   "widget": "when",
+   "options": [
+    "Within a week",
+    "Before Christmas",
+    "Within a month",
+    "No rush"
+   ]
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "Free or fast UK delivery",
+    "Gift wrapping available",
+    "Easy returns",
+    "Needs no assembly",
+    "Not a live plant"
+   ]
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Gardeners' reviews",
+   "site": "Which?",
+   "url": "https://www.which.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Gift guides",
+   "site": "Gardeners' World",
+   "url": "https://www.gardenersworld.com/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Prices and delivery",
+   "site": "Crocus",
+   "url": "https://www.crocus.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "A gardening gift for Dad under \u00a350"
+}

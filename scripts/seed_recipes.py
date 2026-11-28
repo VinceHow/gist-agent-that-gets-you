@@ -41,12 +41,40 @@ def recipe_for(path: Path) -> dict | None:
                            scripted=[], sources=srcs)
     r = memory.recipe_from(pack, evs)
     r["from_run"] = path.stem
+    r["source"] = "real run"
     return r
+
+
+GOALS = ["Rent a flat in London", "Buy a family home near Manchester", "First family car around £15,000",
+         "Padel shoes for wide feet", "A used road bike under £800", "A weekend in Lisbon for two",
+         "A nursery place in Hackney", "Home broadband in Leeds", "A gardening gift for Dad under £50",
+         "A new laptop for a student under £700"]
+
+
+async def planned_recipes() -> list[dict]:
+    """Plan shape from the real planner (the model only, no research agents). Sites are 'not tried yet'."""
+    from app.core.planner import plan_journey
+
+    async def one(goal):
+        try:
+            pack = await plan_journey(goal, None, {"max_agents": 6, "max_minutes": 6})
+        except Exception as exc:
+            print("plan failed:", goal, type(exc).__name__)
+            return None
+        if getattr(pack, "planned", True) is False:
+            print("planner fell back, skipped:", goal)
+            return None
+        r = memory.recipe_from(pack, [])          # no events: every site answered=None ("not tried yet")
+        r["source"] = "planned"
+        r["goal"] = goal
+        return r
+    return [r for r in await asyncio.gather(*[one(g) for g in GOALS]) if r]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--push", action="store_true")
+    ap.add_argument("--plan", action="store_true", help="also seed plan-only recipes from the real planner")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     made = []
@@ -58,6 +86,12 @@ def main():
         (OUT / f"{slug}.json").write_text(json.dumps(r, indent=1))
         made.append((slug, r))
         print(f"{slug}: {len(r['lenses'])} sites, answered {sum(1 for l in r['lenses'] if l['answered'])}")
+    if a.plan:
+        for r in asyncio.run(planned_recipes()):
+            slug = "planned-" + re.sub(r"[^a-z0-9]+", "-", r["title"].lower()).strip("-")[:40]
+            (OUT / f"{slug}.json").write_text(json.dumps(r, indent=1))
+            made.append((slug, r))
+            print(f"{slug}: {len(r['lenses'])} sites (not tried yet)")
     if a.push:
         async def push():
             for _, r in made:

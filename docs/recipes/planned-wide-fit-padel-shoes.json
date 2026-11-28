@@ -1,0 +1,96 @@
+{
+ "title": "Wide-fit padel shoes",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 100
+  },
+  {
+   "id": "shoe_size",
+   "label": "Shoe size (UK)",
+   "widget": "stepper",
+   "unit": "UK",
+   "default": 9
+  },
+  {
+   "id": "width_issue",
+   "label": "Where it feels tight",
+   "widget": "choice",
+   "options": [
+    "Across the forefoot",
+    "High instep",
+    "Whole foot is wide",
+    "Not sure"
+   ],
+   "default": "Across the forefoot"
+  },
+  {
+   "id": "play_style",
+   "label": "How you play",
+   "widget": "choice",
+   "options": [
+    "Casual or social",
+    "Regular club player",
+    "Competitive",
+    "Heavy on court (lots of sliding or turns)"
+   ],
+   "default": "Regular club player"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Width comfort",
+    "Grip",
+    "Cushioning",
+    "Ankle support",
+    "Durability",
+    "Light weight"
+   ],
+   "default": "Width comfort"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "True wide or extra-wide size option",
+    "Padel-specific sole (not tennis)",
+    "Brand I already trust",
+    "Easy returns",
+    "Stiff narrow midfoot"
+   ],
+   "default": "True wide or extra-wide size option"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Wide-fit reviews",
+   "site": "Padel Reviews",
+   "url": "https://www.padelreviews.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Owner ratings",
+   "site": "Reddit",
+   "url": "https://www.reddit.com/r/padel/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Price and sizes",
+   "site": "Padel Nuestro",
+   "url": "https://www.padelnuestro.com/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "Padel shoes for wide feet"
+}

@@ -14,12 +14,16 @@ def test_seeded_recipes_have_no_personal_values():
            {p.stem for p in (ROOT / "docs" / "recorded").glob("*.jsonl")}
     for f in files:
         r = json.loads(f.read_text())
-        assert r["from_run"] in runs                     # from a real run, nothing invented
+        assert r["source"] in ("real run", "planned")
+        if r["source"] == "real run":
+            assert r["from_run"] in runs                 # from a real run, nothing invented
+            assert all("default" not in fld for fld in r["fields"])   # a run's answers are never kept
+        else:
+            assert all(l["answered"] is None for l in r["lenses"])    # planned: sites not tried yet
         blob = json.dumps(r)
-        assert not memory.PRIVATE.search(blob.replace("https://", "").replace("@", "")) or "@" not in blob
+        assert "@" not in blob and "[you]" not in blob and "[card]" not in blob
         for field in r["fields"]:
             assert set(field) <= {"id", "label", "widget", "unit", "options", "default"}
-            assert "default" not in field                # answers are never kept
         assert "values" not in blob and "[you]" not in blob
 
 
@@ -61,3 +65,29 @@ def test_scout_cap_is_passed_only_when_close(monkeypatch):
     s.scout_run = sessions.events.new_run()
     asyncio.run(sessions._scout_and_plan(s, "We need a family car, around £15,000"))
     assert caps == [None]
+
+
+def test_a_recipe_never_replaces_research(client, monkeypatch):   # noqa: F811
+    """Owner's rule: recipes only shape the plan and shorten the scout. Every planned research agent still runs
+    live, and no recipe text reaches the shortlist or its evidence."""
+    import time
+    from tests.test_api import journey
+    marker = "RECIPE-ONLY-MARKER-7731"
+    planted = {"title": "Find a family car", "source": "real run", "fields": [{"id": "budget", "label": marker}],
+               "lenses": [{"lens": marker, "site": marker, "url": "https://x.invalid", "stage": "area",
+                           "answered": True}], "glance_filled": [marker]}
+
+    async def recall(goal, n=2):
+        return [planted]
+    monkeypatch.setattr(memory, "recall_recipes", recall)
+    monkeypatch.setenv("GIST_FAKE", "1")
+    s, evs = journey(client, "We need a family car, around £15,000")
+    plan = next(e["data"]["plan"] for e in evs if e["type"] == "run.started")
+    started = {e["data"]["source"] for e in evs if e["type"] == "agent.started"}
+    assert plan and {p["source"] for p in plan if p["stage"] != "check"} <= started   # every research agent ran
+    for e in evs:
+        if e["type"] in ("synthesis", "agent.answer", "run.done"):
+            assert marker not in json.dumps(e["data"])
+
+
+from tests.test_api import client  # noqa: E402,F401

@@ -65,5 +65,6 @@
  "glance_filled": [
   "price"
  ],
- "from_run": "130716-c81ded"
+ "from_run": "130716-c81ded",
+ "source": "real run"
 }

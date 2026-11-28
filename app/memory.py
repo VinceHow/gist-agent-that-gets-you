@@ -269,8 +269,18 @@ def _seeded(goal: str, n: int) -> list[dict]:
         if isinstance(r, dict) and r.get("title"):
             pool.append(r)
     g = _words(goal)
-    scored = sorted(((len(g & _words(r["title"])), r) for r in pool), key=lambda x: -x[0])
+    # score on the recipe's title (filler words aside); real-run recipes win over plan-only ones at a tie
+    scored = sorted(((len((g - _FILLER) & (_words(r["title"]) - _FILLER)), r) for r in pool),
+                    key=lambda x: (-x[0], r_rank(x[1])))
     return [r for sc, r in scored if sc > 0][:n]
+
+
+_FILLER = {"the", "and", "for", "find", "buy", "get", "need", "near", "around", "under", "with", "our", "new",
+           "search", "first", "want", "looking"}
+
+
+def r_rank(r: dict) -> int:
+    return 0 if r.get("source", "real run") == "real run" else 1
 
 
 def close_match(goal: str, recipe: dict | None) -> bool:

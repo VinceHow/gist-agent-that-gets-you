@@ -1,0 +1,98 @@
+{
+ "title": "Student laptop under \u00a3700",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "Budget",
+   "widget": "budget_band",
+   "unit": "\u00a3",
+   "default": 700
+  },
+  {
+   "id": "use",
+   "label": "Main use",
+   "widget": "choice",
+   "options": [
+    "Essays and browsing",
+    "Programming and engineering",
+    "Creative work (photo/video)",
+    "Light gaming too"
+   ],
+   "default": "Essays and browsing"
+  },
+  {
+   "id": "priorities",
+   "label": "What matters most",
+   "widget": "points",
+   "options": [
+    "Battery life",
+    "Light to carry",
+    "Performance",
+    "Screen quality",
+    "Build and keyboard"
+   ],
+   "default": "Battery life"
+  },
+  {
+   "id": "os",
+   "label": "Operating system",
+   "widget": "choice",
+   "options": [
+    "Windows",
+    "ChromeOS",
+    "No preference"
+   ],
+   "default": "No preference"
+  },
+  {
+   "id": "screen",
+   "label": "Screen size",
+   "widget": "this_or_that",
+   "options": [
+    "13-14 inch (portable)",
+    "15-16 inch (bigger screen)"
+   ],
+   "default": "13-14 inch (portable)"
+  },
+  {
+   "id": "deal_breakers",
+   "label": "Must, nice or no",
+   "widget": "tristate",
+   "options": [
+    "At least 8GB RAM",
+    "At least 256GB SSD",
+    "Over 10 hours battery",
+    "Backlit keyboard",
+    "Under 1.6kg",
+    "Touchscreen"
+   ],
+   "default": "At least 8GB RAM"
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Expert reviews",
+   "site": "Notebookcheck",
+   "url": "https://www.notebookcheck.net/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Owner reviews",
+   "site": "Currys",
+   "url": "https://www.currys.co.uk/",
+   "stage": "area",
+   "answered": null
+  },
+  {
+   "lens": "Prices and stock",
+   "site": "Currys",
+   "url": "https://www.currys.co.uk/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [],
+ "source": "planned",
+ "goal": "A new laptop for a student under \u00a3700"
+}
