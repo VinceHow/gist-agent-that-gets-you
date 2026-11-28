@@ -152,21 +152,30 @@ NICE_KEY = "_nice_to_haves"
 
 def normalize(pack, intent: Intent) -> Intent:
     """Turn structured widget answers into plain values the rest of the system reads.
-    budget_band {comfort, stretch} -> the limit is the stretch; range {min, max} -> the limit is the max;
+    budget_band {comfortable, stretch} -> the limit is the stretch; range {min, max} -> the limit is the max;
     points {option: n} -> options by weight; tristate {option: must|nice|no}; swipe {example: yes|no|maybe};
     map_radius {place, minutes}. The original answer is kept under values["_raw"]."""
     raw = intent.values.setdefault(RAW_KEY, {})
     extra, nice = {}, []
     for d in pack.dimensions:
         v = intent.values.get(d.id)
-        if isinstance(v, dict):
+        if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
             raw[d.id] = v
         v = raw.get(d.id, v)
+        if isinstance(v, list) and v and all(isinstance(x, dict) and "verdict" in x for x in v):   # swipe
+            v = {str(x.get("title") or x.get("label") or ""): str(x.get("verdict")) for x in v}
         if not isinstance(v, dict):
             continue
         keys = {str(k).lower() for k in v}
-        if {"comfort", "stretch"} & keys:
-            comfort, stretch = v.get("comfort"), v.get("stretch", v.get("comfort"))
+        if keys and keys <= {"must", "nice", "no"} and all(isinstance(x, list) for x in v.values()):
+            v = {o: k for k in ("must", "nice", "no") for o in v.get(k) or []}               # tristate by group
+            keys = {str(k).lower() for k in v}
+        if "minutes" in keys and ("label" in keys or "place" in keys):                       # map_radius
+            v = {"place": v.get("place") or v.get("label") or "", "minutes": v["minutes"]}
+            keys = {"place", "minutes"}
+        if {"comfort", "comfortable", "stretch"} & keys:
+            comfort = v.get("comfortable", v.get("comfort"))
+            stretch = v.get("stretch", comfort)
             intent.values[d.id] = stretch
             if comfort is not None and comfort != stretch:
                 intent.values[f"{d.id}_comfort"] = comfort

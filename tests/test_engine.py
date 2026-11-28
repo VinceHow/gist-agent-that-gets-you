@@ -231,3 +231,18 @@ def test_widget_choice_and_params(monkeypatch):
     assert pts["widget"] == "points" and pts["total"] == 100 and len(pts["options"]) == 6
     band = next(q for q in s["questions"] if q["dimension"] == "budget")
     assert band["widget"] == "budget_band" and band["min"] == 250000 and band["unit"] == "£"
+
+
+def test_widget_kit_answer_shapes():
+    pack = load_pack("house")
+    i = _answer(pack, budget={"comfortable": 380000, "stretch": 420000},
+                deal_breakers={"must": ["On a main road"], "nice": ["No parking"], "no": ["Leasehold"]},
+                vibe=[{"title": "Quiet and leafy", "verdict": "yes"}, {"title": "Village high street with cafes",
+                                                                         "verdict": "no"}],
+                work={"label": "Piccadilly", "lat": 53.47, "lng": -2.23, "minutes": 35})
+    assert i.values["budget"] == 420000 and i.values["budget_comfort"] == 380000
+    assert "No: Leasehold" in i.deal_breakers and "Must have: On a main road" in i.deal_breakers
+    assert i.values["_nice_to_haves"] == ["No parking"]
+    assert i.values["vibe"] == ["Quiet and leafy"] and i.values["work"] == "Piccadilly"
+    assert i.values["work_minutes"] == 35
+    assert "not keen on Village high street with cafes" in engine.intent_text(pack, i)
