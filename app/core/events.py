@@ -21,7 +21,7 @@ def scrub(s: str, name_parts: bool = False) -> str:
                 digits = re.sub(r"\D", "", v)
                 if len(digits) >= 12:
                     s = re.sub(r"[ -]?".join(digits), "[card]", s)
-    for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL"):
+    for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL", "COGNEE_API_KEY", "COGNEE_BASE_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
             s = s.replace(v, "[redacted]")
