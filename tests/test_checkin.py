@@ -60,3 +60,10 @@ def test_hard_limit_from_text_only_and_money_rule():
                                        {"subject": "B", "summary": "3 bed for £450k"}]}}]
     assert "£520,000" in checkin.limit_conflict(p, Intent(pack="house", values={"budget": 400000}), all_over)["question"]
     assert checkin.limit_conflict(p, _intent(), [{"data": {"findings": [{"subject": "Sale", "summary": "25 min"}]}}]) is None
+
+
+def test_money_facts_all_over():
+    p = load_pack("house")
+    f = [{"data": {"findings": [{"subject": "A", "facts": {"price": "£520,000"}},
+                                {"subject": "B", "facts": {"price": "£450,000"}}]}}]
+    assert "A is £520,000" in checkin.limit_conflict(p, Intent(pack="house", values={"budget": 400000}), f)["question"]

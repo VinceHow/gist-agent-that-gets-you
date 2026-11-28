@@ -62,7 +62,12 @@ def _values_for(row: dict, dim) -> list[float]:
     facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
     for k, v in {**{k: v for k, v in row.items() if k != "facts"}, **facts}.items():
         kl = str(k).lower()
-        if (unit.isalpha() and unit.lower() in kl) or dim.id in kl or kl in dim.id:
+        money = bool(unit) and not unit.isalpha() and str(v).strip().startswith(unit)
+        if money:
+            n = _n(str(v).strip()[len(unit):])
+            if n is not None:
+                vals.append(n)
+        elif (unit.isalpha() and unit.lower() in kl) or dim.id in kl or kl in dim.id:
             n = v if isinstance(v, (int, float)) and not isinstance(v, bool) else _n(str(v)) if v else None
             if n is not None:
                 vals.append(float(n))
