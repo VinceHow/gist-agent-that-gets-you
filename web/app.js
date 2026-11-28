@@ -3,6 +3,8 @@
 
 const qs = new URLSearchParams(location.search);
 const MOCK = qs.has('mock');
+// ?replay=1 (&speed=N): research replays a recorded run, then the act stage runs live.
+const REPLAY = qs.has('replay') ? { mode: 'replay', ...(qs.get('speed') ? { speed: Number(qs.get('speed')) } : {}) } : {};
 let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
@@ -178,7 +180,7 @@ async function startSession(goal) {
   try {
     const body = { goal };
     if (state.pack) body.pack = state.pack.name;
-    const s = await api('POST', '/api/session', body);
+    const s = await api('POST', '/api/session', { ...body, ...REPLAY });
     state.session = s.id;
     state.goal = goal;
     if (s.pack) state.pack = { ...(state.pack || {}), ...s.pack };
@@ -451,7 +453,7 @@ function collectEdits() {
 async function sendGo() {
   const edits = collectEdits();
   try {
-    const r = await api('POST', `/api/session/${state.session}/go`, Object.keys(edits).length ? { edits } : {});
+    const r = await api('POST', `/api/session/${state.session}/go`, { ...(Object.keys(edits).length ? { edits } : {}), ...REPLAY });
     startRunView(r.run, false);
   } catch (e) { toast('Could not start the agents.'); }
 }
@@ -494,11 +496,11 @@ function startRunView(runId, isReplay) {
   setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
 }
 
-function markRecorded(run) {
+function markRecorded(run, speed) {
   if (run.recordedShown) return;
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
-  run.els.modePill.textContent = 'Recorded earlier today';
+  run.els.modePill.textContent = 'Recorded earlier today' + (speed && speed > 1 ? `, ×${speed}` : '');
 }
 
 function ensureStage(run, name) {
@@ -600,7 +602,7 @@ function onEvent(run, ev) {
   const d = ev.data || {};
   switch (ev.type) {
     case 'run.started': {
-      if (d.recorded) markRecorded(run);
+      if (d.recorded) markRecorded(run, d.speed);
       if ((d.plan || []).length) run.planned = true;
       (d.plan || []).forEach((p) => ensureAgent(run, p.source, p));
       break;

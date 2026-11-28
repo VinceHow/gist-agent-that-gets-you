@@ -106,3 +106,5 @@ The stream stays open past `run.done` until `act.closed` when the run proposed a
 | `act-fields` | | at `act.ready`: `dl.act-fields` of `fields` (field → value, personal details as "[you]"). The Send button reads `Send (Holo will press "<button>")` when `button` is given |
 
 A booking agent may ask a question before its form is ready (`agent.ask` with `source` = action id): it shows as a normal `checkin-card` (answer → `POST /api/run/{run}/reply`) and the card's `act-step` reads "Waiting for you: …".
+
+URL flag `?replay=1` (optional `&speed=N`): the client sends `{mode: "replay", speed}` on `POST /api/session` and `/go`, so research replays a recorded run and the act stage then runs live. The mode pill reads "Recorded earlier today, ×N" when `run.started` has `recorded` and `speed`. Stage URL: `http://127.0.0.1:8000/?pack=<name>&replay=1`.
