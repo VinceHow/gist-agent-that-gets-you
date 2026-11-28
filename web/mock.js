@@ -53,6 +53,38 @@ export function createMock(qs) {
   const candOf = { dealers: 'Harrogate' };
   const sh = (src, i) => shot(plan.find((p) => p.source === src)?.name || src, steps[src][i] || '', hues[src] ?? 200);
 
+  // Act stage: each action waits for Approve, a booking then waits for Send. mock.act() resolves the waits.
+  const acts = {};
+  const form = (title) => shot(title, 'Message drafted, waiting for Send', 15);
+  async function actScript(runId, e) {
+    const actions = [
+      { id: 'calendar', kind: 'calendar', title: 'Find times that work for you', detail: '' },
+      { id: 'book-1', kind: 'book', title: 'Ask for a test drive: 2021 Skoda Octavia Estate SE L', detail: '£17,495 · Harrogate' },
+      { id: 'book-2', kind: 'book', title: 'Ask for a test drive: 2020 Toyota Corolla Touring', detail: '£16,950 · Wakefield' },
+    ];
+    await sleep(T(400));
+    e('act.proposed', { actions });
+    e('calendar.slots', { slots: [{ label: 'Tue 1 Dec, 18:00–18:45' }, { label: 'Thu 3 Dec, 12:30–13:15' }, { label: 'Sat 5 Dec, 10:00–10:45' }], source: 'fake', note: 'calendar not signed in, using your usual free evenings' });
+    const wait = (key) => new Promise((r) => { acts[runId + key] = r; });
+    await Promise.all(actions.map(async (a) => {
+      const verb = await wait(a.id);
+      if (verb === 'decline') { e('act.declined', { id: a.id }); return; }
+      e('act.approved', { id: a.id });
+      if (a.kind === 'calendar') { await sleep(T(600)); e('act.done', { id: a.id }); return; }
+      e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
+      for (const t of ['Opened the listing', 'Found the contact form', 'Filled in your name and the times', 'Stopped before Send']) {
+        await sleep(T(700)); e('agent.step', { source: a.id, text: t });
+      }
+      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.' });
+      const v2 = await wait(a.id);
+      if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
+      await sleep(T(900));
+      e('act.sent', { id: a.id, sent_at: new Date().toISOString(), confirmation: 'Thanks, the dealer will be in touch within one working day.' });
+      e('act.done', { id: a.id });
+    }));
+    e('act.closed', {});
+  }
+
   async function runScript(runId, emit, recorded) {
     const t = () => Date.now() / 1000;
     const e = (type, data) => emit({ t: t(), run: runId, type, data });
@@ -117,6 +149,7 @@ export function createMock(qs) {
         gist: { questions_asked: 8, constraints_followed: 6, sites: 9, agents: plan.length, steps: total, minutes: 6.9, over_limit_picks: 0 },
         baseline: { questions_asked: 0, constraints_followed: 2, sites: 1, agents: 1, steps: 14, minutes: 2.1, over_limit_picks: 2 },
       } });
+    await actScript(runId, e);
   }
 
 
@@ -178,5 +211,6 @@ export function createMock(qs) {
       return () => { live = false; };
     },
     async reply(runId, source) { const w = waiters[runId + source]; if (w) w(); return { ok: true }; },
+    async act(runId, id, verb) { await sleep(fast ? 10 : 150); const w = acts[runId + id]; delete acts[runId + id]; if (w) w(verb); return { status: verb }; },
   };
 }

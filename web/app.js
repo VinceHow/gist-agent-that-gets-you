@@ -27,6 +27,8 @@ const COMPONENTS = {
   results: 'choices', rcard: 'choice-card', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
+  acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
+  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent',
   safe: 'safety-note', timer: 'run-timer',
 };
 function h(tag, attrs = {}, ...kids) {
@@ -93,21 +95,30 @@ async function api(method, path, body) {
 
 function streamRun(runId, onEvent) {
   if (MOCK) return mock.stream(runId, onEvent);
-  let seen = 0, finished = false, es, poll;
-  const handle = (ev) => { seen++; onEvent(ev); if (ev.type === 'run.done') { finished = true; es && es.close(); clearInterval(poll); } };
+  // A run ends at run.done, unless it proposed actions (act.proposed): then it ends at act.closed.
+  let seen = 0, finished = false, ended = false, acting = false, es, poll;
+  const stop = () => { finished = true; es && es.close(); clearInterval(poll); };
+  const handle = (ev) => {
+    seen++; onEvent(ev);
+    if (ev.type === 'run.done' || ev.type === 'scout.done') ended = true;
+    if (ev.type === 'act.proposed') acting = true;
+    if (ev.type === 'act.closed') stop();
+  };
   const startPolling = () => {
     if (poll || finished) return;
     poll = setInterval(async () => {
       try {
         const { events = [] } = await api('GET', `/api/run/${runId}`);
+        const wasEnded = ended;
         events.slice(seen).forEach(handle);
+        if (wasEnded && ended && !acting) stop();   // one quiet poll after run.done with no actions
       } catch (e) { /* keep trying */ }
     }, 1200);
   };
   try {
     es = new EventSource(`/api/run/${runId}/stream`);
     es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (e) { console.warn('bad event', m.data); } };
-    es.onerror = () => { if (!finished) { es.close(); startPolling(); } };
+    es.onerror = () => { if (finished) return; es.close(); if (ended && !acting) stop(); else startPolling(); };
   } catch (e) { startPolling(); }
   return () => { finished = true; es && es.close(); clearInterval(poll); };
 }
@@ -596,6 +607,7 @@ function onEvent(run, ev) {
     }
     case 'stage.started': activateStage(run, d.stage); break;
     case 'agent.started': {
+      if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, 'Agent started'); break; }
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
       activateStage(run, a.st.name);
@@ -611,6 +623,7 @@ function onEvent(run, ev) {
       break;
     }
     case 'agent.step': {
+      if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, d.text); break; }
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.step' === 'agent.answer' || 'agent.step' === 'agent.error') clearCheckpoint(run, d.source); break; }
       if (a.status === 'queued') setStatus(run, a, 'working');
@@ -650,6 +663,15 @@ function onEvent(run, ev) {
       break;
     }
     case 'synthesis': renderResults(run, d); break;
+    case 'act.proposed': renderActs(run, d.actions || []); break;
+    case 'calendar.slots': actSlots(run, d); break;
+    case 'act.approved': actState(run, d.id, 'working'); break;
+    case 'act.declined': actState(run, d.id, 'declined'); break;
+    case 'act.ready': actReady(run, d); break;
+    case 'act.sent': actSent(run, d); break;
+    case 'act.done': actState(run, d.id, 'done'); break;
+    case 'act.error': actState(run, d.id, 'error', d.error); break;
+    case 'act.closed': { const p = run.els.actsEl && run.els.actsEl.querySelector('[data-slot=act]'); if (p) p.dataset.state = 'closed'; break; }
     case 'run.done': {
       run.done = true;
       clearInterval(timerInt);
@@ -800,6 +822,109 @@ function renderScoreboard(run, sb) {
   let slot = run.els.results.querySelector('.scoreboard-slot');
   if (!slot) { slot = h('div', { class: 'scoreboard-slot', 'data-slot': 'scoreboard' }); run.els.results.append(slot); }
   slot.replaceChildren(el);
+}
+
+// ---------------------------------------------------------------- act stage: approve, then a final Send per action
+async function actCall(run, id, verb) {
+  if (MOCK) return mock.act(run.id, id, verb);
+  return api('POST', `/api/run/${run.id}/act/${encodeURIComponent(id)}/${verb}`, {});
+}
+
+function renderActs(run, actions) {
+  run.acts = new Map();
+  const list = h('div', { class: 'act-list' });
+  const el = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
+    h('div', { class: 'eyebrow' }, 'Next steps'), h('h2', {}, 'Want us to take it from here?'),
+    h('p', { class: 'sub' }, 'Nothing happens until you approve it, and nothing is sent until you press Send.'), list);
+  actions.forEach((x) => {
+    const body = h('div', { class: 'act-body' });
+    const btns = h('div', { class: 'act-buttons' });
+    const card = h('article', { class: 'act-card', 'data-id': x.id, 'data-kind': x.kind || '', 'data-state': 'proposed' },
+      h('div', { class: 'act-top' }, h('h3', {}, x.title || x.id), h('span', { class: 'pill proposed', 'data-state': 'proposed' }, 'proposed')),
+      x.detail && h('div', { class: 'act-detail' }, x.detail),
+      body, btns);
+    const c = { ...x, card, body, btns, pill: card.querySelector('.pill'), stepEl: null, shotTimer: null, state: 'proposed' };
+    run.acts.set(x.id, c);
+    if (run.slots && c.kind === 'calendar') showSlots(c, run.slots);
+    setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
+    list.append(card);
+  });
+  if (!run.els.actsEl) { run.els.actsEl = h('div', { class: 'acts-slot' }); run.els.results.append(run.els.actsEl); }
+  run.els.actsEl.replaceChildren(el);
+}
+
+function setButtons(run, c, defs) {
+  c.btns.replaceChildren(...defs.map(([label, verb, kind]) => h('button', {
+    class: 'act-btn ' + kind, 'data-verb': verb,
+    onclick: async () => {
+      c.btns.querySelectorAll('button').forEach((b) => (b.disabled = true));
+      try {
+        await actCall(run, c.id, verb);
+        if (verb === 'approve' && c.state === 'proposed') actState(run, c.id, 'working');
+        if (verb === 'decline') actState(run, c.id, 'declined');
+        if (verb === 'send' && c.state === 'ready') { actState(run, c.id, 'sending'); }
+      } catch (e) { toast('That didn’t go through.'); c.btns.querySelectorAll('button').forEach((b) => (b.disabled = false)); }
+    },
+  }, label)));
+}
+
+const ACT_LABEL = { proposed: 'proposed', working: 'working', ready: 'ready to send', sending: 'sending', sent: 'sent', done: 'done', declined: 'not sent', error: 'error' };
+
+function actState(run, id, state, err) {
+  const c = run.acts && run.acts.get(id);
+  if (!c) return;
+  if (state === 'done' && c.state === 'sent') state = 'sent';           // keep "Sent ✓" visible
+  if ((c.state === 'declined' || c.state === 'sent') && state === 'working') return;
+  c.state = state;
+  c.card.dataset.state = state;
+  c.pill.className = 'pill ' + state; c.pill.dataset.state = state; c.pill.textContent = ACT_LABEL[state] || state;
+  if (state !== 'ready') { clearInterval(c.shotTimer); }
+  if (state === 'working') { c.btns.replaceChildren(); if (!c.stepEl && c.kind !== 'calendar') { c.stepEl = h('div', { class: 'act-step' }, 'Starting…'); c.body.append(c.stepEl); } }
+  if (state === 'sending') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Sending…'));
+  if (state === 'declined') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Not sent'));
+  if (state === 'done') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Done ✓'));
+  if (state === 'error') c.btns.replaceChildren(h('span', { class: 'act-note act-error' }, err || 'Something went wrong'));
+}
+
+function actStep(run, id, text) {
+  const c = run.acts.get(id);
+  if (c.state === 'proposed') actState(run, id, 'working');
+  if (!c.stepEl) { c.stepEl = h('div', { class: 'act-step' }); c.body.append(c.stepEl); }
+  c.stepEl.textContent = text || '';
+  c.stepEl.classList.remove('flash'); void c.stepEl.offsetWidth; c.stepEl.classList.add('flash');
+}
+
+function showSlots(c, d) {
+  c.body.querySelector('.act-slots')?.remove();
+  const slots = d.slots || [];
+  c.body.prepend(h('div', { class: 'act-slots', 'data-source': d.source || '' },
+    h('ul', {}, slots.map((x) => h('li', { class: 'slot' }, x.label || [x.start, x.end].filter(Boolean).join(' – ')))),
+    !slots.length && h('div', { class: 'act-note' }, 'No free times found'),
+    d.note && h('div', { class: 'act-note' }, d.note)));
+}
+
+function actSlots(run, d) {
+  run.slots = d;
+  if (run.acts) run.acts.forEach((c) => { if (c.kind === 'calendar') showSlots(c, d); });
+}
+
+function actReady(run, d) {
+  const c = run.acts && run.acts.get(d.id);
+  if (!c) return;
+  actState(run, d.id, 'ready');
+  c.body.querySelector('.act-ready')?.remove();
+  const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
+  const img = h('img', { class: 'act-shot', alt: 'The filled form', src: d.shot ? fresh() : null, hidden: !d.shot });
+  c.body.append(h('div', { class: 'act-ready' }, img, d.summary && h('div', { class: 'act-summary' }, d.summary)));
+  if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
+  setButtons(run, c, [['Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
+}
+
+function actSent(run, d) {
+  const c = run.acts && run.acts.get(d.id);
+  if (!c) return;
+  actState(run, d.id, 'sent');
+  c.btns.replaceChildren(h('span', { class: 'act-sent' }, 'Sent ✓'), d.confirmation && h('div', { class: 'act-confirmation' }, d.confirmation));
 }
 
 // ---------------------------------------------------------------- replay key
