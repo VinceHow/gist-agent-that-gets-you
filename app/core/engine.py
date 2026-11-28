@@ -1,0 +1,303 @@
+"""The intent engine: invites the user one question at a time, then plays their intent back in plain words.
+
+Domain-free. Every dimension, option, bound and wording seed comes from the pack; the model only chooses which
+missing dimension to ask next and how to word it. Any model failure falls back to the pack's scripted invitations.
+"""
+from __future__ import annotations
+import asyncio, json
+
+from app.core.guardrails import rules_for
+from app.core.intent import Intent
+from app.core.model import call_model
+
+INVITE_TIMEOUT = 8
+PLAYBACK_TIMEOUT = 12
+EDITABLE = ("priorities", "deal_breakers", "trade_offs", "may_do_alone", "must_ask_first")
+EDITED_KEY = "_edited"                       # values key listing fields the user rewrote on the playback screen
+KIND_WIDGET = {"number": "slider", "place": "map_pin", "rank": "rank", "bool": "toggle_set", "text": "text"}
+
+
+# ---------- small helpers ----------
+
+def _fmt(value, unit: str = "") -> str:
+    if isinstance(value, dict):
+        value = value.get("label") or value.get("name") or value.get("text") or json.dumps(value)
+    if isinstance(value, (list, tuple)):
+        return ", ".join(_fmt(v) for v in value) or "none"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        n = int(value) if float(value).is_integer() else value
+        s = f"{n:,}" if isinstance(n, int) and abs(n) >= 10000 else str(n)
+        if unit and len(unit) == 1 and not unit.isalpha():
+            return f"{unit}{s}"
+        return f"{s} {unit}".strip()
+    return str(value)
+
+
+def _scripted_dims(pack) -> list[str]:
+    seen = []
+    for inv in pack.scripted:
+        if inv["dimension"] not in seen:
+            seen.append(inv["dimension"])
+    return seen
+
+
+def _answered(intent: Intent) -> set[str]:
+    return {k for k in intent.values if not k.startswith("_")}
+
+
+def _widgets_for(dim, scripted: dict | None) -> list[str]:
+    out = []
+    for w in (scripted or {}).get("widget"), dim.hint, KIND_WIDGET.get(dim.kind):
+        if w and w not in out:
+            out.append(w)
+    if dim.kind == "choice":
+        for w in ("this_or_that", "choice") if len(dim.options) == 2 else ("choice",):
+            if w not in out:
+                out.append(w)
+    if dim.kind == "text" and dim.options and "toggle_set" not in out:
+        out.append("toggle_set")
+    return out
+
+
+def _base_invitation(pack, dim_id: str) -> dict:
+    """The pack's own invitation for a dimension: scripted if there is one, else built from the dimension."""
+    for inv in pack.scripted:
+        if inv["dimension"] == dim_id:
+            return dict(inv)
+    dim = pack.dimension(dim_id)
+    inv = {"id": f"q-{dim_id}", "widget": _widgets_for(dim, None)[0], "dimension": dim_id,
+           "prompt": dim.label, "why": ""}
+    if dim.options:
+        inv["options"] = list(dim.options)
+    for k in ("min", "max"):
+        if getattr(dim, k) is not None:
+            inv[k] = getattr(dim, k)
+    if dim.unit:
+        inv["unit"] = dim.unit
+    return inv
+
+
+def _answers_text(pack, intent: Intent) -> str:
+    lines = []
+    for d in pack.dimensions:
+        if d.id in intent.values:
+            lines.append(f"- {d.label}: {_fmt(intent.values[d.id], d.unit)}")
+    return "\n".join(lines) or "- (nothing yet)"
+
+
+# ---------- deriving the structured intent from answers ----------
+
+def derive(pack, intent: Intent) -> Intent:
+    """Fill priorities, deal-breakers and trade-offs from the answers. Fields the user edited are left alone."""
+    edited = set(intent.values.get(EDITED_KEY) or [])
+    pri, breakers, trades = [], [], []
+    for d in pack.dimensions:
+        if d.id not in intent.values:
+            continue
+        v = intent.values[d.id]
+        if d.kind == "rank" and isinstance(v, list):
+            pri = [_fmt(x) for x in v]
+        elif d.id == "deal_breakers" or (d.hint == "toggle_set" and d.kind == "text"):
+            items = v if isinstance(v, list) else [v] if v else []
+            breakers += [f"No: {_fmt(x)}" for x in items]
+        elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
+            other = d.options[1 - d.options.index(v)]
+            trades.append(f"{d.label}: {v} over {other}")
+        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)):
+            breakers.append(f"{d.label}: no more than {_fmt(v, d.unit)}")
+    if "priorities" not in edited:
+        intent.priorities = pri
+    if "deal_breakers" not in edited:
+        intent.deal_breakers = breakers
+    if "trade_offs" not in edited:
+        intent.trade_offs = trades
+    if "may_do_alone" not in edited:
+        intent.may_do_alone = _may_do_alone(pack)
+    if "must_ask_first" not in edited:
+        intent.must_ask_first = _must_ask_first(pack, intent)
+    return intent
+
+
+def _may_do_alone(pack) -> list[str]:
+    lenses = [s.get("lens") or s.get("name") for s in pack.sources if s.get("stage") != "check"]
+    out = [f"Search and compare across sites ({', '.join(lenses)})" if lenses else "Search and compare across sites",
+           "Shortlist and rank against your priorities",
+           "Draft messages for you to read before anything is sent"]
+    return out
+
+
+def _must_ask_first(pack, intent: Intent) -> list[str]:
+    out = [r[len("Never: "):][0].upper() + r[len("Never: ") + 1:].rstrip(".") for r in rules_for(pack)
+           if r.startswith("Never: ")]
+    out.append("Pay, sign, or submit your personal details anywhere")
+    limits = [f"{d.label} ({_fmt(intent.values[d.id], d.unit)})" for d in pack.dimensions
+              if d.kind == "number" and d.id in intent.values and isinstance(intent.values[d.id], (int, float))]
+    if limits:
+        out.append("Going past your limits: " + "; ".join(limits))
+    return out
+
+
+# ---------- seams ----------
+
+def progress(pack, intent: Intent) -> dict:
+    dims = _scripted_dims(pack)
+    return {"asked": sum(1 for d in dims if d in intent.values), "total": len(dims)}
+
+
+def fallback_invitation(pack, intent: Intent) -> dict | None:
+    done = _answered(intent)
+    for inv in pack.scripted:
+        if inv["dimension"] not in done:
+            return dict(inv)
+    return None
+
+
+INVITE_SYSTEM = """You help someone tell an agent what they really want. You never show a blank chat box:
+you ask one warm, specific question at a time, using a small interactive widget.
+Pick the ONE unanswered dimension that matters most next, given what they have said so far.
+Word a short prompt (one sentence, under 20 words) that speaks to them by name where natural and refers to what
+they already said when you can. Then a one-line "why" (under 18 words) saying how the answer changes the search.
+Never invent options, numbers or limits: the widget's options and bounds are fixed. Plain English, no jargon."""
+
+
+async def next_invitation(pack, intent: Intent) -> dict | None:
+    derive(pack, intent)
+    done = _answered(intent)
+    missing = [d for d in _scripted_dims(pack) if d not in done]
+    if not missing:
+        return None
+    fallback = fallback_invitation(pack, intent)
+    allowed = {}
+    for dim_id in missing:
+        dim = pack.dimension(dim_id)
+        if dim:
+            allowed[dim_id] = _widgets_for(dim, _base_invitation(pack, dim_id))
+    if not allowed:
+        return fallback
+    cands = []
+    for dim_id, widgets in allowed.items():
+        d = pack.dimension(dim_id)
+        base = _base_invitation(pack, dim_id)
+        c = {"dimension": dim_id, "label": d.label, "widgets": widgets, "seed_prompt": base.get("prompt", ""),
+             "seed_why": base.get("why", "")}
+        if d.options:
+            c["options"] = d.options
+        cands.append(c)
+    user = (f"Their goal: {pack.goal}\nWho they are: {pack.persona.get('name', '')}. "
+            f"{pack.persona.get('situation', '')}\n\nWhat they've told us so far:\n{_answers_text(pack, intent)}\n\n"
+            f"Unanswered dimensions you can ask about (pick one, use one of its widgets):\n"
+            f"{json.dumps(cands, ensure_ascii=False, indent=1)}")
+    schema = {"type": "object", "properties": {
+        "dimension": {"type": "string", "enum": list(allowed)},
+        "widget": {"type": "string", "enum": sorted({w for ws in allowed.values() for w in ws})},
+        "prompt": {"type": "string"}, "why": {"type": "string"}},
+        "required": ["dimension", "widget", "prompt", "why"]}
+    try:
+        out = await asyncio.wait_for(call_model(INVITE_SYSTEM, user, schema, model="haiku",
+                                                timeout=INVITE_TIMEOUT), INVITE_TIMEOUT)
+        dim_id, widget = out.get("dimension"), out.get("widget")
+        prompt, why = str(out.get("prompt", "")).strip(), str(out.get("why", "")).strip()
+        if dim_id not in allowed or widget not in allowed[dim_id] or len(prompt) < 8 or len(why) < 8:
+            return fallback
+        inv = _base_invitation(pack, dim_id)
+        if widget != inv.get("widget"):
+            dim = pack.dimension(dim_id)
+            needs_options = widget in ("this_or_that", "choice", "rank", "toggle_set")
+            if needs_options and not inv.get("options") and not dim.options:
+                return fallback
+            if widget == "slider" and (dim.min is None and inv.get("min") is None):
+                return fallback
+            if needs_options and not inv.get("options"):
+                inv["options"] = list(dim.options)
+        inv.update(widget=widget, prompt=prompt, why=why)
+        return inv
+    except Exception:
+        return fallback
+
+
+def intent_text(pack, intent: Intent) -> str:
+    derive(pack, intent)
+    lines = [f"Goal: {pack.goal}"]
+    if intent.priorities:
+        lines.append("What matters most, in order: " + "; ".join(f"{i}. {p}" for i, p in
+                                                                enumerate(intent.priorities, 1)))
+    if intent.deal_breakers:
+        lines.append("Deal-breakers (drop anything that breaks one): " + "; ".join(intent.deal_breakers))
+    if intent.trade_offs:
+        lines.append("Trade-offs they'd make: " + "; ".join(intent.trade_offs))
+    vals = [f"{d.label}: {_fmt(intent.values[d.id], d.unit)}" for d in pack.dimensions
+            if d.id in intent.values and d.kind != "rank"]
+    if vals:
+        lines.append("Their answers: " + "; ".join(vals))
+    if intent.must_ask_first:
+        lines.append("Ask before: " + "; ".join(intent.must_ask_first))
+    if intent.notes:
+        lines.append("Notes: " + intent.notes)
+    return "\n".join(lines)
+
+
+def apply_edits(intent: Intent, edits: dict | None) -> Intent:
+    if not edits:
+        return intent
+    edited = set(intent.values.get(EDITED_KEY) or [])
+    for field, val in edits.items():
+        if field in EDITABLE:
+            items = val if isinstance(val, list) else [val]
+            setattr(intent, field, [str(x).strip() for x in items if str(x).strip()])
+            edited.add(field)
+        elif field == "notes":
+            intent.notes = " ".join(val) if isinstance(val, list) else str(val)
+    if edited:
+        intent.values[EDITED_KEY] = sorted(edited)
+    return intent
+
+
+PLAYBACK_SYSTEM = """You play someone's intent back to them on one screen before an agent goes to work for them.
+Warm, plain English, short lines. Quote their own answers. Never add wishes they didn't express.
+headline: one sentence (under 14 words) capturing what they're after.
+summary: two sentences max.
+priorities: their ranked priorities in order, each a short line.
+deal_breakers: each hard no as a short line.
+trade_offs: each trade-off as "X over Y" in their words, short lines."""
+
+
+def fallback_playback(pack, intent: Intent) -> dict:
+    derive(pack, intent)
+    who = pack.persona.get("name", "you")
+    top = intent.priorities[0] if intent.priorities else None
+    headline = f"{pack.title}, with {top.lower()} first" if top else pack.title
+    summary = f"{who}: {pack.goal}"
+    if intent.trade_offs:
+        summary += f" You'd take {intent.trade_offs[0].split(': ', 1)[-1]}."
+    return {"headline": headline, "summary": summary, "priorities": list(intent.priorities),
+            "deal_breakers": list(intent.deal_breakers), "trade_offs": list(intent.trade_offs),
+            "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
+
+
+async def playback(pack, intent: Intent) -> dict:
+    base = fallback_playback(pack, intent)
+    edited = set(intent.values.get(EDITED_KEY) or [])
+    user = (f"Goal: {pack.goal}\nWho: {pack.persona.get('name', '')}. {pack.persona.get('situation', '')}\n\n"
+            f"Their answers:\n{_answers_text(pack, intent)}\n\nStructured:\n"
+            f"priorities (in order): {intent.priorities}\ndeal_breakers: {intent.deal_breakers}\n"
+            f"trade_offs: {intent.trade_offs}")
+    lst = {"type": "array", "items": {"type": "string"}}
+    schema = {"type": "object", "properties": {"headline": {"type": "string"}, "summary": {"type": "string"},
+                                               "priorities": lst, "deal_breakers": lst, "trade_offs": lst},
+              "required": ["headline", "summary", "priorities", "deal_breakers", "trade_offs"]}
+    try:
+        out = await asyncio.wait_for(call_model(PLAYBACK_SYSTEM, user, schema, model="haiku",
+                                                timeout=PLAYBACK_TIMEOUT), PLAYBACK_TIMEOUT)
+        if len(str(out.get("headline", "")).strip()) < 8 or len(str(out.get("summary", "")).strip()) < 12:
+            return base
+        res = dict(base, headline=str(out["headline"]).strip(), summary=str(out["summary"]).strip())
+        for k in ("priorities", "deal_breakers", "trade_offs"):
+            got = [str(x).strip() for x in out.get(k) or [] if str(x).strip()]
+            # keep the model's wording only if it kept every item; edited fields always show the user's words
+            if k not in edited and len(got) == len(base[k]):
+                res[k] = got
+        return res
+    except Exception:
+        return base
