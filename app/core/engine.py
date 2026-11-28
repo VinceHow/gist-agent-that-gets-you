@@ -382,8 +382,77 @@ async def next_invitation(pack, intent: Intent) -> dict | None:
         return fallback
 
 
+# ---------- the shortlist's key facts follow what this person cares about ----------
+
+_STOPW = {"with", "near", "good", "more", "less", "than", "that", "have", "from", "your", "nearby", "short", "real"}
+
+
+def _words(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", str(text).lower()) if w not in _STOPW}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_")[:30] or "fact"
+
+
+def tailor(pack, intent: Intent) -> None:
+    """Rebuild the shortlist's key facts from the confirmed brief: the price first, then their top three
+    priorities, then their must-haves, each a fact the listing agents are asked to return. Keeps the plan's own
+    facts after those (up to six in all). Leaves everything as planned when nothing maps. Safe to call again."""
+    if not getattr(pack, "_orig_glance", None):
+        pack._orig_glance = [dict(g) for g in (pack.glance or [])]
+        pack._orig_tasks = {s.get("id"): s.get("task", "") for s in pack.sources}
+    orig = [dict(g) for g in pack._orig_glance]
+    wanted = list(intent.priorities[:3])
+    for d in pack.dimensions:
+        wanted += [str(m) for m in intent.values.get(f"{d.id}_musts") or []]
+    if not wanted:
+        pack.glance = orig
+        return
+
+    def match(label):
+        w = _words(label)
+        return next((g for g in orig if w and w & _words(f"{g.get('key', '')} {g.get('label', '')}")), None)
+
+    money = next((g for g in orig if g.get("kind") == "money"), None)
+    if money is None and any(d.kind == "number" and d.unit and len(d.unit) == 1 and not d.unit.isalpha()
+                             for d in pack.dimensions):
+        money = {"key": "price", "label": "Price", "from": "listing", "kind": "money"}
+    out = [money] if money else []
+    musts = set(wanted[len(intent.priorities[:3]):])
+    for label in wanted:
+        g = match(label) or {"key": _slug(label), "label": label, "from": "listing",
+                             "kind": "yesno" if label in musts else "text",
+                             **({"words": sorted(_words(label))[:2] or [_slug(label)]} if label in musts else {})}
+        if all(g["key"] != x["key"] for x in out):
+            out.append(g)
+    for g in orig:
+        if len(out) >= 6:
+            break
+        if all(g["key"] != x["key"] for x in out):
+            out.append(g)
+    pack.glance = out[:6]
+    new = [g for g in pack.glance if g.get("from") == "listing" and all(g["key"] != o["key"] for o in orig)]
+    for src in pack.sources:
+        base = pack._orig_tasks.get(src.get("id"), src.get("task", ""))
+        if src.get("stage") in ("listing", "check") and new:
+            src["task"] = base + (" Also put these in facts, using exactly these keys: "
+                                  + "; ".join(f'{g["key"]} ({g["label"]})' for g in new)
+                                  + '. Write "unknown" when the page doesn\'t say.')
+        else:
+            src["task"] = base
+    facts = (((pack.result_schema or {}).get("properties", {}).get("findings", {}).get("items", {})
+              .get("properties", {})).get("facts"))
+    if isinstance(facts, dict):
+        facts.setdefault("properties", {}).update({g["key"]: {"type": "string"} for g in new})
+
+
 def intent_text(pack, intent: Intent) -> str:
     derive(pack, intent)
+    try:
+        tailor(pack, intent)
+    except Exception:
+        pass
     lines = [f"Goal: {pack.goal}"]
     if intent.priorities:
         lines.append("What matters most, in order: " + "; ".join(f"{i}. {p}" for i, p in

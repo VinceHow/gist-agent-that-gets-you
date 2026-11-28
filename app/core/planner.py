@@ -25,6 +25,8 @@ RUN_PLACEHOLDERS = {"intent", "guardrails", "candidates", "candidate", "areas", 
                     "city", "goal"}
 ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email", "contact_phone", "url",
                     "listing_url", "city"}
+PHOTO_ASK = (" Put the listing's main photo image address in facts.photo: the https URL of the first gallery image "
+             "(ending in .jpg/.jpeg/.png/.webp, or from the site's image CDN), never a page link.")
 TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
                     r"get the keys|need it by|in time for)\b")
 WHEN_CHOICES = ["As soon as possible", "Within a month", "1–3 months", "3–6 months", "Flexible"]   # the widget's own
@@ -431,14 +433,16 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                             f"as the page shows it, with its currency symbol.")
     listing_keys = [g for g in glance if g["from"] == "listing"]
     result_schema = copy.deepcopy(RESULT_SCHEMA)
-    if listing_keys:
-        result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {
-            "type": "object", "properties": {g["key"]: {"type": "string"} for g in listing_keys}}
-        ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
-        for src in sources:
-            if src["stage"] in ("listing", "check"):
+    fact_keys = {g["key"]: {"type": "string"} for g in listing_keys}
+    fact_keys["photo"] = {"type": "string"}
+    result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {"type": "object", "properties": fact_keys}
+    ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
+    for src in sources:
+        if src["stage"] in ("listing", "check"):
+            if ask:
                 src["task"] += (f" For each result give the page link as url and put these in facts, using exactly "
                                 f"these keys: {ask}. Write \"unknown\" when the page doesn't say.")
+            src["task"] += PHOTO_ASK
 
     a = raw.get("act") or {}
     act, actions = {}, []
@@ -567,12 +571,15 @@ def generic_plan(goal: str) -> Pack:
 # ---------- the seam ----------
 
 async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None,
-                       memory: list[str] | None = None) -> Pack:
+                       memory: list[str] | None = None, recipes: list[dict] | None = None) -> Pack:
     budget = {**DEFAULT_BUDGET, **(budget or {})}
     memory = [str(m).strip() for m in memory or [] if str(m).strip()]
     user = (f"Their goal, in their words: {goal}\n"
             + ("What we know about this person from before (use it: questions it answers become quick "
                "confirmations, and it can shape the lenses): " + " ".join(memory) + "\n" if memory else "")
+            + ("Past journeys like this one (reuse the questions and fields that fit, keep sites whose agents "
+               "answered, drop sites that failed): "
+               + json.dumps((recipes or [])[:3], ensure_ascii=False, default=str)[:3000] + "\n" if recipes else "")
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()
