@@ -68,7 +68,7 @@ def _limits(pack, intent: Intent) -> list[dict]:
 def _breaker_words(pack, intent: Intent) -> list[str]:
     out = []
     for d in pack.dimensions:
-        if d.id == "deal_breakers" or (d.hint == "toggle_set" and d.kind == "text"):
+        if d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
             v = intent.values.get(d.id)
             out += [str(x) for x in (v if isinstance(v, list) else [v] if v else [])]
     return out
