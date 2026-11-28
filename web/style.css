@@ -538,6 +538,7 @@ a.glance-item:hover { background: var(--accent-soft); }
 .ac-middle { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ac-middle .act-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ac-middle .act-step { font-size: 14px; color: var(--ink-2); }
+.ac-middle .ac-live { font-size: 13px; color: var(--ink-2); text-decoration: underline; margin-left: auto; }
 .ac-mail { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .ac-mail-empty { color: var(--muted); font-size: 14px; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; }
 .ac-to span, .ac-details span { color: var(--muted); }
