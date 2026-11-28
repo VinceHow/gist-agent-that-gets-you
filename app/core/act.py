@@ -27,6 +27,9 @@ RESULT_SCHEMA = {"type": "object", "properties": {"sent": {"type": "boolean"}, "
                  "required": ["sent"]}
 
 
+TERMINAL = {"done", "sent", "declined", "error"}
+
+
 @dataclass
 class Action:
     id: str
@@ -49,6 +52,7 @@ class ActState:
     slots: list = field(default_factory=list)
     tasks: set = field(default_factory=set)
     closed: bool = False
+    calendar_done: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 ACTS: dict[str, ActState] = {}
@@ -117,11 +121,54 @@ def _bg(st: ActState, coro) -> None:
     t.add_done_callback(st.tasks.discard)
 
 
+def approve_all(run_id: str) -> dict:
+    """Approve every proposed action, the calendar first. Each request still waits for its own Send."""
+    st = ACTS.get(run_id)
+    if not st:
+        raise KeyError(run_id)
+    for x in sorted(st.actions.values(), key=lambda x: x.kind != "calendar"):
+        if x.status == "proposed":
+            approve(run_id, x.id)
+    return {x.id: x.status for x in st.actions.values()}
+
+
+_CONTACT = re.compile(r"name|e-?mail|phone|tel|mobile", re.I)
+_MESSAGE = re.compile(r"message|comment|enquir|question|note|details", re.I)
+_TICK = {"true", "false", "yes", "no", "checked", "unchecked", "ticked", "unticked", "on", "off", "selected"}
+
+
+def _sentence(text: str, limit: int = 160) -> str:
+    t = " ".join(str(text or "").split())
+    m = re.match(r"(.+?[.!?])(\s|$)", t)
+    t = m.group(1) if m else t
+    return t if len(t) <= limit else t[: limit - 1].rstrip() + "…"
+
+
+def ready_card(ev: dict, our_message: str = "") -> dict:
+    """What the Send card shows: who it goes to, the message, the contact details, one sentence of summary."""
+    fields = ev.get("fields") if isinstance(ev.get("fields"), dict) else {}
+    details, message = [], ""
+    for k, v in fields.items():
+        if isinstance(v, bool) or v is None or str(v).strip().lower() in _TICK:
+            continue   # tick boxes and switches are not worth a line
+        label, value = str(k).strip(), str(v).strip()
+        if not value:
+            continue
+        if _MESSAGE.search(label) and len(value) > len(message):
+            message = value
+        elif _CONTACT.search(label):
+            details.append({"label": label[:40], "value": value[:120]})
+    return {"to": str(ev.get("recipient") or "").strip()[:80], "message": (message or our_message)[:1200],
+            "details": details[:6], "summary": _sentence(ev.get("question", "")),
+            "button": ev.get("button", ""), "fields": fields}
+
+
 def approve(run_id: str, act_id: str) -> dict:
     st, a = _get(run_id, act_id)
     if a.status != "proposed":
         return {"status": a.status}
     a.status = "running"
+    events.PRIVATE_SOURCES.add(a.id)   # its steps may carry the person's details
     log_event(run_id, "act.approved", {"id": a.id})
     _bg(st, _run_action(run_id, st, a))
     return {"status": a.status}
@@ -163,6 +210,14 @@ async def reply(run_id: str, source: str, text: str) -> bool:
     return True
 
 
+def shots_of(run_id: str, act_id: str) -> list[str]:
+    try:
+        _, a = _get(run_id, act_id)
+    except KeyError:
+        return []
+    return list(getattr(a.run, "shots", None) or [])
+
+
 def latest_shot(run_id: str, act_id: str) -> str | None:
     try:
         _, a = _get(run_id, act_id)
@@ -172,7 +227,6 @@ def latest_shot(run_id: str, act_id: str) -> str | None:
     return shots[-1] if shots else None
 
 
-TERMINAL = {"done", "sent", "declined", "error"}
 
 
 def _maybe_close(run_id: str, st: ActState) -> None:
@@ -191,14 +245,23 @@ async def _run_action(run_id: str, st: ActState, a: Action) -> None:
             raise RuntimeError(f"unknown action kind {a.kind}")
     except Exception as exc:
         a.status = "error"
-        log_event(run_id, "act.error", {"id": a.id, "error": events.scrub(str(exc))[:200]})
+        log_event(run_id, "act.error", {"id": a.id, "error": events.scrub(str(exc), name_parts=True)[:200]})
     _maybe_close(run_id, st)
 
 
 async def _slots(st: ActState) -> list[dict]:
     if not st.slots:
         from app import calendar
-        st.slots = await calendar.free_slots(st.pack.act.get("slot_rules") or {})
+        rules = st.pack.act.get("slot_rules") or {}
+        cal = next((x for x in st.actions.values() if x.kind == "calendar"), None)
+        if cal is not None and cal.status != "done":
+            # the person declined (or the read failed): never read their calendar; use their saved times
+            from datetime import datetime
+            now = datetime.now(calendar.TZ)
+            st.slots = (calendar.fallback_slots(os.environ.get("GIST_FALLBACK_SLOTS", ""), rules, now)
+                        or calendar.slots_from(rules, [], now))
+        else:
+            st.slots = await calendar.free_slots(rules)
     return st.slots
 
 
@@ -211,11 +274,26 @@ async def _calendar(run_id: str, st: ActState, a: Action) -> None:
             log_event(run_id, "agent.step", {"source": a.id, "text": text})
         if needs_you:
             log_event(run_id, "calendar.needs_you", {"id": a.id, "message": calendar.NEEDS_YOU})
-    st.slots = await calendar.free_slots(st.pack.act.get("slot_rules") or {}, on_step=on_step)
-    slots = st.slots
-    log_event(run_id, "calendar.slots", {"slots": slots, "source": calendar.LAST_SOURCE, "note": calendar.LAST_NOTE})
-    a.status = "done"
-    log_event(run_id, "act.done", {"id": a.id})
+    try:
+        st.slots = await calendar.free_slots(st.pack.act.get("slot_rules") or {}, on_step=on_step)
+        slots = st.slots
+        log_event(run_id, "calendar.slots", {"slots": slots, "source": calendar.LAST_SOURCE,
+                                             "note": calendar.LAST_NOTE})
+        a.status = "done"
+        log_event(run_id, "act.done", {"id": a.id})
+    finally:
+        st.calendar_done.set()
+
+
+async def _calendar_first(run_id: str, st: ActState) -> None:
+    """Requests quote real free times: the calendar action runs (and finishes) before any form is filled."""
+    cal = next((x for x in st.actions.values() if x.kind == "calendar"), None)
+    if cal is None:
+        return
+    if cal.status == "proposed":
+        approve(run_id, cal.id)
+    if cal.status not in TERMINAL:
+        await st.calendar_done.wait()
 
 
 def _slot_words(slots: list[dict]) -> str:
@@ -256,6 +334,7 @@ async def _book(run_id: str, st: ActState, a: Action) -> None:
     who = contact()
     if not all(who.values()):
         raise RuntimeError("contact details are not set (GIST_CONTACT_NAME, _EMAIL, _PHONE in .env.local)")
+    await _calendar_first(run_id, st)
     slots = await _slots(st)
     ctx = {**a.pick, **who, "slots": _slot_words(slots)}
     ctx["message"] = _fill(a.spec.get("message", ""), ctx)
@@ -283,8 +362,7 @@ async def _book(run_id: str, st: ActState, a: Action) -> None:
         elif ev["kind"] == "ask" and not approved:
             a.status = "ready"
             log_event(run_id, "act.ready", {"id": a.id, "shot": f"/api/run/{run_id}/act/{a.id}/shot",
-                                            "summary": ev.get("question", ""), "button": ev.get("button", ""),
-                                            "fields": ev.get("fields") or {}})
+                                            **ready_card(ev, ctx.get("message", ""))})
             try:
                 choice = await asyncio.wait_for(a.decision.get(), SEND_WAIT)
             except asyncio.TimeoutError:

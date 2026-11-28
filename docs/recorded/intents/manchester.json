@@ -1,0 +1,45 @@
+{
+ "pack": "house",
+ "values": {
+  "budget": 400000,
+  "work": "Manchester Piccadilly station",
+  "commute_max": 35,
+  "priorities": [
+   "Good primary school",
+   "Short commute",
+   "A garden",
+   "Green space nearby",
+   "Local vibe",
+   "More bedrooms"
+  ],
+  "garden_vs_bedroom": "A real garden",
+  "vibe": "Quiet and leafy",
+  "school": "Good or Outstanding",
+  "deal_breakers": [
+   "Leasehold",
+   "On a main road"
+  ],
+  "city": "Manchester"
+ },
+ "priorities": [
+  "Good primary school",
+  "Short commute",
+  "A garden",
+  "Green space nearby",
+  "Local vibe"
+ ],
+ "deal_breakers": [
+  "No leasehold",
+  "Not on a main road",
+  "Primary school rated Good or Outstanding by Ofsted",
+  "Door-to-desk commute to Manchester Piccadilly at most 35 minutes at 8am"
+ ],
+ "trade_offs": [
+  "A real garden over a fourth bedroom"
+ ],
+ "may_do_alone": [],
+ "must_ask_first": [],
+ "answers": [],
+ "notes": "Moving from London to Manchester, baby on the way. Want quiet and leafy.",
+ "goal": "We're moving from London to Manchester for Tom's new job, baby on the way, need a house, around \u00a3400k"
+}

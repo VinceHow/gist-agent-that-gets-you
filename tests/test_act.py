@@ -391,3 +391,114 @@ def test_calendar_needs_you_event_and_email_scrubbed(client, me, monkeypatch):  
     assert any(e["type"] == "agent.step" and e["data"]["source"] == "calendar" for e in evs)
     events.log_event(run, "agent.step", {"source": "calendar", "text": "typed zed.sentinel@example.invalid"})
     assert "zed.sentinel@example.invalid" not in (events.RUNS / f"{run}.jsonl").read_text()
+
+
+# ---------- fixes from the first real request ----------
+def test_scrub_hides_name_parts_and_phone_spacings(monkeypatch):
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Zed Sentinelson")
+    monkeypatch.setenv("GIST_CONTACT_PHONE", "+44 7700 900123")
+    for text in ['"First name": "Zed"', "Last name: sentinelson", "SENTINELSON, Zed", "call 07700 900123",
+                 "call 07700900123", "tel +447700900123", "(0)7700-900-123"]:
+        out = events.scrub(text, name_parts=True)
+        assert "Zed" not in out and "entinelson" not in out.lower() and "900123" not in out and "900-123" not in out, out
+    assert events.scrub("Zedbra crossing") == "Zedbra crossing"   # whole words only
+
+
+def test_name_parts_masked_only_in_act_events(monkeypatch):
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Zed Sentinelson")
+    monkeypatch.setenv("GIST_CONTACT_EMAIL", "zed@example.invalid")
+    monkeypatch.setenv("GIST_CONTACT_PHONE", "07700 900123")
+    run = events.new_run()
+    research = events.log_event(run, "agent.step", {"source": "schools-1", "text": "St Zed's Primary is Outstanding"})
+    assert research["data"]["text"] == "St Zed's Primary is Outstanding"           # research keeps place names
+    full = events.log_event(run, "agent.step", {"source": "schools-1",
+                                                "text": "Zed Sentinelson, zed@example.invalid, 07700900123"})
+    assert full["data"]["text"] == "[you], [you], [you]"                            # full details: everywhere
+    events.PRIVATE_SOURCES.add("book-9")
+    for typ, data in [("agent.step", {"source": "book-9", "text": "Typing Zed into First name"}),
+                      ("act.ready", {"id": "book-9", "summary": "From Zed"}),
+                      ("agent.answer", {"source": "x", "fields": {"First name": "Zed"}}),
+                      ("calendar.slots", {"note": "Zed's calendar"})]:
+        assert "Zed" not in json.dumps(events.log_event(run, typ, data)), typ
+
+
+def test_ready_card_is_tidy_and_masked(client, me, monkeypatch):  # noqa: F811
+    ev = {"question": "The form is filled with your details. It will go to the branch.", "button": "Send email",
+          "recipient": "Bridgfords Didsbury",
+          "fields": {"First name": "Zed", "Last name": "Sentinelson", "Email": EMAIL, "Phone": PHONE,
+                     "Your message": "Hello, could we view on Tue 1 Dec?", "Send me similar homes": False,
+                     "Mortgage advice": "unticked", "Viewing preference": ""}}
+    card = act.ready_card(ev, "fallback message")
+    assert card["to"] == "Bridgfords Didsbury" and card["message"].startswith("Hello, could we view")
+    assert card["summary"] == "The form is filled with your details."
+    assert [d["label"] for d in card["details"]] == ["First name", "Last name", "Email", "Phone"]
+    run = events.new_run()
+    logged = events.log_event(run, "act.ready", {"id": "book-1", **card})
+    text = json.dumps(logged)
+    for secret in ("Zed", "Sentinelson", EMAIL, PHONE):
+        assert secret not in text
+    assert all(d["value"] == "[you]" for d in logged["data"]["details"])
+    assert act.ready_card({"fields": {}}, "our words")["message"] == "our words"
+
+
+def test_book_waits_for_the_calendar_first(client, me):  # noqa: F811
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/book-1/approve")            # the calendar was never approved
+    _wait(client, run, "act.ready", "book-1")
+    types = [(e["type"], e["data"].get("id")) for e in events.read_events(run)]
+    assert types.index(("act.approved", "calendar")) < types.index(("act.ready", "book-1"))
+    slots = next(e for e in events.read_events(run) if e["type"] == "calendar.slots")["data"]["slots"]
+    assert types.index(("calendar.slots", None)) < types.index(("act.ready", "book-1"))
+    assert slots[0]["label"] in act.ACTS[run].actions["book-1"].run.task      # the message quotes real slots
+    client.post(f"/api/run/{run}/act/book-1/decline")
+
+
+def test_declined_calendar_is_never_read(client, me, monkeypatch):  # noqa: F811
+    from app import calendar
+
+    async def must_not_run(*a, **k):
+        raise AssertionError("the calendar was read after the person declined it")
+    monkeypatch.setattr(calendar, "free_slots", must_not_run)
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00; Thu 3 Dec 18:30")
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/calendar/decline")
+    client.post(f"/api/run/{run}/act/book-1/approve")
+    _wait(client, run, "act.ready", "book-1")
+    assert "Tue 1 Dec, 18:00" in act.ACTS[run].actions["book-1"].run.task
+    client.post(f"/api/run/{run}/act/book-1/decline")
+
+
+def test_approve_all_still_needs_each_send(client, me):  # noqa: F811
+    run = _run_with_picks(2)
+    r = client.post(f"/api/run/{run}/act/approve_all")
+    assert r.status_code == 200 and set(r.json()) == {"calendar", "book-1", "book-2"}
+    _wait(client, run, "act.ready", "book-1")
+    _wait(client, run, "act.ready", "book-2")
+    assert not act.bookings()                                      # nothing sent without Send
+    assert client.post("/api/run/nope/act/approve_all").status_code == 404
+    for b in ("book-1", "book-2"):
+        client.post(f"/api/run/{run}/act/{b}/decline")
+
+
+def test_act_shot_only_passes_real_images(client, me, monkeypatch):  # noqa: F811
+    from app import shots
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/book-1/approve")
+    _wait(client, run, "act.ready", "book-1")
+    a = act.ACTS[run].actions["book-1"]
+    old, new = "https://agp.hcompany.ai/api/v1/trajectories/t/old.png", "https://agp.hcompany.ai/api/v1/trajectories/t/new.png"
+    a.run.shots = [old, new]
+    png = b"\x89PNG\r\n\x1a\n" + b"real"
+    bodies = {new: (b'{"url": "https://s3.example/x"}', "application/json"), old: (png, "image/png")}
+
+    async def fetch(u):
+        return bodies.get(u)
+    monkeypatch.setattr(shots, "_fetch", fetch)
+    monkeypatch.setenv("GIST_FAKE", "0")
+    r = client.get(f"/api/run/{run}/act/book-1/shot")
+    assert r.content == png and r.headers["content-type"] == "image/png" and r.headers["x-gist-shot"] == "real"
+    bodies[old] = (b"<html>error</html>", "image/png")             # mislabelled: still not an image
+    r = client.get(f"/api/run/{run}/act/book-1/shot")
+    assert r.content == shots.PLACEHOLDER and r.headers["x-gist-shot"] == "screenshot was not an image"
+    monkeypatch.setenv("GIST_FAKE", "1")
+    client.post(f"/api/run/{run}/act/book-1/decline")

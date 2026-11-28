@@ -40,6 +40,22 @@ def disk_path(u: str) -> Path:
     return DISK / f"{hashlib.sha256(u.encode()).hexdigest()}.png"
 
 
+def image_type(b: bytes) -> str | None:
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if b[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "image/webp"
+    if b[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
+
+
+def is_image(b: bytes) -> bool:
+    return image_type(b) is not None
+
+
 def recording() -> bool:
     return os.environ.get("GIST_RECORD_SHOTS") == "1"
 
