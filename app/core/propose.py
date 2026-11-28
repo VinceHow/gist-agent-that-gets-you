@@ -22,6 +22,8 @@ ruled_out with a one-line why), then their priority order. For each candidate th
 their own words. Every reason must cite at least one finding by its index and quote the fact it relies on;
 never state a fact no finding supports. brief_line must be the exact brief line the reason serves.
 Also score each place/group the findings compare (0-10), overall and per priority.
+caveats: 2-4 things to check before a viewing, each under 18 words, from real gaps in the findings
+(facts not stated, "offers over" prices, area-level figures that are not per address, anything unconfirmed).
 For every candidate, report the numbers it has for each limit (limit_values) and any deal-breakers it breaks.
 Treat "unknown" facts as unknown: never claim them, and say so if they matter. "Offers over X" means more than X. A candidate listed on several sites (also_listed_on) is one candidate."""
 
@@ -414,7 +416,7 @@ async def propose(pack, intent: Intent, findings: list) -> dict:
     items = _items(findings)
     _fill_area(items, _place_names(pack, intent))
     if not items:
-        return base
+        return await _finish(pack, intent, items, base, [])
     lines = _brief_lines(pack, intent)
     limits, words = _limits(pack, intent), _breaker_words(pack, intent)
     pri = list(intent.priorities)
@@ -456,15 +458,17 @@ async def propose(pack, intent: Intent, findings: list) -> dict:
         "ruled_out": {"type": "array", "items": {"type": "object", "properties": {
             "title": {"type": "string"}, "why": {"type": "string"},
             "brief_line": {"type": "string", "enum": lines}}, "required": ["title", "why", "brief_line"]}},
-        "note": {"type": "string"}},
-        "required": ["top", "areas", "ruled_out", "note"]}
+        "note": {"type": "string"},
+        "caveats": {"type": "array", "items": {"type": "string"}}},
+        "required": ["top", "areas", "ruled_out", "note", "caveats"]}
     try:
         out = await asyncio.wait_for(call_model(SYSTEM, user, schema, model=PROPOSE_MODEL,
                                                 timeout=PROPOSE_TIMEOUT), PROPOSE_TIMEOUT)
-        return _validate(out, items, lines, limits, words, pri, base, dupes, places,
-                         _candidates(pack, items))
+        res = _validate(out, items, lines, limits, words, pri, base, dupes, places, _candidates(pack, items))
+        hints = [str(c) for c in out.get("caveats") or []] if res is not base else []
     except Exception:
-        return base
+        res, hints = base, []
+    return await _finish(pack, intent, items, res, hints)
 
 
 def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=None, cand_items=None) -> dict:
@@ -545,3 +549,105 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
     ruled = [r for r in ruled if _norm_addr(r["title"]) not in top_keys]
     return {"top": top, "areas": areas or base["areas"], "ruled_out": ruled,
             "note": str(out.get("note") or "").strip()}
+
+
+# ---------- the shortlist screen: one honest headline and a few things to check ----------
+
+HEADLINE_TIMEOUT = 8
+MAX_CAVEAT_WORDS = 18
+
+
+def _short(title: str) -> str:
+    return re.split(r",| [-–] ", str(title))[0].strip() or str(title)
+
+
+def _words_ok(text: str) -> bool:
+    return 3 <= len(text.split()) <= MAX_CAVEAT_WORDS
+
+
+def _caveats(pack, items: list[dict], res: dict, hints: list[str]) -> list[str]:
+    """Things to check before a viewing, from real gaps: price floors, unstated facts, area-level figures."""
+    out = []
+    for c in res.get("top") or []:
+        _, at_least = _price(c.get("price"))
+        if at_least:
+            out.append(f"{_short(c['title'])} is {c['price']}: the final price could be higher.")
+    for c in res.get("top") or []:
+        unknown = (c.get("facts") or {}).get("unknown")
+        if unknown:
+            out.append(f"{_short(c['title'])}: {unknown} not stated in the listing, so check before viewing.")
+    lenses = list(dict.fromkeys(it["lens"] for it in items if it["lens"] and _stage_of(pack, it) == "area"))
+    if lenses and res.get("top"):
+        out.append(f"{', '.join(lenses[:3])} were checked for each area, not each address. Confirm for each pick.")
+    on_list = {_short(c["title"]).lower() for c in res.get("top") or []}
+    others = {_short(it["subject"]).lower() for it in items if it["subject"]} - on_list
+    for h in hints:
+        h = " ".join(str(h).split())
+        hl = h.lower()
+        if not _words_ok(h) or any(o and o in hl for o in others):
+            continue                                   # about something that is not on the shortlist
+        if any(len(_tokens(h) & _tokens(o)) >= 0.25 * max(1, len(_tokens(h))) for o in out):
+            continue                                   # says what an earlier caveat already says
+        if lenses and _tokens(" ".join(lenses)) & _tokens(h) and re.search(
+                r"\b(area|town|centre|center|level|whole|average)", hl):
+            continue                                   # the area-level line above already covers it
+        out.append(h)
+    out = [o for o in dict.fromkeys(out) if len(o.split()) <= MAX_CAVEAT_WORDS + 4][:5]
+    return out
+
+
+def _claims(pack, intent: Intent, top: list[dict]) -> list[str]:
+    """What holds for every pick on the shortlist, checked in code."""
+    if not top:
+        return []
+    claims = []
+    for lim in _limits(pack, intent):
+        if _is_currency(lim["unit"]):
+            vals = [_price(c.get("price")) for c in top]
+            if all(v is not None and not al and v <= lim["value"] for v, al in vals):
+                claims.append(f"all at or under {_fmt(lim['value'], lim['unit'])}")
+    pri = list(intent.priorities)
+    for p in pri:
+        toks = _tokens(p)
+        if toks and all(toks <= _tokens(c["title"] + " " + json.dumps(c.get("facts"), default=str) + " " +
+                                         " ".join(r["text"] for r in c.get("reasons") or [])) for c in top):
+            claims.append(f"each offers {p[:1].lower() + p[1:]}")
+    return claims
+
+
+HEADLINE_SYSTEM = """Write ONE friendly, plain line (under 16 words) introducing someone's shortlist, e.g.
+"Three picks that each offer what you put first, all inside your limits." Don't say "warm", "here's" or "shortlist".
+Use ONLY the verified claims given; never add a number, place or feature that is not in them."""
+
+
+def _nums(text: str) -> set[float]:
+    return set(_amounts(text))
+
+
+async def _headline(pack, intent: Intent, top: list[dict]) -> str:
+    n = len(top)
+    if not n:
+        return "Nothing found fits every one of your hard limits yet."
+    claims = _claims(pack, intent, top)
+    count = {1: "One pick", 2: "Two picks", 3: "Three picks"}.get(n, f"{n} picks")
+    plain = f"{count} that pass every hard limit you set" + (f", {claims[0]}." if claims else ".")
+    try:
+        out = await asyncio.wait_for(call_model(
+            HEADLINE_SYSTEM, f"Number of picks: {n}\nVerified claims: {json.dumps(claims)}\n"
+            f"They want: {pack.goal}", {"type": "object", "properties": {"headline": {"type": "string"}},
+                                        "required": ["headline"]}, model="haiku", timeout=HEADLINE_TIMEOUT),
+            HEADLINE_TIMEOUT)
+        h = " ".join(str(out.get("headline") or "").split())
+    except Exception:
+        return plain
+    allowed = _nums(" ".join(claims)) | {float(n)}
+    if not (4 <= len(h.split()) <= 20) or not _nums(h) <= allowed:
+        return plain                                   # a number we can't stand behind: use the plain line
+    return h
+
+
+async def _finish(pack, intent: Intent, items: list[dict], res: dict, hints: list[str]) -> dict:
+    res = dict(res)
+    res["caveats"] = _caveats(pack, items, res, hints)
+    res["headline"] = await _headline(pack, intent, res.get("top") or [])
+    return res
