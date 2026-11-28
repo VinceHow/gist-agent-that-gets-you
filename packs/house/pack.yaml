@@ -216,8 +216,8 @@ result_schema:
 glance:   # key facts on each shortlist card, read from what the agents found; unknown shows "Not found"
   - {key: price, label: Price, from: listing, kind: money}
   - {key: bedrooms, label: Bedrooms, from: listing, kind: count, words: [bed, bedroom]}
-  - {key: garden, label: Garden, from: listing, kind: yesno, words: [garden]}
-  - {key: tenure, label: Tenure, from: listing, kind: text, options: [Share of freehold, Freehold, Leasehold]}
+  - {key: garden, label: Garden, from: listing, kind: yesno, icon: outdoor, words: [garden]}
+  - {key: tenure, label: Tenure, from: listing, kind: text, icon: tenure, options: [Share of freehold, Freehold, Leasehold]}
   - {key: commute, label: Commute to Piccadilly, from: area, lens: Commute, kind: minutes}
   - {key: school, label: Best primary nearby, from: area, lens: Schools, kind: rating,
      options: [Outstanding, Good, Requires improvement, Inadequate]}

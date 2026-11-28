@@ -48,3 +48,10 @@ def test_recording_carries_glance():
     evs = [json.loads(l) for l in REC.with_suffix(".jsonl").read_text().splitlines() if l.strip()]
     top = next(e for e in evs if e["type"] == "synthesis")["data"]["top"]
     assert all(len(t.get("glance") or []) == 6 for t in top)
+
+
+def test_icon_from_pack_or_kind(found):
+    g = _g({"title": "Lily Close, Stockport SK3 8QH", "area": "Stockport",
+            "url": "https://www.rightmove.co.uk/properties/91991991#/?channel=RES_BUY"}, found)
+    specs = {s["key"]: s for s in load_pack("house").glance}
+    assert all(g[k]["icon"] == (specs[k].get("icon") or specs[k]["kind"]) for k in g)

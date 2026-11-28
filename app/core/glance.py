@@ -158,7 +158,7 @@ def glance(pack, pick: dict, findings: list[dict]) -> list[dict]:
     out = []
     for spec in getattr(pack, "glance", None) or []:
         item = {"key": spec["key"], "label": spec.get("label", spec["key"]), "kind": spec.get("kind", "text"),
-                "value": None, "source": None, "url": None}
+                "icon": spec.get("icon") or spec.get("kind", "text"), "value": None, "source": None, "url": None}
         if spec.get("from") == "area":
             cands = [(f, t, None) for f, t in _area_texts(spec, pick, findings)]
             if spec.get("kind") == "rating":    # the best rating across this place's findings
