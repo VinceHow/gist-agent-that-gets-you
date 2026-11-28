@@ -346,6 +346,20 @@ async def _synthesise(pack, intent_txt, results, areas, listings, intent=None) -
     return {"top": top, "areas": areas, "note": "Ranked without the summariser; reasons are the agents' own notes."}
 
 
+def _rows_for_check(found: list[dict]) -> list[dict]:
+    """Findings as rows for the check-in; a fact table keyed by candidate becomes one row per candidate."""
+    rows = []
+    for f in found:
+        f = {k: v for k, v in f.items() if k != "shots"}
+        facts = f.get("facts")
+        if isinstance(facts, dict) and len(facts) > 1 and all(isinstance(v, (str, int, float)) for v in facts.values()):
+            for k, v in facts.items():
+                rows.append({"subject": str(k), "summary": f"{f.get('subject', '')}: {v}", "_lens": f.get("_lens", "")})
+        else:
+            rows.append(f)
+    return rows
+
+
 class _Waiter:
     """Stands in for an agent when the run itself asks the person something."""
     def __init__(self):
@@ -365,7 +379,7 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
     except ImportError:
         find_conflict = None
     if find_conflict is not None:
-        c = await find_conflict(pack, intent, [{k: v for k, v in f.items() if k != "shots"} for f in found])
+        c = await find_conflict(pack, intent, _rows_for_check(found))
         out = {"conflict": bool(c), **(c or {})}
     else:
         try:
@@ -478,6 +492,42 @@ async def _scoreboard(pack, intent, events: list[dict], done: dict):
         return await out if asyncio.iscoroutine(out) else out
     except Exception:
         return None
+
+
+async def recompute_checkins(pack, intent, recorded: list[dict], reply: str | None = None) -> list[dict]:
+    """Re-run the between-stage check-in on a recording's findings and insert any question (and an answer) after
+    the stage it belongs to. Inserted events carry recomputed: true. The answer is folded into the intent."""
+    try:
+        from app.core.checkin import find_conflict
+    except ImportError:
+        return recorded
+    plan = next((e["data"].get("plan") or [] for e in recorded if e["type"] == "run.started"), [])
+    stage_of = {p["source"]: p.get("stage", "") for p in plan}
+    _meta.update({p["source"]: {"lens": p.get("lens", ""), "name": p.get("name", ""), "stage": p.get("stage", ""),
+                                "url": p.get("url")} for p in plan})
+    evs = [e for e in recorded if not (e["data"].get("recomputed"))]
+    for stage in STAGES[:-1]:
+        answers = [(i, e) for i, e in enumerate(evs) if e["type"] == "agent.answer"
+                   and stage_of.get(e["data"].get("source")) == stage]
+        if not answers:
+            continue
+        results = {e["data"]["source"]: e["data"].get("data") or {} for _, e in answers}
+        c = await find_conflict(pack, intent, _rows_for_check(_findings(results, results.keys())))
+        if not c:
+            continue
+        opts = c.get("options") or ["Carry on as planned"]
+        ans = reply if reply in opts else next((o for o in opts if reply and reply.lower() in o.lower()), opts[0])
+        last_i, last = answers[-1]
+        t = last["t"]
+        run = last.get("run")
+        ins = [{"t": t + 0.5, "run": run, "type": "agent.ask",
+                "data": {"source": "gist", "question": c["question"], "options": opts, "recomputed": True}},
+               {"t": t + 6.0, "run": run, "type": "agent.step",
+                "data": {"source": "gist", "text": f"You answered: {ans}"[:90], "recomputed": True}}]
+        nxt = next((i for i in range(last_i + 1, len(evs)) if evs[i]["type"] in ("stage.started", "synthesis")), len(evs))
+        evs = evs[:nxt] + ins + evs[nxt:]
+        intent.notes = (intent.notes + "\n" if intent.notes else "") + f"Asked mid-search: {c['question']} They said: {ans}"
+    return evs
 
 
 async def resynthesise(pack, intent, recorded: list[dict]) -> tuple[dict, dict]:

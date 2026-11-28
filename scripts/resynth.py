@@ -19,6 +19,8 @@ def main():
     ap.add_argument("recording")
     ap.add_argument("--intent")
     ap.add_argument("--out")
+    ap.add_argument("--checkins", action="store_true", help="re-run the between-stage check-ins and insert them")
+    ap.add_argument("--reply", help="the recorded answer to a check-in (default: its first option)")
     a = ap.parse_args()
     path = Path(a.recording)
     evs = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
@@ -28,6 +30,10 @@ def main():
         sys.exit("no intent in the recording; pass --intent")
     intent = Intent(**raw)
     pack = load_pack(intent.pack)
+    if a.checkins:
+        evs = asyncio.run(executor.recompute_checkins(pack, intent, evs, a.reply))
+        asks = [e["data"]["question"] for e in evs if e["type"] == "agent.ask" and e["data"].get("recomputed")]
+        print("check-ins:", asks or "none")
     synth, done = asyncio.run(executor.resynthesise(pack, intent, evs))
     out = []
     for e in evs:
