@@ -55,7 +55,12 @@ def _session(sid: str) -> sessions.Session:
 
 
 class NewSession(BaseModel):
-    pack: str
+    goal: str = ""
+    pack: str | None = None
+
+
+class AnswersIn(BaseModel):
+    answers: list[dict]
 
 
 class AnswerIn(BaseModel):
@@ -94,11 +99,31 @@ def packs():
 
 @app.post("/api/session")
 async def new_session(body: NewSession):
-    if body.pack not in list_packs():
+    names = list_packs()
+    if body.pack and body.pack not in names:
         raise HTTPException(404, "no such pack")
-    s = await sessions.create(body.pack)
-    return {"id": s.id, "pack": _pack_card(s.pack), "invitation": s.invitation,
-            "progress": sessions.progress(s.pack, s.intent)}
+    if not body.pack and not body.goal.strip():
+        raise HTTPException(422, "give a goal or a pack")
+    pack = body.pack or await sessions.classify(body.goal, names)
+    s = await sessions.create(pack, body.goal.strip(), scout=bool(body.goal.strip()))
+    return {"id": s.id, "pack": _pack_card(s.pack), "scout_run": s.scout_run,
+            # kept for the one-at-a-time flow
+            "invitation": s.invitation, "progress": sessions.progress(s.pack, s.intent)}
+
+
+@app.get("/api/session/{sid}/survey")
+async def survey(sid: str):
+    return await sessions.survey_status(_session(sid))
+
+
+@app.post("/api/session/{sid}/answers")
+async def answers(sid: str, body: AnswersIn):
+    s = _session(sid)
+    for a in body.answers:
+        if not isinstance(a, dict) or "invitation_id" not in a or "dimension" not in a:
+            raise HTTPException(422, "each answer needs invitation_id and dimension")
+    sessions.apply_answers(s, body.answers)
+    return await sessions.playback(s.pack, s.intent)
 
 
 @app.post("/api/session/{sid}/answer")

@@ -4,7 +4,7 @@ The engine and executor are imported lazily: when one is missing, a small built-
 API walkable (scripted invitations, plain-words playback, fake agent runs). Same signatures as the real ones.
 """
 from __future__ import annotations
-import asyncio, time, uuid
+import asyncio, os, time, uuid
 from dataclasses import dataclass, field
 
 from app.core.intent import Answer, Intent
@@ -20,6 +20,11 @@ class Session:
     invitation: dict | None = None
     asked: int = 0
     runs: list[str] = field(default_factory=list)
+    goal: str = ""
+    scout_run: str | None = None
+    scout_started: float = 0.0
+    survey: dict | None = None
+    survey_task: asyncio.Task | None = None
 
 
 SESSIONS: dict[str, Session] = {}
@@ -85,7 +90,7 @@ async def _fb_run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
     from app.core.fakes import FakeAgentRun
     t0, steps = time.time(), 0
     plan = [{"source": s["id"], "lens": s.get("lens", ""), "name": s.get("name", ""), "url": s.get("url", ""),
-             "stage": s.get("stage", "")} for s in pack.sources]
+             "stage": s.get("stage", "")} for s in pack.sources if s.get("stage") != "scout"]
     events.log_event(run_id, "run.started", {"plan": plan})
     for stage in dict.fromkeys(s["stage"] for s in plan):
         events.log_event(run_id, "stage.started", {"stage": stage})
@@ -101,6 +106,99 @@ async def _fb_run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
     events.log_event(run_id, "synthesis", {"top": [], "areas": [], "note": "Fake run: no real results."})
     events.log_event(run_id, "run.done", {"stats": {"agents": len(plan), "sites": len(plan), "steps": steps,
                                                     "seconds": round(time.time() - t0, 1)}})
+
+
+SCOUT_LIMIT = 100.0   # seconds before the survey stops waiting for the scout
+CLASSIFY_TIMEOUT = 5.0
+
+
+async def _fb_run_scout(run_id: str, pack: Pack, goal: str) -> None:
+    await asyncio.sleep(0.05)
+    seed = (pack.candidates or {}).get("seed", [])
+    events.log_event(run_id, "scout.done", {"facts": [], "candidates": list(seed), "ranges": {}})
+
+
+def _fb_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
+    return {"title": pack.title, "intro": pack.goal, "questions": [dict(q) for q in pack.scripted],
+            "grounded_in": list((scout or {}).get("facts", []))}
+
+
+async def classify(goal: str, packs: list[str]) -> str:
+    """Pick the pack that fits a free-text goal. Any error or slowness falls back to the default pack."""
+    default = os.environ.get("GIST_DEFAULT_PACK", "")  # set by scripts/dev.sh; the core names no pack
+    fallback = default if default in packs else packs[0]
+    if not goal.strip() or len(packs) == 1:
+        return fallback
+    try:
+        from app.core.model import call_model
+        cards = "\n".join(f"- {n}: {load_pack(n).goal}" for n in packs)
+        out = await asyncio.wait_for(call_model(
+            "Pick the one pack that best fits the user's goal. Answer with its name only.",
+            f"Goal: {goal}\nPacks:\n{cards}",
+            {"type": "object", "properties": {"pack": {"type": "string", "enum": packs}}, "required": ["pack"]}),
+            CLASSIFY_TIMEOUT)
+        name = out.get("pack")
+        return name if name in packs else fallback
+    except Exception:
+        return fallback
+
+
+async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
+    x = _executor()
+    try:
+        if x and hasattr(x, "run_scout"):
+            await x.run_scout(run_id, pack, goal)
+        else:
+            await _fb_run_scout(run_id, pack, goal)
+    except Exception as exc:
+        events.log_event(run_id, "agent.error", {"source": "scout", "error": events.scrub(str(exc))[:300]})
+
+
+async def make_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
+    e = _engine()
+    if e and hasattr(e, "make_survey"):
+        try:
+            sv = await e.make_survey(pack, goal, scout)
+            if sv and sv.get("questions"):
+                return sv
+        except Exception:
+            pass
+    return _fb_survey(pack, goal, scout)
+
+
+def scout_result(s: "Session") -> tuple[bool, dict | None]:
+    """(finished, scout.done data). Finished also when the scout errored out or ran past the limit."""
+    if not s.scout_run:
+        return True, None
+    evs = events.read_events(s.scout_run)
+    done = next((e["data"] for e in evs if e["type"] == "scout.done"), None)
+    if done is not None:
+        return True, done
+    if time.time() - s.scout_started > SCOUT_LIMIT:
+        return True, None
+    return False, None
+
+
+async def survey_status(s: "Session") -> dict:
+    if s.survey:
+        return {"status": "ready", "survey": s.survey}
+    if s.survey_task is None:
+        finished, scout = scout_result(s)
+        if not finished:
+            return {"status": "pending"}
+
+        async def build():
+            s.survey = await make_survey(s.pack, s.goal, scout)
+        s.survey_task = asyncio.create_task(build())
+        TASKS.add(s.survey_task)
+        s.survey_task.add_done_callback(TASKS.discard)
+    try:  # most surveys come back quickly; don't make the UI poll again if so
+        await asyncio.wait_for(asyncio.shield(s.survey_task), 2.5)
+    except asyncio.TimeoutError:
+        return {"status": "pending"}
+    except Exception:
+        s.survey = _fb_survey(s.pack, s.goal, None)
+    return {"status": "ready", "survey": s.survey}
 
 
 # ---------- seams ----------
@@ -175,9 +273,14 @@ def background(coro) -> None:
 
 
 # ---------- session store ----------
-async def create(pack_name: str) -> Session:
+async def create(pack_name: str, goal: str = "", scout: bool = False) -> Session:
     pack = load_pack(pack_name)
-    s = Session(id=uuid.uuid4().hex[:10], pack=pack, intent=Intent(pack=pack.name))
+    s = Session(id=uuid.uuid4().hex[:10], pack=pack, intent=Intent(pack=pack.name), goal=goal)
+    if goal:
+        s.intent.notes = goal
+    if scout:
+        s.scout_run, s.scout_started = events.new_run(), time.time()
+        background(run_scout(s.scout_run, pack, goal))
     s.invitation = await next_invitation(pack, s.intent)
     if s.invitation:
         s.asked = 1
@@ -191,3 +294,8 @@ async def answer(s: Session, invitation_id: str, dimension: str, value) -> dict 
     if s.invitation:
         s.asked += 1
     return s.invitation
+
+
+def apply_answers(s: Session, answers: list[dict]) -> None:
+    for a in answers:
+        s.intent.apply(Answer(invitation_id=a["invitation_id"], dimension=a["dimension"], value=a.get("value")))

@@ -59,6 +59,43 @@ def walk(client, pack, bodies=None):
     return run, evs
 
 
+def journey(client, goal, pack=None, bodies=None):
+    """The owner's journey: goal -> scout -> survey -> answers (brief) -> go -> run.done. Returns (session, events)."""
+    def keep(r):
+        assert r.status_code == 200, r.text
+        if bodies is not None:
+            bodies.append(r.text)
+        return r.json()
+
+    body = {"goal": goal} | ({"pack": pack} if pack else {})
+    s = keep(client.post("/api/session", json=body))
+    assert s["scout_run"] and s["pack"]["name"]
+    for _ in range(100):
+        sv = keep(client.get(f"/api/session/{s['id']}/survey"))
+        if sv["status"] == "ready":
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("survey never ready")
+    scout = keep(client.get(f"/api/run/{s['scout_run']}"))["events"]
+    assert any(e["type"] == "scout.done" for e in scout)
+    survey = sv["survey"]
+    assert survey["questions"] and "grounded_in" in survey
+    answers = [{"invitation_id": q["id"], "dimension": q["dimension"], "value": _value(q)} for q in survey["questions"]]
+    brief = keep(client.post(f"/api/session/{s['id']}/answers", json={"answers": answers}))
+    assert "headline" in brief and "must_ask_first" in brief
+    run = keep(client.post(f"/api/session/{s['id']}/go", json={}))["run"]
+    for _ in range(300):
+        evs = keep(client.get(f"/api/run/{run}"))["events"]
+        if evs and evs[-1]["type"] == "run.done":
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail(f"run never finished: {[e['type'] for e in evs]}")
+    assert "scout" not in {e["data"].get("stage") for e in evs if e["type"] == "stage.started"}
+    return s, evs
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(events, "RUNS", tmp_path / "runs")
@@ -97,3 +134,39 @@ def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
     assert sorted(load_env_file(f)) == ["GIST_T_A", "GIST_T_B"]
     assert os.environ["GIST_T_A"] == "one" and os.environ["GIST_T_B"] == "two" and os.environ["GIST_T_C"] == "kept"
     monkeypatch.delenv("GIST_T_A"); monkeypatch.delenv("GIST_T_B")
+
+
+@pytest.mark.parametrize("pack", ["house", "car"])
+def test_journey(client, pack):
+    s, _ = journey(client, "We need something for the family, no idea where to start", pack)
+    assert s["pack"]["name"] == pack
+
+
+def test_journey_classifies_goal(client):
+    s, _ = journey(client, "help us move to a new city")
+    assert s["pack"]["name"] in ("house", "car")
+
+
+def test_classify_falls_back_on_error(monkeypatch):
+    import asyncio
+    from app import sessions
+    from app.core import model
+
+    async def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(model, "call_model", boom)
+    monkeypatch.setenv("GIST_DEFAULT_PACK", "house")
+    assert asyncio.run(sessions.classify("anything", ["car", "house"])) == "house"
+
+
+def test_survey_stops_waiting_for_a_slow_scout(client, monkeypatch):
+    from app import sessions
+    async def never(run_id, pack, goal):
+        await asyncio.sleep(60)
+    import asyncio
+    monkeypatch.setattr(sessions, "_executor", lambda: type("X", (), {"run_scout": staticmethod(never)}))
+    s = client.post("/api/session", json={"goal": "x", "pack": "car"}).json()
+    assert client.get(f"/api/session/{s['id']}/survey").json()["status"] == "pending"
+    sessions.SESSIONS[s["id"]].scout_started -= sessions.SCOUT_LIMIT + 1
+    sv = client.get(f"/api/session/{s['id']}/survey").json()
+    assert sv["status"] == "ready" and sv["survey"]["questions"]
