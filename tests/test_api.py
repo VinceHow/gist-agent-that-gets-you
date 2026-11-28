@@ -155,7 +155,7 @@ def test_journey_is_planned_from_a_goal(client):
     from app import sessions
     s, _ = journey(client, "help us move to a new city")
     assert s["planning"] is True
-    assert sessions.SESSIONS[s["id"]].pack.name in ("house", "car")   # no planner yet: the closest written pack
+    assert sessions.SESSIONS[s["id"]].pack.sources   # planned (or the closest written pack): a real plan with sources
 
 
 def test_classify_falls_back_on_error(monkeypatch):
