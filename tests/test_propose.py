@@ -61,10 +61,71 @@ def test_model_reasons_validated_and_rules_enforced(monkeypatch):
     rs = out["top"][0]["reasons"]
     assert len(rs) == 1 and rs[0]["evidence"][0]["url"] == "https://portal.example/a"
     assert rs[0]["evidence"][0]["shot"] == "https://shots.example/1.png"
-    assert {r["title"] for r in out["ruled_out"]} == {"Didsbury 3-bed", "Marple house"}
+    assert {r["title"] for r in out["ruled_out"]} == {"Didsbury 3-bed", "Chorlton flat"}  # "Marple house": never found
     assert out["areas"][0]["by_priority"] == {"Short commute": 9}
 
 
 def test_car_pack_and_empty():
     out = asyncio.run(P.propose(load_pack("car"), Intent(pack="car"), []))
     assert out["top"] == [] and out["ruled_out"] == []
+
+
+def _messy():
+    import json
+    from pathlib import Path
+    d = json.loads((Path(__file__).parent / "fixtures" / "messy_findings.json").read_text())
+    return Intent(**d["intent"]), d["findings"]
+
+
+def test_price_parsing():
+    assert P._price("Offers over £425,000") == (425000, True)
+    assert P._price("£399,950") == (399950, False)
+    assert P._price("£325k–£400k")[0] == 400000
+    assert P._price("unknown") == (None, False)
+
+
+def test_messy_fallback():
+    intent, findings = _messy()
+    out = asyncio.run(P.propose(load_pack("house"), intent, findings))   # fakes -> fallback
+    titles = [t["title"] for t in out["top"]]
+    ruled = {r["title"]: r["why"] for r in out["ruled_out"]}
+    # the duplicated listings appear once, with evidence from both sites
+    assert sum("Penroy" in t for t in titles + list(ruled)) == 1
+    penroy = next(t for t in out["top"] if "Penroy" in t["title"])
+    assert {e["source"] for r in penroy["reasons"] for e in r["evidence"]} == {"Rightmove", "Zoopla"}
+    # out of the chosen place, over the limit (offers over counts), deal-breaker: never on top
+    for bad, word in [("Homestead", "outside"), ("Heaton Road", "outside"), ("Lapwing", "over"),
+                      ("Old Lansdowne", "over"), ("Fog Lane", "Leasehold")]:
+        assert not any(bad in t for t in titles), bad
+        assert any(bad in k and word in v for k, v in ruled.items()), (bad, ruled)
+    # unknowns stay unknown
+    items = P._items(findings)
+    assert next(it for it in items if "Wilmslow" in it["subject"])["facts"]["unknown"] == "garden"
+    # prose answers become findings too
+    assert any("24 minutes" in it["summary"] for it in items)
+
+
+def test_messy_model_cannot_sneak_in(monkeypatch):
+    intent, findings = _messy()
+    seen_user = []
+
+    async def m(system, user, schema, **k):
+        seen_user.append(user)
+        ev = lambda i: [{"i": i, "fact": "x"}]                         # noqa: E731
+        items = P._items(findings)
+        idx = lambda s: next(it["i"] for it in items if s in it["subject"])  # noqa: E731
+        return {"top": [
+            {"title": "Old Lansdowne Road, Didsbury M20", "price": "£425,000", "limit_values": [], "breaks": [],
+             "reasons": [{"text": "Big garden", "brief_line": "A garden", "evidence": ev(idx("Old Lansdowne"))}]},
+            {"title": "Penroy Avenue, Didsbury M20", "price": "£390,000", "limit_values": [], "breaks": [],
+             "reasons": [{"text": "Garden first", "brief_line": "A garden", "evidence": ev(idx("Penroy Avenue"))}]},
+            {"title": "Penroy Ave, Didsbury, Manchester M20", "price": "£390,000", "limit_values": [], "breaks": [],
+             "reasons": [{"text": "Again", "brief_line": "A garden", "evidence": ev(idx("Penroy Ave,"))}]},
+            {"title": "3 bed semi, Homestead Crescent, Didsbury, M19", "price": "£350,000", "limit_values": [],
+             "breaks": [], "reasons": [{"text": "Cheap", "brief_line": "A garden", "evidence": ev(0)}]}],
+            "areas": [], "ruled_out": [], "note": "ok"}
+    monkeypatch.setattr(P, "call_model", m)
+    out = asyncio.run(P.propose(load_pack("house"), intent, findings))
+    assert "also_listed_on" in seen_user[0]
+    assert [t["title"] for t in out["top"]] == ["Penroy Avenue, Didsbury M20"]
+    assert {e["source"] for e in out["top"][0]["reasons"][0]["evidence"]} == {"Rightmove", "Zoopla"}

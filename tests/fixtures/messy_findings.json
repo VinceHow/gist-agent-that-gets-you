@@ -1,0 +1,45 @@
+{
+  "note": "Fabricated from live probe notes (28 Nov): duplicates, an out-of-area postcode, unknown garden, offers-over, a prose answer.",
+  "intent": {"pack": "house", "values": {"budget": 400000, "commute_max": 35,
+             "priorities": ["A garden", "Short commute", "Good primary school"],
+             "places": ["Didsbury"], "deal_breakers": ["Leasehold"]}},
+  "findings": [
+    {"source": "schools", "lens": "Schools", "site": "Compare school performance", "stage": "area",
+     "url": "https://www.compare-school-performance.service.gov.uk/", "shots": [],
+     "data": {"findings": [{"subject": "Didsbury", "summary": "Two Outstanding primaries in M20 (Beaver Road, Didsbury CE)", "score": 9,
+                            "facts": {"postcodes": "M20"}}]}},
+    {"source": "commute", "lens": "Commute", "site": "Google Maps", "stage": "area",
+     "url": "https://www.google.com/maps", "shots": [],
+     "data": "Didsbury (M20) to Manchester Piccadilly is about 24 minutes by tram at 8am; Withington M20 similar."},
+    {"source": "listings", "lens": "Homes for sale", "site": "Rightmove", "stage": "listing",
+     "url": "https://www.rightmove.co.uk/", "shots": ["https://shots.example/rm.png"],
+     "data": {"findings": [
+       {"subject": "3 bed semi, Homestead Crescent, Didsbury, M19", "summary": "3 bed semi with garden",
+        "url": "https://www.rightmove.co.uk/properties/1001", "facts": {"price": "£350,000", "address": "Homestead Crescent, Manchester M19", "area": "Didsbury", "garden": "yes"}},
+       {"subject": "3 bed semi, Homestead Crescent, Didsbury, M19", "summary": "3 bed semi with garden (repeat listing)",
+        "url": "https://www.rightmove.co.uk/properties/1002", "facts": {"price": "£350,000", "address": "Homestead Crescent, Manchester M19", "area": "Didsbury", "garden": "yes"}},
+       {"subject": "2 bed terrace, Homestead Crescent, M19", "summary": "Needs updating",
+        "url": "https://www.rightmove.co.uk/properties/1003", "facts": {"price": "£325,000", "address": "12 Homestead Crescent, M19", "area": "Didsbury", "garden": "yes"}},
+       {"subject": "Penroy Avenue, Didsbury M20", "summary": "3 bed semi, south-facing garden, freehold",
+        "url": "https://www.rightmove.co.uk/properties/1004", "facts": {"price": "£390,000", "address": "Penroy Avenue, Didsbury, M20", "area": "Didsbury", "garden": "yes"}},
+       {"subject": "Craigmore Avenue, Didsbury M20", "summary": "3 bed terrace, yard garden",
+        "url": "https://www.rightmove.co.uk/properties/1005", "facts": {"price": "£325,000", "address": "Craigmore Avenue, Didsbury, M20", "area": "Didsbury", "garden": "yes"}}]}},
+    {"source": "zoopla", "lens": "Homes for sale", "site": "Zoopla", "stage": "listing",
+     "url": "https://www.zoopla.co.uk/", "shots": ["https://shots.example/zp.png"],
+     "data": {"listings": [
+       {"title": "Penroy Ave, Didsbury, Manchester M20", "price": "£390,000", "description": "Three bed semi, garden", "link": "https://www.zoopla.co.uk/for-sale/details/2001", "area": "Didsbury"},
+       {"title": "Craigmore Ave, Manchester M20", "price": "325000", "description": "Terrace with yard", "link": "https://www.zoopla.co.uk/for-sale/details/2002", "area": "Didsbury"},
+       {"title": "Fog Lane, Didsbury M20", "price": "£399,950", "description": "3 bed semi, leasehold", "link": "https://www.zoopla.co.uk/for-sale/details/2003", "area": "Didsbury", "tenure": "Leasehold"},
+       {"title": "Burton Road, West Didsbury M20", "price": "£385,000", "description": "3 bed terrace, garden", "link": "https://www.zoopla.co.uk/for-sale/details/2004", "area": "Didsbury"},
+       {"title": "Lapwing Lane, Didsbury M20", "price": "Offers over £400,000", "description": "3 bed semi, large garden", "link": "https://www.zoopla.co.uk/for-sale/details/2005", "area": "Didsbury"}]}},
+    {"source": "otm", "lens": "Homes for sale", "site": "OnTheMarket", "stage": "listing",
+     "url": "https://www.onthemarket.com/", "shots": [],
+     "data": {"findings": [
+       {"subject": "Heaton Road, Didsbury SK4", "summary": "3 bed semi", "url": "https://www.onthemarket.com/details/3001",
+        "facts": {"price": "£375,000", "address": "Heaton Road, Stockport SK4", "area": "Didsbury", "garden": "yes"}},
+       {"subject": "Wilmslow Road, Didsbury M20", "summary": "3 bed flat over shop", "url": "https://www.onthemarket.com/details/3002",
+        "facts": {"price": "£360,000", "address": "Wilmslow Road, Didsbury M20", "area": "Didsbury", "garden": "unknown"}},
+       {"subject": "Old Lansdowne Road, Didsbury M20", "summary": "3 bed semi with garden", "url": "https://www.onthemarket.com/details/3003",
+        "facts": {"price": "Offers in excess of £425,000", "address": "Old Lansdowne Road, M20", "area": "Didsbury", "garden": "yes"}}]}}
+  ]
+}
