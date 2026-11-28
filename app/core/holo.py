@@ -33,6 +33,7 @@ async def start(source_id: str, agent: str, task: str, result_schema: dict, max_
     run = HoloRun(source_id, agent, task, result_schema, max_seconds, start_url, pack)
     run.extra_overrides = dict(overrides or {})
     run.send_gate = send_gate
+    run.block_card_digits = send_gate == "checkout"
     await run.begin()
     return run
 
@@ -88,6 +89,19 @@ def _step_text(kind: str, d: dict) -> str | None:
     return None
 
 
+_CARD_RUN = re.compile(r"\d(?:[ -]?\d){11,18}")
+
+
+def _types_card_digits(d: dict) -> bool:
+    """True when an agent step types a 12-19 digit run (a card number) by hand."""
+    for r in d.get("tool_reqs") or []:
+        a = r.get("args") or {}
+        for k in ("text", "value", "content"):
+            if isinstance(a.get(k), str) and _CARD_RUN.search(a[k]):
+                return True
+    return False
+
+
 def _action_text(d: dict) -> str:
     """What the agent is about to do with its hands (clicks and key presses), for the guardrail."""
     out = []
@@ -114,6 +128,7 @@ class HoloRun:
         self.extra_overrides: dict = {}
         self.allow_irreversible = False  # set only after the person approves that one action
         self.send_gate = False
+        self.block_card_digits = False   # checkout agents: typed card-like digits stop the agent
         self.send_button = ""            # label the person approved, from request_send
         self._decided: set[str] = set()
         self.ask_wait = ASK_WAIT
@@ -136,6 +151,22 @@ class HoloRun:
                    fn=self._ask)
         params = dict(agent=self.agent, messages=self.task, overrides=overrides,
                       max_time_s=float(self.max_seconds) + 30)
+        if self.send_gate == "checkout":  # a purchase: stop at payment and hand the person the totals
+            gate = Tool(name="request_checkout",
+                        description="Call this at the payment step, when only the final pay / place-order button is "
+                                    "left. Do not press it yourself. Returns whether the person approved.",
+                        input_schema={"type": "object", "properties": {
+                            "item": {"type": "string"}, "variant": {"type": "string"},
+                            "total": {"type": "string", "description": "the order total shown, with currency"},
+                            "delivery_date": {"type": "string"}, "returns": {"type": "string"},
+                            "shop": {"type": "string"},
+                            "button": {"type": "string", "description": "the exact label of the final pay button"}},
+                            "required": ["item", "total", "shop", "button"]},
+                        fn=self._request_checkout)
+            self._handle = await self._client.start_session(tools=[ask, gate], **params)
+            self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
+            self._pump = asyncio.create_task(self._run())
+            return
         if self.send_gate:  # never start a send-capable agent without its gate
             gate = Tool(name="request_send",
                         description="Call this when the form is completely filled and only the final send/submit "
@@ -163,6 +194,14 @@ class HoloRun:
                 self._handle = await self._client.start_session(**params)
         self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
         self._pump = asyncio.create_task(self._run())
+
+    async def _request_checkout(self, item: str = "", total: str = "", shop: str = "", button: str = "",
+                                variant: str = "", delivery_date: str = "", returns: str = ""):
+        self.send_button = (button or "").strip()
+        return await self._ask(f"Ready to pay {total} at {shop} for {item}.", ["Pay", "Don't pay"], send=True,
+                               extra={"checkout": {"item": item, "variant": variant, "total": total,
+                                                   "delivery_date": delivery_date, "returns": returns, "shop": shop},
+                                      "button": self.send_button})
 
     async def _request_send(self, summary: str = "", button: str = "", fields: dict | None = None,
                             recipient: str = ""):
@@ -239,6 +278,11 @@ class HoloRun:
                             if kind == "policy_event":
                                 self.steps += 1
                                 act = _action_text(d)
+                                if self.block_card_digits and _types_card_digits(d):
+                                    await self._q.put({"kind": "error", "error":
+                                                       "stopped: tried to type card digits instead of using the vault"})
+                                    await self.cancel()
+                                    return
                                 if act:
                                     from app.core.guardrails import is_irreversible
                                     if is_irreversible(act, self.pack) and not self._passes_once(act):
