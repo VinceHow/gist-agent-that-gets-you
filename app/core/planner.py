@@ -58,7 +58,9 @@ From their goal, write the whole journey as JSON:
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
   travel time), options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
-  (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
+  (a sensible slider range around what they said, realistic for what is actually being bought or booked; money
+  in whole units of the currency, never in thousands: write 400000, not 400 or "400k"), plus prompt (one warm
+  question) and why (one line).
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among

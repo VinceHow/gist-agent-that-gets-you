@@ -56,7 +56,7 @@ export function createMascot() {
 
   const POKES = ['Hey!', 'Hehe', 'Boop!', 'Oof', 'That tickles'];
   // Drag it anywhere; let go and it falls to the bottom with a couple of light bounces. A click is a small hop.
-  let drag = null, spotX = null, vy = 0, squashUntil = 0;
+  let drag = null, spotX = null, vy = 0, squashUntil = 0, hopAt = -1;
   const GRAVITY = 2600;
   body.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -64,7 +64,7 @@ export function createMascot() {
     drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: e.clientX - x, oy: e.clientY - y, moved: false };
   });
   body.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag || e.pointerId !== drag.id || mode !== 'roam') return;
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
     drag.moved = true; root.classList.add('dragging');
     const nx = Math.max(8, Math.min(innerWidth - SIZE - 8, e.clientX - drag.ox));
@@ -73,7 +73,7 @@ export function createMascot() {
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.moved) { vy = -330; blink(); }
+    if (!drag.moved) { if (mode === 'roam') vy = -520; else hopAt = performance.now(); blink(); }
     drag = null; root.classList.remove('dragging');
   };
   body.addEventListener('pointerup', endDrag);
@@ -106,7 +106,7 @@ export function createMascot() {
           vy += GRAVITY * dt; y += vy * dt;
           if (y >= fy) {
             y = fy;
-            if (vy > 140) { vy = -vy * 0.26; squashUntil = now + 110; }   // a light bounce, smaller each time
+            if (vy > 110) { vy = -vy * 0.45; squashUntil = now + 110; }   // a light bounce, smaller each time
             else vy = 0;
           }
         } else { y = fy; vy = 0; }
@@ -125,9 +125,16 @@ export function createMascot() {
         x += (tx - x) * k; y += (ty - y) * k; s += (perchScale - s) * k;
       }
       if (!still) jump = Math.sin(now / 520) * 5;
+    } else if (mode === 'side') {
+      // hovering in mid-air in the left margin, beside the page's column
+      const tx = Math.max(40, Math.min(150, (innerWidth - 820) / 4) - SIZE / 2 + 20), ty = innerHeight * 0.4 - SIZE / 2;
+      if (root.hidden) { root.hidden = false; }
+      const k = Math.min(1, dt * 2.2);
+      x += (tx - x) * k; y += (ty - y) * k; s += (1.25 - s) * k;
+      if (!still) jump = Math.sin(now / 700) * 8;
     } else if (mode === 'center' || mode === 'land') {
       const tx = innerWidth / 2 - SIZE / 2;
-      const ty = mode === 'center' ? innerHeight / 2 - SIZE / 2 - 10 : floorY() - 30;
+      const ty = mode === 'center' ? innerHeight / 2 - SIZE / 2 - 10 : innerHeight * 0.52 - SIZE / 2;
       const ts = mode === 'center' ? 1.9 : 1.15;
       const k = Math.min(1, dt * (mode === 'center' ? 3.2 : 2.4));
       x += (tx - x) * k; y += (ty - y) * k; s += (ts - s) * k;
@@ -149,6 +156,10 @@ export function createMascot() {
       pupilL.style.transform = off; pupilR.style.transform = off;
     }
 
+    if (hopAt >= 0 && mode !== 'roam') {                  // a small jump after a click
+      const p = (now - hopAt) / 380;
+      if (p >= 1) hopAt = -1; else jump += Math.sin(Math.PI * p) * 16;
+    }
     root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
     hop.style.transform = `translateY(${-jump}px) scale(${sx}, ${sy})`;
     ground.style.transform = `scale(${1 - Math.min(0.5, Math.abs(jump) / 140)})`;
@@ -164,30 +175,44 @@ export function createMascot() {
   });
 
   // ------------------------------------------------------------ thoughts
-  let thinkT = null, words = [], wi = 0, side = 0, seeded = false;
-  function popThought() {
-    if (mode !== 'center' || !words.length) return;
-    const word = words[wi++ % words.length];
-    const left = side++ % 2 === 0;
-    const row = (Math.floor(side / 2) % 3) - 1;      // -1, 0, 1: above, level, below
-    const b = el('div', 'm-thought' + (left ? ' left' : ' right'), el('span', 'm-thought-text', word), el('i', 'tail a'), el('i', 'tail b'));
-    const cx = innerWidth / 2, cy = innerHeight / 2 - 10;
-    const dx = Math.min(innerWidth * 0.3, 300) + Math.random() * 40;
-    const bx = left ? cx - dx : cx + dx;
-    const by = cy + row * 110 - 30 + Math.random() * 30;
-    b.style.left = `${bx}px`; b.style.top = `${by}px`;
-    thoughts.append(b);
-    lookAt = [bx, by]; lookUntil = performance.now() + 700;
-    setTimeout(() => b.classList.add('out'), 2600);
-    setTimeout(() => b.remove(), 3100);
+  // Up to ten ideas appear one at a time around the mascot, clockwise from the top, and stay.
+  // Once the last one is up they wiggle now and then, to show the work is still going.
+  let thinkT = null, queue = [], shown = new Set(), seeded = false, slot = 0, wiggleT = null;
+  const MAX_IDEAS = 10;
+  function slotAt(i) {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / MAX_IDEAS;       // 12 o'clock, then clockwise
+    const rx = Math.min(innerWidth * 0.33, 400), ry = Math.min(innerHeight * 0.27, 215);
+    return [innerWidth / 2 + Math.cos(a) * rx, innerHeight / 2 - 10 + Math.sin(a) * ry];
   }
+  function startWiggle() {
+    if (wiggleT) return;
+    const wig = () => thoughts.querySelectorAll('.m-thought').forEach((t, i) => {
+      t.classList.remove('wiggle'); void t.offsetWidth; t.style.animationDelay = `${i * 90}ms`; t.classList.add('wiggle');
+    });
+    wig(); wiggleT = setInterval(wig, 3200);
+  }
+  function popThought() {
+    if (mode !== 'center') return;
+    if (slot >= MAX_IDEAS || !queue.length) { if (slot > 0 && !seeded) startWiggle(); return; }
+    const word = queue.shift();
+    if (shown.has(word)) return;
+    shown.add(word);
+    const b = el('div', 'm-thought orbit', el('span', 'm-thought-text', word));
+    b.style.left = `${innerWidth / 2}px`; b.style.top = `${innerHeight / 2 - 10}px`;
+    thoughts.append(b);
+    const [tx, ty] = slotAt(slot++);
+    requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.add('placed'); b.style.left = `${tx}px`; b.style.top = `${ty}px`; }));
+    lookAt = [tx, ty]; lookUntil = performance.now() + 900;
+    if (slot >= MAX_IDEAS) setTimeout(startWiggle, 1400);
+  }
+  const clearThoughts = () => { clearInterval(wiggleT); wiggleT = null; slot = 0; thoughts.replaceChildren(); };
 
   // ------------------------------------------------------------ API
   return {
     roam() {
       mode = 'roam';
       root.hidden = false; root.classList.remove('charging', 'centered');
-      clearInterval(thinkT); thoughts.replaceChildren();
+      clearInterval(thinkT); clearThoughts();
       if (root.dataset.placed !== '1') { x = innerWidth * 0.1; y = floorY(); root.dataset.placed = '1'; }
       run();
     },
@@ -195,23 +220,23 @@ export function createMascot() {
     focus(initial = []) {
       mode = 'center';
       root.hidden = false; root.classList.add('charging', 'centered'); root.classList.remove('saying');
-      words = [...new Set(initial.filter(Boolean))]; wi = 0;
+      queue = [...new Set(initial.filter(Boolean))]; shown = new Set(); clearThoughts();
       seeded = true;
       clearInterval(thinkT);
-      thinkT = setInterval(popThought, 1100);
-      setTimeout(popThought, 500);
+      thinkT = setInterval(popThought, 1600);
+      setTimeout(popThought, 700);
       run();
     },
     think(more = []) {
-      const fresh = more.filter((w) => w && !words.includes(w));
+      const fresh = more.filter((w) => w && !shown.has(w) && !queue.includes(w));
       if (!fresh.length) return;
-      if (seeded) { words = []; wi = 0; seeded = false; }   // real thoughts replace the opening "hmm"s
-      fresh.forEach((w) => words.splice(wi % (words.length + 1), 0, w));
+      if (seeded) { queue = []; seeded = false; clearThoughts(); shown = new Set(); }   // real ideas replace the opening "hmm"s
+      queue.push(...fresh);
     },
     // Float down and say something; resolves once it has been said.
     land(text, ms = 1600) {
       mode = 'land';
-      clearInterval(thinkT);
+      clearInterval(thinkT); clearInterval(wiggleT); wiggleT = null;
       root.classList.remove('charging');
       thoughts.querySelectorAll('.m-thought').forEach((b) => b.classList.add('out'));
       return new Promise((resolve) => setTimeout(() => { speak(text, 0); setTimeout(resolve, ms); }, 700));
@@ -219,15 +244,26 @@ export function createMascot() {
     // Sit in the middle of an element (e.g. a slot on the brief page).
     perch(target, scale = 1.6) {
       mode = 'perch'; perchEl = target; perchScale = scale;
-      clearInterval(thinkT); thoughts.replaceChildren();
+      clearInterval(thinkT); clearThoughts();
       root.classList.remove('charging', 'saying'); root.classList.add('centered');
       root.hidden = true;            // shown once the element is on the page
+      run();
+    },
+    // true while ideas it has been given are still waiting to appear
+    get busy() { return mode === 'center' && slot < MAX_IDEAS && queue.length > 0; },
+    // Hover in the left margin (hidden when the screen is too narrow to have one).
+    side() {
+      if (innerWidth < 1180) { this.hide(); return; }
+      mode = 'side';
+      clearInterval(thinkT); clearThoughts();
+      root.classList.remove('charging', 'saying'); root.classList.add('centered');
+      root.hidden = false;
       run();
     },
     say: speak,
     hide() {
       mode = 'hidden';
-      clearInterval(thinkT); thoughts.replaceChildren();
+      clearInterval(thinkT); clearThoughts();
       root.classList.remove('charging', 'centered', 'saying');
       root.hidden = true; stop();
     },

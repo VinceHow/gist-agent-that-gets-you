@@ -125,8 +125,11 @@ function show(screenEl, dotKey, revisit) {
   screenEl.dataset.screen = dotKey;
   setDots(dotKey);
   syncBrief(dotKey);
+  // The mascot: free on the start screen, hovering on the left through the questions and the run,
+  // and placed by the homework and brief screens themselves.
   if (dotKey === 'start') mascot.roam();
-  else if (dotKey !== 'scout') mascot.hide();
+  else if (dotKey === 'survey' || dotKey === 'run') mascot.side();
+  else if (dotKey !== 'scout' && dotKey !== 'brief') mascot.hide();
   const old = $app.firstElementChild;
   const put = () => {
     screenEl.classList.remove('leave');
@@ -275,7 +278,12 @@ function screenScout(scoutRun) {
     const goOn = async () => {
       if (visited.scout !== el) return;
       if (state.screen !== 'scout') { setTimeout(goOn, 400); return; }
-      caption.replaceChildren(h('p', {}, 'Your questions are ready'));
+      // let the ideas it already has finish appearing (never longer than ~12s), then come down
+      const until = Date.now() + (FAST ? 1500 : 12000);
+      while (mascot.busy && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+      if (state.screen !== 'scout') return;
+      await new Promise((r) => setTimeout(r, FAST ? 200 : 1200));
+      caption.style.transition = 'opacity .4s ease'; caption.style.opacity = '0';
       await mascot.land('Your questions are ready!', FAST ? 500 : 1500);
       if (visited.scout !== el || state.screen !== 'scout') return;
       screenSurvey(surveyReady);
@@ -296,7 +304,7 @@ function screenScout(scoutRun) {
     h('div', { class: 'scout-stage' }, caption));
   show(el, 'scout');
   const thinkingSince = Date.now();
-  mascot.focus(['Hmm…', 'Where to start?']);
+  mascot.focus([]);
   const thinkOf = (d) => { if (!d) return; const w = [d.lens, d.name].filter((x) => x && String(x).length < 28 && !String(x).includes('{')); if (w.length) mascot.think(w); };
 
   const seenFacts = new Set();
@@ -759,7 +767,7 @@ function screenSurvey(survey) {
   const count = h('span', { class: 'q-count' });
   const nextBtn = h('button', { class: 'btn lg', type: 'button', 'data-redo': 'Play it back', onclick: () => next() }, 'Next');
   const head = h('div', { class: 'survey-head' },
-    h('h1', {}, survey.title || 'A few questions'),
+    h('h1', {}, 'Confirm your plan'),
     survey.intro && h('p', { class: 'survey-intro' }, survey.intro));
 
   const go = (i) => {
@@ -769,7 +777,6 @@ function screenSurvey(survey) {
     if (widgets[at].card.classList.contains('answered')) widgets[at].refresh();
     at = i;
     cards.forEach((c, j) => { c.hidden = j !== i; });
-    head.hidden = i !== 0;
     backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
     count.textContent = `${i + 1} of ${total}`;
     nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
@@ -789,10 +796,18 @@ function screenSurvey(survey) {
     }
     nextBtn.disabled = true;
     nextBtn.textContent = 'Putting it into words…';
+    const t0 = Date.now();
+    show(h('section', { class: 'screen words' }, h('h1', { class: 'sr-only' }, 'Putting it into words'),
+      h('div', { class: 'words-stage' }, h('div', { class: 'words-box', role: 'status' }, h('span', {}, 'Putting it into words…')))), 'brief');
+    mascot.focus([]);
     try {
       const pb = await api('POST', `/api/session/${state.session}/answers`, { answers });
+      await new Promise((r) => setTimeout(r, Math.max(0, (FAST ? 600 : 2200) - (Date.now() - t0))));   // let the moment land
       goPlayback(pb && pb.headline ? pb : null);
-    } catch (e) { toast('Hmm, that did not save. Try again.'); nextBtn.disabled = false; nextBtn.textContent = 'Play it back'; }
+    } catch (e) {
+      toast('Hmm, that did not save. Try again.'); nextBtn.disabled = false; nextBtn.textContent = 'Play it back';
+      show(el, 'survey', true);
+    }
   };
 
   const grounded = survey.grounded_in || [];
@@ -853,15 +868,15 @@ async function goPlayback(given) {
   const prios = (pb.priorities || []).filter(Boolean);
   const nos = (pb.deal_breakers || []).filter(Boolean);
   const f = pb.focus && Array.isArray(pb.focus.items) && pb.focus.items.length ? pb.focus : null;
+  // Left: the details (what matters, where we'll look first). Right: the hard nos, when there are any.
   const left = h('div', { class: 'pb-side left' },
     prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
       h('ol', { class: 'pb-prios', 'data-field': 'priorities' }, prios.map((t) => editable(t)))),
+    f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
+      h('ul', { class: 'pb-areas', 'data-field': f.field || 'focus' }, f.items.map((t) => editable(t)))));
+  const right = h('div', { class: 'pb-side right' },
     nos.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'Hard nos'),
       h('ul', { class: 'pb-nos', 'data-field': 'deal_breakers' }, nos.map((t) => editable(t)))));
-  const right = h('div', { class: 'pb-side right' },
-    f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
-      h('ul', { class: 'pb-areas', 'data-field': f.field || 'focus' }, f.items.map((t) => editable(t))),
-      f.why && h('p', { class: 'pb-why' }, f.why)));
   const perch = h('div', { class: 'pb-perch', 'aria-hidden': 'true' });
 
   const goBtn = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
@@ -994,6 +1009,7 @@ function goStep(run, name) {
   if (!inRun(state.screen)) return;     // the user is looking at an earlier step
   state.screen = name === 'agents' ? 'run' : 'results';
   setDots(state.screen);
+  if (name === 'agents') mascot.side(); else mascot.hide();   // the mascot keeps the agents company, not the shortlist
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 

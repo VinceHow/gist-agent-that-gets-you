@@ -944,3 +944,10 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
 ::placeholder { color: var(--muted); opacity: 1; }
 @media (max-width: 640px) { .run-head { flex-wrap: wrap; align-items: flex-start; } .stages .tiles { grid-template-columns: minmax(0, 1fr); } }
 .top3 .rcard:not(:first-child) { box-shadow: 0 0 0 1.5px var(--ink); }
+/* questions centred on the page; "What we found" sits quietly in the right margin */
+.survey { grid-template-columns: minmax(0, 1fr) minmax(0, 760px) minmax(0, 1fr); max-width: none; gap: 40px; }
+.survey > .survey-main { grid-column: 2; }
+.survey > .found { grid-column: 3; max-width: 290px; justify-self: start; }
+@media (max-width: 1240px) { .survey { grid-template-columns: minmax(0, 760px); } .survey > .survey-main, .survey > .found { grid-column: 1; } .survey > .found { max-width: none; } }
+/* agents at work: leave the left margin to the hovering mascot */
+@media (min-width: 1180px) { .screen[data-screen="run"]:has(> .step[data-screen="agents"]:not([hidden])) { padding-left: 190px; } }
