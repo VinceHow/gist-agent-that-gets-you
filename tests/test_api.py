@@ -43,7 +43,8 @@ def walk(client, pack, bodies=None):
     for k in ("headline", "summary", "priorities", "deal_breakers", "trade_offs", "may_do_alone", "must_ask_first"):
         assert k in pb
     run = keep(client.post(f"/api/session/{s['id']}/go", json={"edits": {"deal_breakers": ["none"]}}))["run"]
-    for _ in range(1200):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
         evs = keep(client.get(f"/api/run/{run}"))["events"]
         if any(e["type"] == "run.done" for e in evs):
             break
@@ -73,7 +74,8 @@ def journey(client, goal, pack=None, bodies=None):
     body = {"goal": goal} | ({"pack": pack} if pack else {})
     s = keep(client.post("/api/session", json=body))
     assert s["scout_run"] and s["pack"]["name"]
-    for _ in range(400):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         sv = keep(client.get(f"/api/session/{s['id']}/survey"))
         if sv["status"] == "ready":
             break
@@ -88,7 +90,8 @@ def journey(client, goal, pack=None, bodies=None):
     brief = keep(client.post(f"/api/session/{s['id']}/answers", json={"answers": answers}))
     assert "headline" in brief and "must_ask_first" in brief
     run = keep(client.post(f"/api/session/{s['id']}/go", json={}))["run"]
-    for _ in range(1200):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
         evs = keep(client.get(f"/api/run/{run}"))["events"]
         if any(e["type"] == "run.done" for e in evs):
             break
@@ -198,7 +201,8 @@ def test_survey_uses_engine_and_scout_streams(client, monkeypatch):
     with client.stream("GET", f"/api/run/{s['scout_run']}/stream") as r:  # closes on scout.done
         text = "".join(r.iter_text())
     assert '"scout.done"' in text
-    for _ in range(300):   # survey building is in the background: poll with a pause, not a busy loop
+    deadline = time.monotonic() + 60   # survey building is in the background: poll with a pause, by the clock
+    while time.monotonic() < deadline:
         sv = client.get(f"/api/session/{s['id']}/survey").json()
         if sv["status"] == "ready":
             break
@@ -246,7 +250,8 @@ def test_playback_gets_the_scout_and_go_focus_edits_reach_the_intent(client, mon
         return await real(pack, intent, scout)
     monkeypatch.setattr(engine, "playback", spy)
     s = client.post("/api/session", json={"goal": "moving north", "pack": "house"}).json()
-    for _ in range(400):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         sv = client.get(f"/api/session/{s['id']}/survey").json()
         if sv["status"] == "ready":
             break

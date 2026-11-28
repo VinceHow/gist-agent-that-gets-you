@@ -35,12 +35,16 @@ def _run_with_picks(n=2) -> str:
     return run
 
 
-def _wait(client, run, typ, id_=None, n=1000):
-    for _ in range(n):
+def _wait(client, run, typ, id_=None, n=1000, timeout=60.0):
+    """Polls until the event shows up, by the clock (a loaded machine stretches every pass); n is kept for callers."""
+    deadline = time.monotonic() + timeout
+    while True:
         evs = client.get(f"/api/run/{run}").json()["events"]
         hit = [e for e in evs if e["type"] == typ and (id_ is None or e["data"].get("id") == id_)]
         if hit:
             return hit[-1], evs
+        if time.monotonic() > deadline:
+            break
         time.sleep(0.02)
     pytest.fail(f"no {typ} for {id_}: {[e['type'] for e in evs]}")
 
