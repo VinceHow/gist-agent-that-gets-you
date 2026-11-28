@@ -1,0 +1,47 @@
+"""Append-only event log per run (runs/<id>.jsonl), plus in-process fan-out for SSE. Everything is scrubbed."""
+from __future__ import annotations
+import asyncio, json, os, time, uuid
+from pathlib import Path
+
+RUNS = Path(os.environ.get("GIST_RUNS_DIR", Path(__file__).resolve().parents[2] / "runs"))
+_subs: dict[str, list[asyncio.Queue]] = {}
+
+
+def scrub(s: str) -> str:
+    for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY"):
+        v = os.environ.get(name)
+        if v and len(v) > 6:
+            s = s.replace(v, "[redacted]")
+    return s
+
+
+def new_run() -> str:
+    return time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+
+def log_event(run: str, type: str, data: dict | None = None) -> dict:
+    RUNS.mkdir(parents=True, exist_ok=True)
+    ev = {"t": round(time.time(), 3), "run": run, "type": type, "data": data or {}}
+    line = scrub(json.dumps(ev, default=str))
+    with open(RUNS / f"{run}.jsonl", "a") as f:
+        f.write(line + "\n")
+    ev = json.loads(line)
+    for q in _subs.get(run, []):
+        q.put_nowait(ev)
+    return ev
+
+
+def read_events(run: str) -> list[dict]:
+    p = RUNS / f"{run}.jsonl"
+    return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+
+
+def subscribe(run: str) -> asyncio.Queue:
+    q: asyncio.Queue = asyncio.Queue()
+    _subs.setdefault(run, []).append(q)
+    return q
+
+
+def unsubscribe(run: str, q: asyncio.Queue) -> None:
+    if q in _subs.get(run, []):
+        _subs[run].remove(q)

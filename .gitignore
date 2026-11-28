@@ -3,3 +3,5 @@ __pycache__/
 !.env.example
 node_modules/
 screens/
+runs/
+.pytest_cache/

@@ -1,0 +1,165 @@
+name: house
+title: Find a home
+goal: Buy a family home in a city you don't know yet, one that fits how you actually want to live.
+agent: h/web-surfer-pro
+
+persona:
+  name: Maya and Tom
+  situation: >-
+    Moving from London to Manchester for Tom's new job, baby on the way, around £400k.
+    Tom commutes to Manchester Piccadilly.
+  opening: "We're moving to Manchester with a baby on the way and need a home. We don't know the city."
+
+dimensions:
+  - {id: budget, label: Budget, kind: number, hint: slider, unit: "£", min: 250000, max: 600000}
+  - {id: work, label: Where Tom works, kind: place, hint: map_pin}
+  - {id: commute_max, label: Longest commute Tom will accept, kind: number, hint: slider, unit: min, min: 10, max: 75}
+  - {id: priorities, label: What matters most, kind: rank, hint: rank,
+     options: [Good primary school, Short commute, A garden, Green space nearby, Local vibe, More bedrooms]}
+  - {id: garden_vs_bedroom, label: Garden or an extra bedroom, kind: choice, hint: this_or_that,
+     options: [A real garden, A fourth bedroom]}
+  - {id: vibe, label: The feel of the area, kind: choice, hint: this_or_that,
+     options: [Village high street with cafes, Quiet and leafy]}
+  - {id: school, label: School standard, kind: choice, hint: choice,
+     options: [Ofsted Outstanding only, Good or Outstanding, Doesn't matter yet]}
+  - {id: deal_breakers, label: Deal-breakers, kind: text, hint: toggle_set,
+     options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]}
+
+scripted:
+  - id: q-work
+    widget: map_pin
+    dimension: work
+    prompt: Where will Tom be working?
+    why: Commute time decides which areas are even on the table.
+    default: Manchester Piccadilly station
+  - id: q-commute
+    widget: slider
+    dimension: commute_max
+    prompt: What's the longest door-to-desk commute Tom would happily do?
+    why: Every area gets checked against this on the journey planner.
+    min: 10
+    max: 75
+    step: 5
+    unit: min
+    default: 35
+  - id: q-garden
+    widget: this_or_that
+    dimension: garden_vs_bedroom
+    prompt: If you can only have one, which wins?
+    why: This decides which listings we keep when the budget gets tight.
+    options: [A real garden, A fourth bedroom]
+  - id: q-vibe
+    widget: this_or_that
+    dimension: vibe
+    prompt: Which Saturday morning sounds more like you?
+    why: We'll read local guides and reviews for the feel of each area.
+    options: [Village high street with cafes, Quiet and leafy]
+  - id: q-priorities
+    widget: rank
+    dimension: priorities
+    prompt: Drag these into your order.
+    why: When areas or homes conflict, this is how we break the tie.
+    options: [Good primary school, Short commute, A garden, Green space nearby, Local vibe, More bedrooms]
+  - id: q-breakers
+    widget: toggle_set
+    dimension: deal_breakers
+    prompt: Any of these a hard no?
+    why: Hard nos are filtered out before you ever see a listing.
+    options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]
+  - id: q-budget
+    widget: slider
+    dimension: budget
+    prompt: Where does the budget really top out?
+    why: We'll search a little under it and flag anything that's worth the stretch.
+    min: 250000
+    max: 600000
+    step: 10000
+    unit: "£"
+    default: 400000
+
+candidates:
+  label: area
+  seed: [Didsbury, Chorlton, Sale, Altrincham, Urmston, Prestwich, Heaton Moor, Marple]
+
+sources:
+  - id: schools
+    stage: area
+    lens: Schools
+    name: Compare school performance (gov.uk) and Ofsted reports
+    url: https://www.compare-school-performance.service.gov.uk/
+    task: >-
+      For each area in {candidates}, find the best two state primary schools and their latest Ofsted rating.
+  - id: commute
+    stage: area
+    lens: Commute
+    name: Google Maps directions (public transport)
+    url: https://www.google.com/maps
+    task: >-
+      For each area in {candidates}, get the public transport journey time on a weekday at 8am to {work}.
+  - id: green
+    stage: area
+    lens: Green space
+    name: Google Maps parks and green space
+    url: https://www.google.com/maps
+    task: >-
+      For each area in {candidates}, name the nearest large park or nature reserve and how far it is from the centre.
+  - id: vibe
+    stage: area
+    lens: Local vibe
+    name: Local guides and police.uk crime summary
+    url: https://www.police.uk/
+    task: >-
+      For each area in {candidates}, describe the local feel in one line (high street, cafes, quiet or lively) and
+      whether reported crime is low, average or high compared with Greater Manchester.
+  - id: listings
+    stage: listing
+    lens: Homes for sale
+    name: Rightmove
+    url: https://www.rightmove.co.uk/
+    task: >-
+      Search houses for sale in {areas}, up to {budget}, that are not ruled out by the deal-breakers. Return up to 6
+      listings with price, bedrooms, garden (yes/no), address area and the listing URL.
+  - id: check
+    stage: check
+    lens: Viewing
+    name: The listing page
+    url: "{listing_url}"
+    task: >-
+      Open the listing, confirm the details, and draft a viewing request message. Do not send it.
+
+task_template: |
+  You are one of several agents helping a family buy a home. Your part: {task}
+  Start at {url}. Work quickly; skip cookie banners; don't read more than you need.
+  What the family wants (respect it, quote it in your reasons):
+  {intent}
+  Rules you must follow:
+  {guardrails}
+  If what you find conflicts with what they want (for example nothing fits the budget and the commute together),
+  stop and ask one short question with two or three concrete options, instead of guessing.
+  Answer in the JSON shape you were given.
+
+synthesis: >-
+  Rank the areas, then the homes, against the family's intent: deal-breakers first (drop anything that breaks one),
+  then their priority order. For each of the top three homes, give a one-line reason in their own words.
+
+guardrails:
+  - send a viewing request or enquiry to an agent
+  - request a valuation or mortgage quote with their details
+  - book a viewing
+
+result_schema:
+  type: object
+  properties:
+    findings:
+      type: array
+      items:
+        type: object
+        properties:
+          subject: {type: string}
+          summary: {type: string}
+          score: {type: number}
+          facts: {type: object}
+          url: {type: string}
+        required: [subject, summary]
+    note: {type: string}
+  required: [findings]
