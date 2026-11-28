@@ -52,17 +52,17 @@ def facts_from(brief: dict | None, intent, goal: str = "") -> list[str]:
     city = (getattr(intent, "values", {}) or {}).get("city")
     if city:
         out.append(f"Lives or is moving to {city}.")
-    if b.get("summary"):
-        out.append(f"Last time: {b['summary']}")
-    elif goal:
-        out.append(f"Last time they wanted: {goal}")
+    if goal:   # their own words; the brief's summary repeats the rest and can carry names
+        out.append(f"They were looking for: {goal.strip().rstrip('.')}.")
     pr = [c for c in (_clean(p) for p in (getattr(intent, "priorities", None) or b.get("priorities") or [])) if c]
     if pr:
         out.append("What matters most to them, in order: " + "; ".join(pr[:5]) + ".")
     for d in getattr(intent, "deal_breakers", None) or b.get("deal_breakers") or []:
-        out.append(f"A hard no for them: {d}.")
+        d = re.sub(r"^\s*(no|not|never)\s*:\s*", "", str(d), flags=re.I).strip().rstrip(".")
+        if d:
+            out.append(f"A hard no: {d}.")
     for t in getattr(intent, "trade_offs", None) or b.get("trade_offs") or []:
-        out.append(f"How they trade off: {t}.")
+        out.append(f"Trade-off they make: {str(t).strip().rstrip('.')}.")
     seen, kept = set(), []
     for f in out:
         c = _clean(f)

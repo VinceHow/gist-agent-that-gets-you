@@ -226,12 +226,12 @@ async def next_invitation(pack: Pack, intent: Intent) -> dict | None:
     return await e.next_invitation(pack, intent) if e else _fb_next(pack, intent)
 
 
-async def playback(pack: Pack, intent: Intent, scout: dict | None = None) -> dict:
+async def playback(pack: Pack, intent: Intent, scout: dict | None = None, memory: list | None = None) -> dict:
     e = _engine()
     if not e:
         return _fb_playback(pack, intent)
     try:
-        return await e.playback(pack, intent, scout)
+        return await _with_memory(e.playback, pack, intent, scout, memory=memory)
     except TypeError:  # an engine without the scout argument
         return await e.playback(pack, intent)
 
