@@ -248,7 +248,7 @@ function renderStart() {
     h('div', { class: 'start' },
       restSpot,
       h('h1', {}, 'What are you trying to do?'),
-      h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
+      h('p', { class: 'goal' }, 'We’ll ask the right questions, then go and do the legwork.'),
       h('div', { class: 'goal-wrap' + (state.voice && micSupported() ? ' has-mic' : '') }, ta,
         state.voice && micSupported() && micButton(ta, { toast, transcribe: MOCK ? (b) => mock.transcribe(b) : undefined }), go),
       examples.length > 0 && h('div', { class: 'examples' },
