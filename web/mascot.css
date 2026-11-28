@@ -1,7 +1,7 @@
 /* The mascot (web/mascot.js): a round friend in the Day board style. Ink outline, hard ink shadow, soft 3D shading. */
 .mascot { position: fixed; left: 0; top: 0; width: 88px; height: 88px; z-index: 20; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
 .mascot[hidden] { display: none; }
-.m-hop { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.m-hop { position: absolute; inset: 0; transform-origin: 50% 100%; will-change: transform; }
 .m-body {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: auto; cursor: pointer; touch-action: manipulation;
   background: radial-gradient(circle at 34% 28%, #fff7d6 0, #ffe08f 30%, #ffcf5c 62%, #eeb23c 100%);
@@ -14,7 +14,7 @@
 }
 .m-eye.l { left: 23%; }
 .m-eye.r { right: 23%; }
-.m-pupil { width: 52%; height: 44%; border-radius: 50%; background: var(--ink); position: relative; transition: transform .05s linear; }
+.m-pupil { width: 52%; height: 44%; border-radius: 50%; background: var(--ink); position: relative; }   /* its look is smoothed in mascot.js */
 .m-pupil::after { content: ""; position: absolute; width: 34%; height: 34%; right: 16%; top: 14%; border-radius: 50%; background: #fff; }
 .m-mouth { position: absolute; left: 50%; top: 66%; width: 18%; height: 9%; transform: translateX(-50%); border: 2.5px solid var(--ink); border-top: 0; border-radius: 0 0 14px 14px; transition: all .12s ease; }
 .mascot.blink .m-eye { transform: scaleY(.1); }
@@ -80,7 +80,7 @@
 
 /* ---- furry 3D body (web/furball.js): when it loads, the flat ball gives way to fur; the face sits on top ---- */
 .m-fur { position: absolute; left: -12%; top: -12%; width: 124%; height: 124%; pointer-events: none; display: none; }
-.m-face { position: absolute; inset: 0; transition: transform .12s ease-out; }
+.m-face { position: absolute; inset: 0; }   /* moved (and smoothed) every frame by mascot.js: no CSS transition to fight it */
 .m-blush { display: none; }
 .mascot.has-fur .m-fur { display: block; }
 .mascot.has-fur .m-body { background: none; box-shadow: none; }
@@ -147,6 +147,11 @@
   font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
 .m-live::before { content: ""; position: absolute; left: 6px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #ff5a4e; animation: m-blip 1.4s ease-in-out infinite; }
 .m-live[hidden] { display: none; }
+/* once the agent has finished, stopped or been skipped: a quiet label instead of "Live" */
+.m-end { position: absolute; top: 7px; left: 7px; padding: 2px 8px; border-radius: 999px; background: var(--card); color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line); font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.m-end[hidden] { display: none; }
+.m-thought.card .m-status:not(.starting) { padding-top: 34px; }   /* the agent's words sit under the Live / Done chip */
 @keyframes m-blip { 50% { opacity: .3; } }
 .m-pills { position: absolute; left: 50%; transform: translateX(-50%); width: min(680px, 92vw); max-height: 84px; overflow: hidden;
   display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px; }

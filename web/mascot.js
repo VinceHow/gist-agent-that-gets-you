@@ -15,6 +15,31 @@ function el(tag, cls, ...kids) {
   return e;
 }
 
+// The drop, as a pose at time t (seconds): it falls `dist` px under gravity (stretching a little as it speeds up),
+// lands with a soft squash, bounces once, small, and wobbles still. `up` is how far above its spot it is,
+// `hop` the bounce height, sx/sy the squash. With reduced motion it simply fades in where it sits.
+const FALL = 0.5, SQUASH = 0.16, BOUNCE = 0.3, WOBBLE = 0.34;
+export function dropPose(t, dist, still) {
+  if (still) { const a = Math.min(1, t / 0.28); return { up: 0, hop: 0, sx: 1, sy: 1, alpha: a, done: a >= 1 }; }
+  let up = 0, hop = 0, sx = 1, sy = 1;
+  if (t < FALL) {
+    const p = t / FALL;
+    up = dist * (1 - p * p);                                       // constant acceleration: slow at the top, fast at the floor
+    const st = 0.1 * p * p; sx = 1 - st * 0.6; sy = 1 + st;        // a touch taller as it falls
+  } else if ((t -= FALL) < SQUASH) {
+    const p = t / SQUASH, k = Math.sin(Math.PI * p);                // squash in and out
+    sx = 1 + 0.2 * k; sy = 1 - 0.18 * k;
+  } else if ((t -= SQUASH) < BOUNCE) {
+    const p = t / BOUNCE;
+    hop = 14 * 4 * p * (1 - p);                                    // one small parabolic bounce
+    const st = 0.05 * Math.cos(Math.PI * p); sx = 1 - st * 0.6; sy = 1 + st;
+  } else if ((t -= BOUNCE) < WOBBLE) {
+    const p = t / WOBBLE, k = Math.sin(Math.PI * 2 * p) * (1 - p) * 0.06;   // a soft wobble that dies away
+    sx = 1 + k; sy = 1 - k;
+  } else return { up: 0, hop: 0, sx: 1, sy: 1, alpha: 1, done: true };
+  return { up, hop, sx, sy, alpha: 1, done: false };
+}
+
 export function createMascot() {
   const pupilL = el('i', 'm-pupil'), pupilR = el('i', 'm-pupil');
   const eyeL = el('span', 'm-eye l', pupilL), eyeR = el('span', 'm-eye r', pupilR);
@@ -47,6 +72,8 @@ export function createMascot() {
   let last = performance.now();
   let raf = 0;
   let wince = 0;
+  let fx = 0, fy = 0;             // where the face (or pupils) look, smoothed here rather than by a CSS transition
+  let entry = null;               // the drop onto the start page: { t0, x, y } once it is ready to run
 
   addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; }, { passive: true });
 
@@ -56,7 +83,7 @@ export function createMascot() {
 
   const POKES = ['Hey!', 'Hehe', 'Boop!', 'Oof', 'That tickles'];
   // Drag it anywhere; let go and it falls to the bottom with a couple of light bounces. A click is a small hop.
-  let drag = null, hopAt = -1, sxv = 0, syv = 0, restEl = null, dropIn = false;
+  let drag = null, hopAt = -1, sxv = 0, syv = 0, restEl = null, dropIn = false, dropToken = 0;
   const GRAVITY = 2600;
   body.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -92,16 +119,23 @@ export function createMascot() {
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    let jump = 0, sx = 1, sy = 1;
+    let jump = 0, sx = 1, sy = 1, airborne = 0;
     const still = reduce();
 
-    if (mode === 'roam') {
+    if (mode === 'roam' && entry) {
+      // The drop onto the start page: one fall, a squash, a little bounce, settled. Every pose is a function of the
+      // time since it began, so a slow frame skips ahead on the same path instead of jerking.
+      const pose = dropPose((now - entry.t0) / 1000, entry.y + SIZE + 24, still);
+      x = entry.x; y = entry.y - pose.up; s = 1; sx = pose.sx; sy = pose.sy; jump = pose.hop;
+      airborne = Math.min(1, pose.up / 120);                         // its shadow only shows as it nears the ground
+      root.style.opacity = pose.alpha < 1 ? String(pose.alpha) : '';
+      if (pose.done) { entry = null; sxv = 0; syv = 0; root.style.opacity = ''; if (furWaiting) wearFur(); }
+    } else if (mode === 'roam') {
       // It rests in its spot at the top of the start page (or bottom left if the page gives it none).
       // Let go after a drag and it springs back like an elastic band: a little overshoot, then settles.
       const rr = restEl && restEl.isConnected ? restEl.getBoundingClientRect() : null;
       const hx = rr && rr.width ? rr.left + rr.width / 2 - SIZE / 2 : innerWidth * 0.1;
       const hy = rr && rr.width ? rr.top + rr.height / 2 - SIZE / 2 : floorY();
-      if (dropIn && rr && rr.width) { x = hx; y = -SIZE; sxv = 0; syv = 0; dropIn = false; }
       if (!drag || !drag.moved) {
         const K = 90, D = 9;                                    // spring stiffness and damping
         sxv += (K * (hx - x) - D * sxv) * dt; x += sxv * dt;
@@ -139,17 +173,20 @@ export function createMascot() {
     }
 
     // eyes: follow the pointer, or a thought as it appears
-    const r = body.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height * 0.42;
+    // (worked out from its own position, not read back from the page: no layout read in the loop)
+    const cx = x + SIZE / 2, cy = y + SIZE / 2 + (SIZE * s) * (0.42 - 0.5) - jump;
     let tx = px, ty = py;
     if (lookAt && now < lookUntil) { tx = lookAt[0]; ty = lookAt[1]; }
     const dx = tx - cx, dy = ty - cy, d = Math.hypot(dx, dy) || 1;
     const m = Math.min(1, d / 120) * 6;
-    if (fur) {
-      face.style.transform = `translate(${(dx / d) * m * 0.9}px, ${(dy / d) * m * 0.7}px)`;
+    const wear = fur && root.classList.contains('has-fur');
+    const kf = Math.min(1, dt * (wear ? 16 : 40));
+    fx += ((dx / d) * m * (wear ? 0.9 : 1) - fx) * kf; fy += ((dy / d) * m * (wear ? 0.7 : 1) - fy) * kf;
+    const off = `translate(${fx.toFixed(2)}px, ${fy.toFixed(2)}px)`;
+    if (wear) {
+      face.style.transform = off;
       fur.look((dx / d) * Math.min(1, d / 200), (dy / d) * Math.min(1, d / 200));
     } else {
-      const off = `translate(${(dx / d) * m}px, ${(dy / d) * m}px)`;
       pupilL.style.transform = off; pupilR.style.transform = off;
     }
 
@@ -160,16 +197,51 @@ export function createMascot() {
     root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
     hop.style.transform = `translateY(${-jump}px) scale(${sx}, ${sy})`;
     ground.style.transform = `scale(${1 - Math.min(0.5, Math.abs(jump) / 140)})`;
-    ground.style.opacity = String(1 - Math.min(0.6, Math.abs(jump) / 120));
+    ground.style.opacity = String((1 - Math.min(0.6, Math.abs(jump) / 120)) * (1 - airborne));
     raf = requestAnimationFrame(frame);
   }
   const run = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } if (fur) fur.start(); };
   const stop = () => { cancelAnimationFrame(raf); raf = 0; if (fur) fur.stop(); };
-  createFurBall(canvas, { size: 360 }).then((f) => {
-    if (!f) return;
-    fur = f; root.classList.add('has-fur');
-    if (raf) fur.start();
+  // The fur arrives when Three.js has loaded and its shaders are compiled (furball.js warms them up first).
+  // If it is in before the mascot is shown, it simply appears furry. If it comes later, it never swaps mid-move:
+  // it waits until the mascot is at rest, then the fur fades in with a little hop.
+  let furWaiting = false;
+  const furReady = createFurBall(canvas, { size: 360 }).then((f) => {
+    if (!f) return null;
+    fur = f;
+    if (root.hidden || mode === 'hidden') { root.classList.add('has-fur'); face.style.transform = ''; }
+    else wearFur();
+    return f;
   });
+  function wearFur() {
+    if (!fur || root.classList.contains('has-fur')) return;
+    if (entry || (drag && drag.moved)) { furWaiting = true; return; }
+    furWaiting = false;
+    pupilL.style.transform = ''; pupilR.style.transform = ''; fx = 0; fy = 0;
+    root.classList.add('has-fur');
+    if (raf) fur.start();
+    if (!reduce() && canvas.animate) { canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); hopAt = performance.now(); }
+  }
+  addEventListener('pointerup', () => { if (furWaiting) setTimeout(wearFur, 0); });
+
+  // Before the drop: wait (briefly) for what would otherwise move or change under it mid-fall: its spot laid out,
+  // the page's fonts in, the page's own entrance animation over (its spot moves while that runs), and the fur.
+  const wait = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  async function readyToDrop(spot, token) {
+    const t0 = performance.now();
+    while (!(spot && spot.isConnected && spot.getBoundingClientRect().width)) {   // the page is still swapping in
+      if (token !== dropToken || performance.now() - t0 > 3000) return null;
+      await nextFrame();
+    }
+    await nextFrame();                                         // one layout, so the fonts it needs have started loading
+    const settled = [];
+    for (let e = spot; e && e.getAnimations; e = e.parentElement) e.getAnimations().forEach((a) => settled.push(a.finished.catch(() => {})));
+    await wait(Promise.all([document.fonts ? document.fonts.ready : null, ...settled, furReady]), 1400);
+    if (token !== dropToken || mode !== 'roam' || !spot.isConnected) return null;
+    const r = spot.getBoundingClientRect();
+    return r.width ? { x: r.left + r.width / 2 - SIZE / 2, y: r.top + r.height / 2 - SIZE / 2 } : null;
+  }
 
   // ------------------------------------------------------------ thoughts
   // Two kinds of idea. A live agent becomes a card (its latest screen, its name, a click to watch it); the cards
@@ -273,9 +345,13 @@ export function createMascot() {
     const img = el('img', 'm-thought-shot'); img.alt = ''; img.hidden = true;
     const txt = el('span', 'm-status'); txt.textContent = 'Starting…'; txt.classList.add('starting');
     const live = el('span', 'm-live', 'Live');
-    thumb.append(img, txt, live);
+    const end = el('span', 'm-end'); end.hidden = true;
+    thumb.append(img, txt, live, end);
+    // keep repainting until the card leaves the page (it is built before it is added, so wait for that first)
+    let placed = false;
     const paint = () => {
-      if (!b.isConnected) { clearInterval(t); return; }
+      if (!b.isConnected) { if (placed) clearInterval(t); return; }
+      placed = true;
       const u = item.shot && item.shot();
       // swap the picture only once the new one has loaded, so it never flashes blank
       if (u && b.dataset.want !== u) {
@@ -288,8 +364,15 @@ export function createMascot() {
       if (img.hidden && st && txt.textContent !== st) {
         txt.textContent = st; txt.classList.remove('starting', 'fresh'); void txt.offsetWidth; txt.classList.add('fresh');
       }
+      // "Live" only while the agent is at work; once it has finished, stopped or been skipped the card says so
       const state = item.state && item.state();
-      live.hidden = !!state && state !== 'working' && state !== 'asking' && state !== 'queued';
+      const running = state === 'working' || state === 'asking';
+      live.hidden = !running;
+      const over = ['done', 'error', 'skipped'].includes(state);
+      b.classList.toggle('finished', over);
+      if (over && img.hidden) txt.classList.remove('starting');
+      end.hidden = !over;
+      if (over) end.textContent = state === 'done' ? 'Done' : state === 'skipped' ? 'Skipped' : 'Stopped';
     };
     const t = setInterval(paint, 500); paint();
     if (item.onClick) {
@@ -308,13 +391,25 @@ export function createMascot() {
       mode = 'roam'; restEl = spot || null; root.classList.remove('aura');
       root.classList.remove('charging', 'centered');
       clearInterval(thinkT); clearThoughts();
-      if (was === 'hidden' || root.hidden) dropIn = true;      // first appearance: drop in from just above its spot
-      root.hidden = false;
-      run();
+      if (was === 'hidden' || root.hidden) dropIn = true;      // first appearance: drop in from above its spot
+      if (!dropIn) { root.hidden = false; run(); return; }
+      dropIn = false; root.hidden = true; entry = null;
+      const token = ++dropToken;
+      readyToDrop(restEl, token).then((at) => {
+        if (token !== dropToken || mode !== 'roam') return;
+        if (!at) { root.hidden = false; run(); return; }         // no spot to drop onto: just be there
+        entry = { t0: performance.now(), ...at };
+        const still = reduce();
+        x = at.x; y = still ? at.y : -SIZE - 24; s = 1;
+        root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1)`;
+        if (still) root.style.opacity = '0';
+        root.hidden = false;
+        run();
+      });
     },
     // Float to the middle and gather energy; think about the words given (more can be added later).
     focus(initial = []) {
-      mode = 'center'; root.classList.remove('aura');
+      dropToken++; entry = null; root.style.opacity = ''; mode = 'center'; root.classList.remove('aura');
       root.hidden = false; root.classList.add('charging', 'centered'); root.classList.remove('saying');
       queue = initial.filter(Boolean); shown = new Set(); clearThoughts();
       seeded = false;
@@ -350,6 +445,7 @@ export function createMascot() {
     // Sit in the middle of an element (e.g. a slot on the brief page).
     perch(target, scale = 1.6, opts = {}) {
       root.classList.toggle('aura', !!opts.aura);
+      if (entry || mode === 'roam') { dropToken++; entry = null; root.style.opacity = ''; }
       const same = mode === 'perch' && perchEl === target;
       mode = 'perch'; perchEl = target; perchScale = scale;
       if (same) return;
@@ -362,7 +458,7 @@ export function createMascot() {
     // Hover in the left margin (hidden when the screen is too narrow to have one).
     side() {
       if (innerWidth < 960) { this.hide(); return; }
-      mode = 'side'; root.classList.remove('aura');
+      dropToken++; entry = null; root.style.opacity = ''; mode = 'side'; root.classList.remove('aura');
       clearInterval(thinkT); clearThoughts();
       root.classList.remove('charging', 'saying'); root.classList.add('centered');
       root.hidden = false;
@@ -372,6 +468,7 @@ export function createMascot() {
     hop() { if (mode !== 'hidden') hopAt = performance.now(); },
     say: speak,
     hide() {
+      dropToken++; entry = null; root.style.opacity = '';
       mode = 'hidden';
       clearInterval(thinkT); clearThoughts();
       root.classList.remove('charging', 'centered', 'saying');

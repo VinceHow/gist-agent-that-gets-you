@@ -78,6 +78,12 @@ export async function createFurBall(canvas, opts = {}) {
   ball.scale.set(1, 0.96, 1);
   scene.add(ball);
 
+  // Compile the shaders and draw once now, before anyone sees it, so the first visible frame has no stall.
+  try {
+    if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
+    renderer.render(scene, camera);
+  } catch (e) { console.warn('fur: could not prepare', e); return null; }
+
   let rx = 0, ry = 0, tx = 0, ty = 0, raf = 0, last = performance.now(), t = 0;
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
