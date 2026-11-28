@@ -138,17 +138,22 @@ def propose(run_id: str) -> list[dict]:
         st.closed = True
         log_event(run_id, "act.closed", {"reason": "no picks to act on"})
         return []
-    out = [{"id": a.id, "kind": a.kind, "title": a.title, "detail": a.detail} for a in st.actions.values()]
+    from app import calendar
+    tap = calendar.needs_tap()
+    out = [{"id": a.id, "kind": a.kind, "title": a.title, "detail": a.detail,
+            **({"tap": True} if tap and a.kind == "calendar" else {})} for a in st.actions.values()]
     log_event(run_id, "act.proposed", {"actions": out})
     _auto_calendar(run_id, st)
     return out
 
 
 def _auto_calendar(run_id: str, st: "ActState") -> None:
-    """Reading the calendar changes nothing, so it starts on its own; anything that sends or pays still waits for its
-    own approve and Send."""
+    """Reading the calendar changes nothing, so a free read (iCal, saved times) starts on its own; one that starts a
+    paid agent (calendar.needs_tap) waits for the person's tap. Anything that sends or pays still waits for its own
+    approve and Send."""
+    from app import calendar
     cal = next((x for x in st.actions.values() if x.kind == "calendar" and x.status == "proposed"), None)
-    if cal is None:
+    if cal is None or calendar.needs_tap():
         return
     try:
         asyncio.get_running_loop()
@@ -207,6 +212,10 @@ def approve(run_id: str, act_id: str, auto: bool = False) -> dict:
         return {"status": a.status}
     if auto and a.kind != "calendar":
         raise ValueError("only the read-only calendar check may start without the person's approval")
+    if auto:
+        from app import calendar
+        if calendar.needs_tap():
+            raise ValueError("this calendar read starts a paid agent: it waits for the person's tap")
     a.status = "running"
     events.PRIVATE_SOURCES.add(a.id)   # its steps may carry the person's details
     log_event(run_id, "act.approved", {"id": a.id, **({"auto": True} if auto else {})})
@@ -357,8 +366,8 @@ async def _slots(st: ActState) -> list[dict]:
         from app import calendar
         rules = st.pack.act.get("slot_rules") or {}
         cal = next((x for x in st.actions.values() if x.kind == "calendar"), None)
-        if cal is not None and cal.status != "done":
-            # the person declined (or the read failed): never read their calendar; use their saved times
+        if (cal is not None and cal.status != "done") or (cal is None and calendar.needs_tap()):
+            # the person declined, didn't tap, or the read failed: never read their calendar; use their saved times
             from datetime import datetime
             now = datetime.now(calendar.TZ)
             st.slots = (calendar.fallback_slots(os.environ.get("GIST_FALLBACK_SLOTS", ""), rules, now)
@@ -394,6 +403,9 @@ async def _calendar_first(run_id: str, st: ActState) -> None:
     if cal is None:
         return
     if cal.status == "proposed":
+        from app import calendar
+        if calendar.needs_tap():
+            return   # not tapped: no paid read; requests quote the saved free times (_slots)
         approve(run_id, cal.id)
     if cal.status not in TERMINAL:
         await st.calendar_done.wait()

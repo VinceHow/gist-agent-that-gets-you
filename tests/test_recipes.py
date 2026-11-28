@@ -38,8 +38,11 @@ def test_personal_title_is_dropped(real, monkeypatch):   # noqa: F811
 
 def test_remember_and_recall_round_trip_over_http(real):   # noqa: F811
     assert asyncio.run(memory.remember_recipe(load_pack("car"), _events()))
-    sent = FakeClient.sent[0]["data"]["raw_data"][0]
-    assert sent.startswith(memory.RECIPE_MARK) and FakeClient.sent[0]["data"]["datasetName"] == "gist_recipes"
+    add, cog = FakeClient.sent[:2]
+    sent = add["files"][0]["text"]
+    assert add["files"][0]["field"] == "data" and add["data"] == {"datasetName": "gist_recipes"}
+    assert sent.startswith(memory.RECIPE_MARK)
+    assert cog["path"] == "/api/v1/cognify" and cog["json"]["datasets"] == ["gist_recipes"]
     FakeClient.search_body = [{"search_result": [sent + "\nnoise"]}]
     got = asyncio.run(memory.recall_recipes("a family car"))
     assert got and got[0]["title"] == load_pack("car").title

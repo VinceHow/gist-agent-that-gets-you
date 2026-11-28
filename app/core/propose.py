@@ -7,7 +7,7 @@ Domain-free. Hard rules are enforced here in code, not only in the prompt:
 from __future__ import annotations
 import asyncio, json, re
 
-from app.core.engine import NICE_KEY, _fmt, derive, number_role
+from app.core.engine import FLEX_KEY, FLEX_STRETCH, NICE_KEY, _fmt, derive, number_role
 from app.core.intent import Intent
 from app.core.model import call_model
 
@@ -57,18 +57,26 @@ def _brief_lines(pack, intent: Intent) -> list[str]:
 
 
 def _limits(pack, intent: Intent) -> list[dict]:
-    """Numeric answers that are ceilings (money, time, distance): {id, label, unit, value}. A size is not one."""
+    """Numeric answers that are ceilings (money, time, distance): {id, label, unit, value, stated}. A size is not
+    one. A limit they said can bend lets a candidate pass up to FLEX_STRETCH over what they stated (value); stated
+    is what they said."""
     out = []
+    flex = intent.values.get(FLEX_KEY) or {}
     for d in pack.dimensions:
         v = intent.values.get(d.id)
         if d.kind == "number" and isinstance(v, (int, float)) and not isinstance(v, bool) and number_role(d) == "max":
-            out.append({"id": d.id, "label": d.label, "unit": d.unit, "value": float(v)})
+            bend = flex.get(d.id) == "flexible"
+            out.append({"id": d.id, "label": d.label, "unit": d.unit, "stated": float(v),
+                        "value": float(v) * (1 + FLEX_STRETCH) if bend else float(v)})
     return out
 
 
 def _breaker_words(pack, intent: Intent) -> list[str]:
     out = []
+    flex = intent.values.get(FLEX_KEY) or {}
     for d in pack.dimensions:
+        if flex.get(d.id) == "flexible":                 # they said these can bend: ranked down, never dropped
+            continue
         if d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
             v = intent.values.get(d.id)
             out += [str(x) for x in (v if isinstance(v, list) else [v] if v else [])]
@@ -246,6 +254,11 @@ def _rule_check(c: dict, limits: list[dict], words: list[str], model_vals: dict 
                         break
         if v is not None and (v > lim["value"] or (at_least and v >= lim["value"])):
             shown = ("offers over " if at_least else "") + _fmt(v, lim["unit"])
+            said = lim.get("stated", lim["value"])
+            if said != lim["value"]:                   # a limit that can bend: over even the stretch
+                return (f"{shown[0].upper() + shown[1:]} is too far over your {_fmt(said, lim['unit'])}, even with "
+                        f"the give you allowed",
+                        f"{lim['label']}: about {_fmt(said, lim['unit'])}, can go a little over for the right one")
             return (f"{shown[0].upper() + shown[1:]} is over your limit of {_fmt(lim['value'], lim['unit'])}",
                     f"{lim['label']}: no more than {_fmt(lim['value'], lim['unit'])}")
     breaks = [b for b in (model_breaks or []) if b in words]
@@ -720,8 +733,9 @@ def _claims(pack, intent: Intent, top: list[dict]) -> list[str]:
             vals = [_price(c.get("price")) for c in top]
             same = all(not re.search(r"[£$€]", str(c.get("price") or "")) or lim["unit"] in str(c.get("price"))
                        for c in top)
-            if same and all(v is not None and not al and v <= lim["value"] for v, al in vals):
-                claims.append(f"all at or under {_fmt(lim['value'], lim['unit'])}")
+            top_ok = lim.get("stated", lim["value"])
+            if same and all(v is not None and not al and v <= top_ok for v, al in vals):
+                claims.append(f"all at or under {_fmt(top_ok, lim['unit'])}")
     pri = list(intent.priorities)
     for p in pri:
         toks = _tokens(p)

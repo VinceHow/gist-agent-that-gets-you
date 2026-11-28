@@ -544,3 +544,95 @@ def test_real_journey_reads_the_calendar_without_asking(client):  # noqa: F811
     slots = _wait(client, run, "calendar.slots")[0]["data"]
     assert slots["slots"]
     assert {"id": "calendar", "auto": True} in [e["data"] for e in events.read_events(run) if e["type"] == "act.approved"]
+
+
+def _propose_in_loop(client, n=1):
+    def setup():   # inside the server's loop, as after a real run
+        run = events.new_run()
+        assert act.prepare(run, load_pack("house"), Intent(pack="house"))
+        top = [{"title": f"Pick {i}", "url": f"https://example.invalid/{i}"} for i in range(1, n + 1)]
+        events.log_event(run, "synthesis", {"top": top, "areas": [], "note": ""})
+        events.log_event(run, "run.done", {"stats": {}})
+        act.propose(run)
+        return run
+    return client.portal.call(setup)
+
+
+def _count_workstation_reads(monkeypatch):
+    from app import calendar
+    calls = []
+
+    async def fake_read(start, days, on_step=None):   # stands in for the paid agent: no H Company call
+        calls.append(days)
+        return []
+    monkeypatch.setattr(calendar, "busy_from_workstation", fake_read)
+    return calls
+
+
+def test_workstation_calendar_waits_for_the_tap(client, me, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GIST_CALENDAR", "workstation")
+    calls = _count_workstation_reads(monkeypatch)
+    run = _propose_in_loop(client)
+    proposed = _wait(client, run, "act.proposed")[0]["data"]["actions"]
+    assert next(a for a in proposed if a["kind"] == "calendar").get("tap") is True   # the page shows a button
+    time.sleep(0.3)
+    assert calls == [] and act.ACTS[run].actions["calendar"].status == "proposed"
+    assert not [e for e in events.read_events(run) if e["type"] == "act.approved"]
+    with pytest.raises(ValueError):
+        act.approve(run, "calendar", auto=True)
+    assert client.post(f"/api/run/{run}/act/calendar/approve").status_code == 200   # the person's tap
+    _wait(client, run, "calendar.slots")
+    assert calls == [10] and calendar_source() == "workstation"
+
+
+def calendar_source():
+    from app import calendar
+    return calendar.LAST_SOURCE
+
+
+def test_workstation_request_without_the_tap_uses_saved_times(client, me, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GIST_CALENDAR", "workstation")
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00; Thu 3 Dec 18:30")
+    calls = _count_workstation_reads(monkeypatch)
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/book-1/approve")          # approving a request is not a calendar tap
+    _wait(client, run, "act.ready", "book-1")
+    assert calls == [] and act.ACTS[run].actions["calendar"].status == "proposed"
+    assert "Tue 1 Dec, 18:00" in act.ACTS[run].actions["book-1"].run.task
+    client.post(f"/api/run/{run}/act/book-1/decline")
+
+
+def test_ical_calendar_still_starts_by_itself(client, me, monkeypatch):  # noqa: F811
+    from app import calendar
+    monkeypatch.setenv("GIST_CALENDAR", "ical")
+
+    async def fake_ical(start, end):
+        return []
+    monkeypatch.setattr(calendar, "busy_from_ical", fake_ical)
+    run = _propose_in_loop(client)
+    assert "tap" not in next(a for a in _wait(client, run, "act.proposed")[0]["data"]["actions"]
+                             if a["kind"] == "calendar")
+    _wait(client, run, "calendar.slots")
+    assert {"id": "calendar", "auto": True} in [e["data"] for e in events.read_events(run)
+                                                if e["type"] == "act.approved"]
+    assert calendar.LAST_SOURCE == "ical"
+
+
+def test_unknown_calendar_source_falls_back_safely(monkeypatch):
+    from app import calendar
+
+    async def no_agent(*a, **k):
+        raise AssertionError("an unknown source must never start an agent")
+    monkeypatch.setattr(calendar, "busy_from_agent", no_agent)
+    monkeypatch.setattr(calendar, "busy_from_workstation", no_agent)
+    monkeypatch.setenv("GIST_CALENDAR", "workstaton")      # a typo
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00; Thu 3 Dec 18:30")
+    monkeypatch.delenv("GIST_ICAL_URL", raising=False)
+    assert calendar._source() == "fallback" and not calendar.needs_tap()
+    now = datetime(2026, 11, 28, 9, 0, tzinfo=calendar.TZ)
+    slots = asyncio.run(calendar.free_slots({"length_minutes": 45, "count": 3}, now))
+    assert calendar.LAST_SOURCE == "fallback" and slots[0]["label"].startswith("Tue 1 Dec")
+    monkeypatch.delenv("GIST_FALLBACK_SLOTS")
+    asyncio.run(calendar.free_slots({"length_minutes": 45, "count": 3, "weekday": {"from": "18:00", "to": "20:00"}},
+                                    now))
+    assert calendar.LAST_SOURCE == "rules-only"

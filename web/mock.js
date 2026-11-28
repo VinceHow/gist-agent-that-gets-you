@@ -41,6 +41,8 @@ export function createMock(qs) {
     { id: 'k11', widget: 'when', dimension: 'timing', prompt: 'Roughly when do you need it?', why: 'Timing decides which listings are worth chasing.' },
     { id: 'k12', widget: 'text', dimension: 'colour', prompt: 'Any colour you’d rule out?', why: 'Quick filter.', examples: ['No preference', 'Nothing bright', 'Not white'] },
     { id: 'k13', widget: 'text', dimension: 'name', prompt: 'What should we call this search?', why: 'A short answer gets a short box.' },
+    { id: 'k14', widget: 'tradeoff', dimension: 'feel', prompt: 'Comfort on long runs, or fun to drive: how far do you lean?', why: 'Both matter; this says how much to give up of one for the other.', options: ['Comfort on long runs', 'Fun to drive'] },
+    { id: 'k15', widget: 'flex', dimension: 'give', prompt: 'Which of these are fixed, and which can bend?', why: 'Agents hold the fixed ones exactly and only stretch the others for a clearly better option.', options: ['Budget', 'How far you’d travel', 'Timing'], targets: ['budget', 'reach', 'timing'] },
     { id: 'k10', widget: 'sparkles', dimension: 'other', prompt: 'An unknown widget falls back to a text box.', why: 'The engine may invent one; the page never breaks.' },
   ];
   if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);

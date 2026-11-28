@@ -2,8 +2,9 @@
 
 remember(brief, intent, goal) after the person confirms the brief; recall(goal) -> [str] before planning and the
 survey. Cognee's REST API (as served by the cognee package and Cognee Cloud): X-Api-Key header,
-POST /api/v1/add (form: raw_data, datasetName), POST /api/v1/cognify ({datasets, run_in_background}),
-POST /api/v1/search ({query, search_type, datasets, top_k}).
+POST /api/v1/add (multipart: the text as a file part `data`, plus `datasetName`; every server version takes a file,
+only newer ones a `raw_data` text field), then POST /api/v1/cognify ({datasets, run_in_background}) so the text
+becomes searchable, POST /api/v1/search ({query, search_type, datasets, top_k}).
 
 Config: COGNEE_BASE_URL and COGNEE_API_KEY (secrets like HAI_API_KEY: never logged or sent to the browser).
 Off when either is unset. Any error, or recall slower than RECALL_TIMEOUT, gives an empty recall: memory never
@@ -11,9 +12,11 @@ blocks a journey. Only preferences and situation are stored, never contact detai
 or anything from the act stage. GIST_FAKE=1 keeps memory in this process instead.
 """
 from __future__ import annotations
-import asyncio, json, os, re
+import asyncio, hashlib, json, logging, os, re, time
 
 from app.core.events import scrub
+
+_log = logging.getLogger("gist.memory")
 
 RECALL_TIMEOUT = 4.0
 REMEMBER_TIMEOUT = 20.0
@@ -31,10 +34,46 @@ def enabled() -> bool:
                                                       and os.environ.get("COGNEE_API_KEY"))
 
 
+_TRANSPORT = None                   # tests put an httpx.MockTransport here: no real Cognee calls
+
+
 def _client():
     import httpx
-    return httpx.AsyncClient(base_url=os.environ["COGNEE_BASE_URL"].rstrip("/"),
+    extra = {"transport": _TRANSPORT} if _TRANSPORT is not None else {}
+    return httpx.AsyncClient(base_url=os.environ["COGNEE_BASE_URL"].rstrip("/"), **extra,
                              headers={"X-Api-Key": os.environ["COGNEE_API_KEY"]}, timeout=REMEMBER_TIMEOUT)
+
+
+def _why(exc: Exception) -> str:
+    """A save failure in words we can log: status and Cognee's own message, never the key."""
+    resp = getattr(exc, "response", None)
+    text = f"{type(exc).__name__}: {exc}"
+    if resp is not None:
+        try:
+            text = f"HTTP {resp.status_code}: {resp.text[:300]}"
+        except Exception:
+            pass
+    key = os.environ.get("COGNEE_API_KEY", "")
+    if key:
+        text = text.replace(key, "[key]")
+    return scrub(text, name_parts=True)[:400]
+
+
+async def _save(dataset: str, text: str, what: str) -> bool:
+    """Add one text to a dataset, then cognify it (search finds nothing until cognify has run). Logs failures."""
+    name = f"gist-{what}-{int(time.time())}-{hashlib.sha1(text.encode()).hexdigest()[:8]}.txt"
+    try:
+        async with _client() as c:
+            r = await c.post("/api/v1/add", data={"datasetName": dataset},
+                             files=[("data", (name, text.encode("utf-8"), "text/plain"))])
+            r.raise_for_status()
+            r = await c.post("/api/v1/cognify", json={"datasets": [dataset], "run_in_background": True})
+            r.raise_for_status()
+        _log.info("memory: saved %s to Cognee dataset %s and started cognify", what, dataset)
+        return True
+    except Exception as exc:
+        _log.warning("memory: saving %s to Cognee dataset %s failed: %s", what, dataset, _why(exc))
+        return False
 
 
 def _clean(line: str) -> str | None:
@@ -83,15 +122,7 @@ async def remember(brief: dict | None, intent, goal: str = "") -> int:
         _fake.extend(facts)
         return len(facts)
     text = "\n".join(f"{MARK} {f}" for f in facts)
-    try:
-        async with _client() as c:
-            r = await c.post("/api/v1/add", data={"raw_data": [text], "datasetName": DATASET})
-            r.raise_for_status()
-            r = await c.post("/api/v1/cognify", json={"datasets": [DATASET], "run_in_background": True})
-            r.raise_for_status()
-        return len(facts)
-    except Exception:
-        return 0
+    return len(facts) if await _save(DATASET, text, "memory") else 0
 
 
 def _texts(x) -> list[str]:
@@ -207,16 +238,7 @@ async def remember_recipe(pack, events: list[dict], recipe: dict | None = None) 
     if os.environ.get("GIST_FAKE") == "1":
         _fake_recipes.append(r)
         return True
-    try:
-        async with _client() as c:
-            res = await c.post("/api/v1/add", data={"raw_data": [f"{RECIPE_MARK} {json.dumps(r)}"],
-                                                    "datasetName": RECIPE_DATASET})
-            res.raise_for_status()
-            res = await c.post("/api/v1/cognify", json={"datasets": [RECIPE_DATASET], "run_in_background": True})
-            res.raise_for_status()
-        return True
-    except Exception:
-        return False
+    return await _save(RECIPE_DATASET, f"{RECIPE_MARK} {json.dumps(r)}", "recipe")
 
 
 def _parse_recipes(texts: list[str]) -> list[dict]:

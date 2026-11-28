@@ -87,19 +87,22 @@ def _answered(intent: Intent) -> set[str]:
     return {k for k in intent.values if not k.startswith("_")}
 
 
-OPTION_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when")
+OPTION_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when", "tradeoff",
+                  "flex")
 NUMBER_WIDGETS = ("slider", "dial", "range", "budget_band", "stepper", "scale")
 
 
 def _widgets_for(dim, scripted: dict | None) -> list[str]:
     """Widgets that fit this dimension: the pack's own first, then others that suit its kind."""
+    if dim.hint == "flex":                            # a question about the other answers: only ever itself
+        return ["flex"]
     out = []
     for w in (scripted or {}).get("widget"), dim.hint, KIND_WIDGET.get(dim.kind):
         if w and w not in out:
             out.append(w)
     extra = []
     if dim.kind == "choice":
-        extra = ["this_or_that", "choice", "swipe"] if len(dim.options) == 2 else ["choice", "swipe"]
+        extra = ["this_or_that", "tradeoff", "choice", "swipe"] if len(dim.options) == 2 else ["choice", "swipe"]
     elif dim.kind == "rank":
         extra = ["rank", "points"]
     elif dim.kind == "text" and dim.options:
@@ -126,6 +129,10 @@ def _widget_fits(widget: str, inv: dict, dim) -> bool:
     if widget in OPTION_WIDGETS and not (inv.get("options") or (dim is not None and dim.options)):
         return False
     if widget in NUMBER_WIDGETS and inv.get("min") is None and (dim is None or dim.min is None):
+        return False
+    if widget == "tradeoff" and len(inv.get("options") or (dim.options if dim is not None else [])) != 2:
+        return False
+    if widget == "flex" and not inv.get("targets"):
         return False
     return True
 
@@ -203,13 +210,92 @@ def _day(iso: str) -> str:
     return f"{d.day} {d.strftime('%b')}" + ("" if d.year == _dt.date.today().year else f" {d.year}")
 
 
+FLEX_KEY = "_flex"        # values[FLEX_KEY][dim id] = "fixed" | "flexible": how hard agents may hold that answer
+FLEX_STATES = ("fixed", "flexible")
+FLEX_STRETCH = 0.10       # a flexible number limit may be passed by this much, for the right candidate
+BALANCED = "both equally"
+
+
+def _lean(x) -> int:
+    try:
+        return max(-2, min(2, int(round(float(x)))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _lower_first(t: str) -> str:
+    t = str(t)
+    return t[0].lower() + t[1:] if re.match(r"^[A-Z][a-z]", t) else t
+
+
+def lean_words(a: str, b: str, lean: int) -> str:
+    """The trade-off dial's answer in plain words: -2 clearly a ... 0 even ... 2 clearly b."""
+    if not lean:
+        return f"{a} and {_lower_first(b)} matter as much"
+    win, lose = (a, b) if lean < 0 else (b, a)
+    return f"{win} over {_lower_first(lose)}, " + ("clearly" if abs(lean) == 2 else "a little")
+
+
+def _match_dim(dims, text: str):
+    """The dimension a flex row points at, by id or label (loosely: shared words count)."""
+    t = str(text).strip().lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", t).strip("_")
+    for d in dims:
+        if t in (d.id.lower(), str(d.label).lower()) or slug == d.id.lower():
+            return d
+    words = set(re.findall(r"[a-z0-9]{3,}", t))
+    best = max(dims, key=lambda d: len(words & set(re.findall(r"[a-z0-9]{3,}", f"{d.id} {d.label}".lower().replace("_", " ")))),
+               default=None)
+    if best is not None and words & set(re.findall(r"[a-z0-9]{3,}", f"{best.id} {best.label}".lower().replace("_", " "))):
+        return best
+    return None
+
+
+def flex_targets(dims, options: list | None, own_id: str = "") -> tuple[list[str], list[str]]:
+    """(options, target dim ids) for a fixed-or-flexible question. Options that name no other question are dropped;
+    with none given, every stated limit is offered: numbers, timing, places and hard-no lists."""
+    others = [d for d in dims if d.id != own_id and d.hint != "flex"]
+    opts, targets = [], []
+    for o in options or []:
+        d = _match_dim(others, o)
+        if d is not None and d.id not in targets:
+            opts.append(str(o).strip()); targets.append(d.id)
+    if not targets:
+        for d in others:
+            if d.kind in ("number", "place") or d.hint in ("when", "toggle_set", "tristate", "budget_band", "range"):
+                opts.append(str(d.label)); targets.append(d.id)
+    return opts[:6], targets[:6]
+
+
+def _norm_flex(pack, intent: Intent, d, v, flex: dict, extra: dict) -> None:
+    """{option: fixed|flexible} -> values[FLEX_KEY][target dim id]; the dimension itself holds what can bend."""
+    if not isinstance(v, dict):
+        intent.values[d.id] = "none"
+        return
+    q = next((q for q in pack.scripted if q.get("dimension") == d.id), {})
+    tmap = dict(zip(q.get("options") or [], q.get("targets") or []))
+    fixed, bend = [], []
+    for o, state in v.items():
+        state = str(state).lower()
+        if state not in FLEX_STATES:
+            continue
+        tid = tmap.get(o) or getattr(_match_dim([x for x in pack.dimensions if x.id != d.id], o), "id", None)
+        if tid:
+            flex[tid] = state
+        (bend if state == "flexible" else fixed).append(str(o))
+    intent.values[d.id] = bend or "none"
+    bits = ([f"fixed: {', '.join(fixed)}"] if fixed else []) + ([f"can bend: {', '.join(bend)}"] if bend else [])
+    if bits:
+        extra[d.id] = f"{d.label} ({'; '.join(bits)})"
+
+
 def normalize(pack, intent: Intent) -> Intent:
     """Turn structured widget answers into plain values the rest of the system reads.
     budget_band {comfortable, stretch} -> the limit is the stretch; range {min, max} -> the limit is the max;
     points {option: n} -> options by weight; tristate {option: must|nice|no}; swipe {example: yes|no|maybe};
     map_radius {place, minutes}. The original answer is kept under values["_raw"]."""
     raw = intent.values.setdefault(RAW_KEY, {})
-    extra, nice = {}, []
+    extra, nice, flex = {}, [], {}
     for d in pack.dimensions:
         v = intent.values.get(d.id)
         if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
@@ -217,9 +303,21 @@ def normalize(pack, intent: Intent) -> Intent:
         v = raw.get(d.id, v)
         if isinstance(v, list) and v and all(isinstance(x, dict) and "verdict" in x for x in v):   # swipe
             v = {str(x.get("title") or x.get("label") or ""): str(x.get("verdict")) for x in v}
+        if d.hint == "tradeoff" and v is None:                     # left in the middle, never touched
+            intent.values[d.id] = "no preference"
+            continue
+        if d.hint == "flex" or (isinstance(v, dict) and v and all(str(x).lower() in FLEX_STATES for x in v.values())):
+            _norm_flex(pack, intent, d, v, flex, extra)
+            continue
         if not isinstance(v, dict):
             continue
         keys = {str(k).lower() for k in v}
+        if {"left", "right", "lean"} <= keys:                                                 # tradeoff
+            a, b, lean = str(v["left"]), str(v["right"]), _lean(v["lean"])
+            intent.values[d.id] = (a if lean < 0 else b) if lean else BALANCED
+            intent.values[f"{d.id}_lean"] = {"left": a, "right": b, "lean": lean}
+            extra[d.id] = f"{d.label}: {lean_words(a, b, lean)}"
+            continue
         if keys and keys <= {"must", "nice", "no"} and all(isinstance(x, list) for x in v.values()):
             v = {o: k for k in ("must", "nice", "no") for o in v.get(k) or []}               # tristate by group
             keys = {str(k).lower() for k in v}
@@ -271,6 +369,7 @@ def normalize(pack, intent: Intent) -> Intent:
             bits = ([f"likes {', '.join(likes)}"] if likes else []) + ([f"not keen on {', '.join(nos)}"] if nos else [])
             if bits:
                 extra[d.id] = f"{d.label}: " + "; ".join(bits)
+    intent.values[FLEX_KEY] = flex
     intent.values[EXTRA_KEY] = list(extra.values())
     if NICE_FIELD not in (intent.values.get(EDITED_KEY) or []):      # likes they rewrote on the brief stay theirs
         intent.values[NICE_KEY] = list(dict.fromkeys(nice))
@@ -347,12 +446,16 @@ def derive(pack, intent: Intent) -> Intent:
     if intent.answers:                    # only once they have answered something: never before the survey
         fill_place_defaults(pack, intent)
     edited = set(intent.values.get(EDITED_KEY) or [])
+    flex = intent.values.get(FLEX_KEY) or {}
     pri, breakers, trades = [], [], []
     said = set(given(pack))
     for d in pack.dimensions:
         if d.id not in intent.values:
             continue
         v = intent.values[d.id]
+        bend = flex.get(d.id) == "flexible"
+        if d.hint == "flex":
+            continue
         if d.kind == "rank" and isinstance(v, list):
             weights = intent.values.get(f"{d.id}_weights")
             if d.hint == "points" and (not weights or len({w for w in weights.values()}) <= 1):
@@ -360,8 +463,20 @@ def derive(pack, intent: Intent) -> Intent:
             pri = [_fmt(x) for x in v]
         elif d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
             items = v if isinstance(v, list) else [v] if v else []
-            breakers += [f"No: {_fmt(x)}" for x in items]
+            if bend:                                      # they said these can bend: avoid, never drop
+                trades += [f"Rather not: {_fmt(x)} (not a deal-breaker)" for x in items if _fmt(x) != "none"]
+            else:
+                breakers += [f"No: {_fmt(x)}" for x in items]
             breakers += [f"Must have: {_fmt(x)}" for x in intent.values.get(f"{d.id}_musts") or []]
+        elif isinstance(intent.values.get(f"{d.id}_lean"), dict):           # the trade-off dial
+            t = intent.values[f"{d.id}_lean"]
+            trades.append(f"{d.label}: {lean_words(t['left'], t['right'], t['lean'])}")
+        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)) and bend:
+            trades.append(f"{d.label}: about {_fmt(v, d.unit)}, can go a little over for the right one")
+        elif d.id in flex and d.kind != "number":                            # timing, a place, a choice
+            said = _said(d, intent)
+            if said and said not in ("no preference", "none"):
+                (trades if bend else breakers).append(f"{d.label}: {said}" + (", but can bend" if bend else " (fixed)"))
         elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
             other = d.options[1 - d.options.index(v)]
             trades.append(f"{d.label}: {v} over {other}")
@@ -386,6 +501,15 @@ def derive(pack, intent: Intent) -> Intent:
     if "must_ask_first" not in edited:
         intent.must_ask_first = _must_ask_first(pack, intent)
     return intent
+
+
+def _said(d, intent: Intent) -> str:
+    """One answer in a few words, for a fixed or flexible line on the brief."""
+    v = intent.values.get(d.id)
+    mins = intent.values.get(f"{d.id}_minutes")
+    if mins is not None:
+        return f"within {mins} min of {_fmt(v)}"
+    return _fmt(v, d.unit) if v not in (None, "", [], {}) else ""
 
 
 def _may_do_alone(pack) -> list[str]:
@@ -566,6 +690,15 @@ def intent_text(pack, intent: Intent) -> str:
         lines.append("Their answers: " + "; ".join(vals))
     for x in intent.values.get(EXTRA_KEY) or []:
         lines.append(x)
+    flex = intent.values.get(FLEX_KEY) or {}
+    labels = {d.id: d.label for d in pack.dimensions}
+    hold = [labels[k] for k, s in flex.items() if s == "fixed" and k in labels]
+    give = [labels[k] for k, s in flex.items() if s == "flexible" and k in labels]
+    if hold:
+        lines.append("Hold exactly, never stretch: " + "; ".join(hold))
+    if give:
+        lines.append(f"May stretch a little (about {int(FLEX_STRETCH * 100)}%) for a clearly better option, and say so: "
+                     + "; ".join(give))
     if intent.values.get(NICE_KEY):
         lines.append("Nice to have (not required): " + "; ".join(intent.values[NICE_KEY]))
     kept = remembered(pack, intent)
@@ -775,6 +908,8 @@ concrete examples, map_radius for a place plus how far they'd travel. Keep the p
 These facts come from a quick first look, not careful measurement, and agents will check them properly later.
 So when a why line quotes a number, say where it came from and that it is rough (e.g. "a quick search suggests
 about X", "local guides put it at around X"); never present it as measured or door to door.
+tradeoff fits a two-way choice when both sides matter and the question is how far they lean (five stops, from
+"clearly the first" through "even" to "clearly the second"); flex always stays itself and comes last.
 title: under 8 words. intro: one or two sentences saying what we found and why these questions."""
 
 
@@ -873,11 +1008,17 @@ def _preferred(pack, q: dict) -> dict:
     return q
 
 
+def _flex_last(questions: list[dict]) -> list[dict]:
+    """A fixed-or-flexible question reads the other answers, so it always comes after them."""
+    return [q for q in questions if q.get("widget") != "flex"] + [q for q in questions if q.get("widget") == "flex"]
+
+
 def fallback_survey(pack, scout: dict | None = None) -> dict:
     """The pack's scripted questions as one survey; real ranges still applied, scripted options kept."""
     scout = dict(scout or {}, candidates=[])
     out = {"title": pack.title, "intro": pack.goal,
-           "questions": [_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted], "grounded_in": []}
+           "questions": _flex_last([_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted]),
+           "grounded_in": []}
     if given_lines(pack):
         out["given"] = given_lines(pack)
     return out
@@ -959,7 +1100,7 @@ async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | N
         used.add(dim_id)
         questions.append(inv)
     questions += [_prefill(by_dim[d], memory) for d in dims if d not in used]   # never lose a question the pack needs
-    questions = [_preferred(pack, q) for q in questions]
+    questions = _flex_last([_preferred(pack, q) for q in questions])
     grounded = [{"fact": str(f["fact"]), "source": str(f.get("source", "")), "url": str(f.get("url", ""))}
                 for f in cited]
     out = {"title": title, "intro": intro, "questions": questions, "grounded_in": grounded}

@@ -1,7 +1,7 @@
 // Gist web client. Domain-free: everything shown comes from the API.
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
-import { WIDGETS, isRuleOut } from '/web/widgets.js';
+import { WIDGETS, isRuleOut, leanWords } from '/web/widgets.js';
 import { micButton, micSupported, speakButton } from '/web/voice.js';
 import { createMascot } from '/web/mascot.js';
 
@@ -755,6 +755,12 @@ function phraseOf(inv, v) {
     if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
     if ('min' in v && 'max' in v) return inv.widget === 'slider' ? `about ${fmtNum((v.min + v.max) / 2, unit)}` : `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
     if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    if (inv.widget === 'tradeoff' && 'lean' in v) return clip(lowerFirst(leanWords(v.left, v.right, v.lean)));
+    if (inv.widget === 'flex') {
+      const of = (k) => Object.keys(v).filter((o) => v[o] === k).map(lowerFirst);
+      const bits = of('fixed').map((o) => o + ' fixed').concat(of('flexible').map((o) => o + ' can bend'));
+      return bits.length ? clip(bits.slice(0, 3).join(', ') + (bits.length > 3 ? '…' : '')) : '';
+    }
     if (isRuleOut(inv)) {
       const of = (k) => Object.keys(v).filter((o) => v[o] === k).map(lowerFirst);
       const bits = [...of('must'), ...of('nice')].map((o) => 'love ' + o).concat(of('no').map((o) => 'no ' + o));
@@ -805,6 +811,8 @@ function screenSurvey(survey) {
   const qsList = survey.questions || [];
   if (!qsList.length) return skipSurvey();
   const widgets = qsList.map((inv) => ({ inv, ...buildWidget(inv) }));
+  // A question about earlier answers (fixed or flexible) reads them live from the other cards.
+  widgetCtx.peek = (dim) => { const w = widgets.find((x) => x.inv.dimension === dim); return w ? phraseOf(w.inv, w.getValue()) : ''; };
   briefPhrases.clear(); briefNew = null;
   briefOrder = qsList.map((inv) => inv.id);
   const total = widgets.length;
@@ -862,6 +870,7 @@ function screenSurvey(survey) {
     if (widgets[at].card.classList.contains('answered')) widgets[at].refresh();
     at = i;
     cards.forEach((c, j) => { c.hidden = j !== i; });
+    if (widgets[i].onShow) widgets[i].onShow();
     backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
     count.textContent = qCount(i, total);
     mascot.hop();
@@ -995,6 +1004,7 @@ async function goPlayback(given) {
   const prios = (pb.priorities || []).filter(Boolean);
   const nos = (pb.deal_breakers || []).filter(Boolean);
   const loves = (pb.nice_to_haves || []).filter(Boolean);
+  const trades = (pb.trade_offs || []).filter(Boolean);
   const f = pb.focus && Array.isArray(pb.focus.items) && pb.focus.items.length ? pb.focus : null;
   // Left: the details (what matters, where we'll look first). Right: what they'd love and the hard nos, when there are any.
   const said = (pb.given || []).filter(Boolean);   // what the goal already settled: never asked, played back
@@ -1003,6 +1013,8 @@ async function goPlayback(given) {
       listOf('ul', 'pb-given', 'given', said, false)),
     prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
       listOf('ol', 'pb-prios', 'priorities', prios, true)),
+    trades.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What you’d trade'),
+      listOf('ul', 'pb-trades', 'trade_offs', trades, false)),
     f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
       listOf('ul', 'pb-areas', f.field || 'focus', f.items, false)));
   const right = h('div', { class: 'pb-side right' },
@@ -1807,7 +1819,7 @@ function renderActs(run, actions) {
   const books = actions.filter((x) => x.kind !== 'calendar');
   const cal = actions.find((x) => x.kind === 'calendar');
   const prefix = actPrefix(books[0]) || 'Take the next step';
-  // The calendar runs by itself. "Approve all" approves each request (one POST per card); every card still
+  // The calendar runs by itself (unless it needs a tap: x.tap). "Approve all" approves each request (one POST per card); every card still
   // stops at its own Send, so nothing goes out without that card's tap. There is no "send all".
   const allBtn = books.length > 1 && h('button', { class: 'btn lg act-all', onclick: async () => {
     allBtn.disabled = true;
@@ -1847,6 +1859,11 @@ function calendarRow(run, x) {
     h('span', { class: 'pill proposed', 'data-state': 'proposed' }, ACT_LABEL.proposed), btns);
   const c = { ...x, card, body: card.querySelector('.cal-main'), status, btns, pill: card.querySelector('.pill'), state: 'proposed' };
   run.acts.set(x.id, c);
+  if (x.tap) {   // this read starts a paid agent: it waits for the person's own tap
+    status.textContent = 'Tap to check your calendar for free times';
+    setButtons(run, c, [['Check my calendar', 'approve', 'primary'], ['Use my saved times', 'decline', 'ghost']]);
+    return card;
+  }
   c.pill.textContent = 'checking';                       // it starts on its own; there is nothing to approve here
   return card;
 }
@@ -1910,8 +1927,8 @@ function actState(run, id, state, err) {
   c.pill.className = 'pill ' + state; c.pill.dataset.state = state; c.pill.textContent = labelFor(c, state);
   if (state !== 'ready') clearInterval(c.shotTimer);
   if (c.kind === 'calendar') {
-    if (state === 'working') c.status.textContent = 'Checking your calendar…';
-    if (state === 'declined') c.status.textContent = 'Skipped';
+    if (state === 'working') { c.status.textContent = 'Checking your calendar…'; c.pill.textContent = 'checking'; }
+    if (state === 'declined') { c.status.textContent = 'Skipped: using your saved free times'; c.pill.textContent = 'skipped'; }
     if (state === 'error') c.status.textContent = err || 'Couldn’t read the calendar';
     c.btns.replaceChildren();
   } else {

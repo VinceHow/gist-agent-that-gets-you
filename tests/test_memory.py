@@ -10,48 +10,61 @@ CONTACT = {"GIST_CONTACT_NAME": "Zed Sentinelson", "GIST_CONTACT_EMAIL": "zed.se
            "GIST_CONTACT_PHONE": "+44 7700 900123"}
 
 
-class FakeResp:
-    def __init__(self, body=None):
-        self._body = body if body is not None else {}
-
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return self._body
+def _form(req) -> tuple[dict, list]:
+    """A multipart request's text fields and file parts, parsed the way a server would."""
+    from email.parser import BytesParser
+    from email.policy import HTTP
+    msg = BytesParser(policy=HTTP).parsebytes(
+        b"Content-Type: " + req.headers["content-type"].encode() + b"\r\n\r\n" + req.content)
+    fields, files = {}, []
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        fname = part.get_param("filename", header="content-disposition")
+        body = part.get_payload(decode=True).decode()
+        if fname:
+            files.append({"field": name, "filename": fname, "type": part.get_content_type(), "text": body})
+        else:
+            fields[name] = body
+    return fields, files
 
 
 class FakeClient:
+    """Records what goes over the wire to Cognee (a real httpx client on a mock transport: no network)."""
     sent: list = []
     delay = 0.0
     search_body: object = []
+    status: dict = {}           # path -> status code to answer with
 
-    def __init__(self, *a, **k):
-        self.headers = k.get("headers", {})
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-    async def post(self, path, data=None, json=None):
-        FakeClient.sent.append({"path": path, "data": data, "json": json})
+    @staticmethod
+    async def handle(req):
+        import httpx
+        path = req.url.path
+        rec = {"path": path, "content_type": req.headers.get("content-type", ""),
+               "key_ok": req.headers.get("x-api-key") == "ck_test_secret_value", "data": None, "files": [], "json": None}
+        if rec["content_type"].startswith("multipart/form-data"):
+            rec["data"], rec["files"] = _form(req)
+        elif req.content:
+            rec["json"] = json.loads(req.content)
+        FakeClient.sent.append(rec)
+        code = FakeClient.status.get(path, 200)
+        if code != 200:
+            return httpx.Response(code, json={"detail": "bad request shape"})
         if path.endswith("/search"):
             await asyncio.sleep(FakeClient.delay)
-            return FakeResp(FakeClient.search_body)
-        return FakeResp({})
+            return httpx.Response(200, json=FakeClient.search_body)
+        return httpx.Response(200, json={})
 
 
 @pytest.fixture
 def real(monkeypatch):
+    import httpx
     monkeypatch.delenv("GIST_FAKE", raising=False)
     monkeypatch.setenv("COGNEE_BASE_URL", "https://cognee.example.invalid")
     monkeypatch.setenv("COGNEE_API_KEY", "ck_test_secret_value")
     for k, v in CONTACT.items():
         monkeypatch.setenv(k, v)
-    FakeClient.sent, FakeClient.delay, FakeClient.search_body = [], 0.0, []
-    monkeypatch.setattr(memory, "_client", lambda: FakeClient())
+    FakeClient.sent, FakeClient.delay, FakeClient.search_body, FakeClient.status = [], 0.0, [], {}
+    monkeypatch.setattr(memory, "_TRANSPORT", httpx.MockTransport(FakeClient.handle))
 
 
 def leaky_intent():
@@ -72,6 +85,48 @@ def test_remember_sends_only_preferences(real):
         assert v not in blob
     assert "Short commute" in blob and "On a main road" in blob and "Manchester" in blob
     assert [s["path"] for s in FakeClient.sent] == ["/api/v1/add", "/api/v1/cognify"]
+
+
+def test_save_request_shape_is_what_cognee_reads(real):
+    """add is multipart with the text as a file part `data` and `datasetName`; cognify follows for that dataset."""
+    n = asyncio.run(memory.remember({"priorities": ["Quiet street"]}, Intent(pack="p"), "a calm flat"))
+    assert n >= 2
+    add, cog = FakeClient.sent
+    assert add["path"] == "/api/v1/add" and add["content_type"].startswith("multipart/form-data")
+    assert add["key_ok"]          # the X-Api-Key header carries the configured key (recorded as a yes/no only)
+    assert add["data"] == {"datasetName": "gist_memory"}
+    assert len(add["files"]) == 1
+    f = add["files"][0]
+    assert f["field"] == "data" and f["type"] == "text/plain" and f["filename"].endswith(".txt")
+    assert f["text"].startswith(memory.MARK) and "Quiet street" in f["text"]
+    assert cog["path"] == "/api/v1/cognify"
+    assert cog["json"] == {"datasets": ["gist_memory"], "run_in_background": True}
+
+
+def test_no_cognify_when_add_fails_and_failure_is_logged(real, caplog):
+    import logging
+    FakeClient.status = {"/api/v1/add": 422}
+    with caplog.at_level(logging.WARNING, logger="gist.memory"):
+        assert asyncio.run(memory.remember({"priorities": ["Quiet"]}, Intent(pack="p"), "g")) == 0
+    assert [s["path"] for s in FakeClient.sent] == ["/api/v1/add"]
+    assert "422" in caplog.text and "bad request shape" in caplog.text and "gist_memory" in caplog.text
+    assert "ck_test_secret_value" not in caplog.text
+
+
+def test_cognify_failure_is_logged(real, caplog):
+    import logging
+    FakeClient.status = {"/api/v1/cognify": 500}
+    with caplog.at_level(logging.WARNING, logger="gist.memory"):
+        assert asyncio.run(memory.remember({"priorities": ["Quiet"]}, Intent(pack="p"), "g")) == 0
+    assert "500" in caplog.text and "ck_test_secret_value" not in caplog.text
+
+
+def test_search_request_shape(real):
+    asyncio.run(memory.recall("a new goal"))
+    s = FakeClient.sent[-1]
+    assert s["path"] == "/api/v1/search"
+    assert s["json"]["search_type"] == "CHUNKS" and s["json"]["datasets"] == ["gist_memory"]
+    assert "a new goal" in s["json"]["query"] and s["json"]["top_k"] == 10
 
 
 def test_recall_reads_our_lines(real):

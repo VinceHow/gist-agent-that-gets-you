@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio, copy, hashlib, json, os, re
 from urllib.parse import urlparse
 
+from app.core.engine import _fmt, flex_targets
 from app.core.model import call_model
 from app.core.packs import PACKS_DIR, WIDGETS, Dimension, Pack, list_packs, load_pack
 
@@ -87,6 +88,10 @@ From their goal, write the whole journey as JSON:
   goal (e.g. the city's main station or centre); choices to what they hinted at.
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
   the candidates: picking which ones to research is the agents' job.
+  Two more widgets, each for at most one question: tradeoff for two things that pull against each other where the
+  question is how far they lean, not which one (options: exactly the two poles, short; kind choice); flex to ask,
+  last, which of their stated limits are fixed and which can bend (options: 2-5 labels of the other dimensions it
+  covers, e.g. the budget and the timing; kind text), so agents know what they may stretch.
 - candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
   Every seed name is one of that label: if the seeds are places, the label is the kind of place, not the
   thing the listing stage finds there.
@@ -266,6 +271,8 @@ def _defaults(dims: list, scripted: list[dict], city: str, errs: list[str]) -> d
         v = q.get("default") if q else None
         if d.hint == "when":                                # skipped timing: no deadline, never a guessed date
             v = "no fixed date"
+        elif d.hint == "flex":                              # skipped: nothing said to bend, so nothing stretches
+            v = "none"
         elif d.hint in ("toggle_set", "tristate"):         # a skipped hard-no list means none, never an option
             v = "none"
         elif d.hint in ("rank", "points") and d.options:     # a skipped ranking keeps the order offered
@@ -332,13 +339,18 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if kind not in KINDS or hint not in WIDGETS:
             errs.append(f"dimension {did}: bad kind/hint {kind}/{hint}")
             continue
-        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when") and len(opts) < 2:
+        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when",
+                    "tradeoff") and len(opts) < 2:
             errs.append(f"dimension {did}: widget {hint} needs at least 2 options")
             continue
-        if hint == "this_or_that" and len(opts) != 2:
+        if hint in ("this_or_that", "tradeoff") and len(opts) != 2:
             hint = "choice"
         if not str(d.get("why") or "").strip():
             errs.append(f"dimension {did}: say in why what its answer changes")
+        if hint == "tradeoff":
+            kind = "choice"
+        if hint == "flex":
+            kind = "text"
         inv = {"id": f"q-{did}", "widget": hint, "dimension": did,
                "prompt": str(d.get("prompt") or d.get("label")).strip(), "why": str(d.get("why") or "").strip()}
         lo, hi = _num(d.get("min")), _num(d.get("max"))
@@ -375,6 +387,20 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
         scripted.append(inv)
         seen.add(did)
+    for hint in ("flex", "tradeoff"):
+        many = [d.id for d in dims if d.hint == hint]
+        if len(many) > 1:
+            errs.append(f"at most one {hint} question per survey; {many} are {hint}")
+    for d in [d for d in dims if d.hint == "flex"]:          # rows point at the other questions, by id
+        q = next(q for q in scripted if q["dimension"] == d.id)
+        opts, targets = flex_targets(dims, d.options, d.id)
+        if len(targets) < 2:
+            errs.append(f"dimension {d.id}: flex needs at least 2 other questions to point at (a number, timing, "
+                        f"place or hard-no list), by their labels")
+            continue
+        d.options, q["options"], q["targets"] = opts, opts, targets
+        by_id = {x.id: x for x in dims}                     # a target the goal already settled shows what they said
+        q["said"] = [_fmt(given[t], by_id[t].unit) if t in given else "" for t in targets]
     free = [d.id for d in dims if d.hint == "text"]
     if len(free) > 1:
         errs.append(f"at most one free-text question per survey; {free} are text: give the others options "

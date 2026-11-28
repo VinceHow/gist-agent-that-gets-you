@@ -552,5 +552,135 @@ export function when(inv) {
   };
 }
 
+// ------------------------------------------------------------------ tradeoff (how far they lean between two things that pull apart)
+// Five stops from "clearly the first" to "clearly the second", with "even" in the middle. Unanswered until touched.
+const LEAN_STOPS = [-2, -1, 0, 1, 2];
+export function leanWords(a, b, lean) {
+  if (lean == null) return '';
+  if (lean === 0) return `Both matter as much`;
+  const [win, lose] = lean < 0 ? [a, b] : [b, a];
+  return Math.abs(lean) === 2 ? `${win}, clearly, even at some cost to ${lowerFirst(lose)}` : `A bit more ${lowerFirst(win)} than ${lowerFirst(lose)}`;
+}
+const lowerFirst = (t) => (/^[A-Z][a-z]/.test(String(t)) ? t[0].toLowerCase() + t.slice(1) : String(t));
+export function tradeoff(inv) {
+  const [a, b] = (inv.options || []).slice(0, 2).map(String);
+  const d = inv.default;
+  let lean = Number.isFinite(Number(d)) && d !== '' && d != null && !Array.isArray(d) && typeof d !== 'object' ? clamp(Math.round(Number(d)), -2, 2)
+    : d === a ? -1 : d === b ? 1 : d && typeof d === 'object' && Number.isFinite(Number(d.lean)) ? clamp(Math.round(Number(d.lean)), -2, 2) : null;
+  const say = h('div', { class: 'to-say', 'aria-live': 'polite' });
+  const stops = LEAN_STOPS.map((p) => h('span', { class: `to-stop s${p + 2}`, 'data-pos': p, 'aria-hidden': 'true' }));
+  const thumb = h('span', { class: 'to-thumb', 'aria-hidden': 'true' });
+  const track = h('div', {
+    class: 'to-track', role: 'slider', tabindex: '0', 'aria-valuemin': -2, 'aria-valuemax': 2,
+    'aria-label': `${inv.prompt || 'Which matters more'}: left for ${a}, right for ${b}`,
+  }, h('span', { class: 'to-rail' }), stops, thumb);
+  const pole = (side, label) => h('button', {
+    type: 'button', class: `to-pole ${side}`, 'aria-label': `More ${label}`,
+    onclick: () => set((lean ?? 0) + (side === 'a' ? -1 : 1)),
+  }, h('span', { class: 'to-arrow', 'aria-hidden': 'true' }, side === 'a' ? '←' : '→'), h('span', { class: 'to-name' }, label));
+  const poleA = pole('a', a), poleB = pole('b', b);
+  const body = comp('tradeoff', 'tradeoff', { 'data-state': lean == null ? 'empty' : 'set' },
+    h('div', { class: 'to-row' }, poleA, track, poleB), say);
+  const paint = () => {
+    const p = lean ?? 0;
+    thumb.style.left = `${((p + 2) / 4) * 100}%`;
+    stops.forEach((s) => s.classList.toggle('on', lean != null && Number(s.dataset.pos) === lean));
+    poleA.classList.toggle('win', lean != null && lean < 0); poleB.classList.toggle('win', lean != null && lean > 0);
+    poleA.classList.toggle('strong', lean === -2); poleB.classList.toggle('strong', lean === 2);
+    body.dataset.state = lean == null ? 'empty' : 'set';
+    body.dataset.lean = lean ?? '';
+    track.setAttribute('aria-valuenow', p);
+    track.setAttribute('aria-valuetext', lean == null ? 'Not set yet' : leanWords(a, b, lean));
+    say.replaceChildren(lean == null ? h('span', { class: 'to-hint' }, 'Slide towards the one that wins, or leave it in the middle')
+      : h('b', {}, leanWords(a, b, lean)));
+  };
+  const set = (x) => { lean = clamp(Math.round(x), -2, 2); paint(); answered(body); };
+  const posAt = (e) => { const r = track.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * 4 - 2; };
+  let drag = false;
+  track.addEventListener('pointerdown', (e) => { drag = true; track.setPointerCapture(e.pointerId); body.classList.add('drag'); set(posAt(e)); track.focus({ preventScroll: true }); });
+  track.addEventListener('pointermove', (e) => { if (drag) set(posAt(e)); });
+  const end = () => { drag = false; body.classList.remove('drag'); };
+  track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
+  track.addEventListener('keydown', (e) => {
+    const k = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (k) { e.preventDefault(); set((lean ?? 0) + k); }
+    else if (e.key === KEY_START) { e.preventDefault(); set(-2); } else if (e.key === 'End') { e.preventDefault(); set(2); }
+    else if (e.key === ' ') { e.preventDefault(); set(lean ?? 0); }      // space settles on the middle; Enter moves on
+  });
+  paint();
+  return { body, getValue: () => (lean == null ? null : { left: a, right: b, lean }) };   // lean: -2 clearly left … 2 clearly right
+}
+
+// ------------------------------------------------------------------ flex (fixed or flexible, per thing they stated)
+// One row per earlier answer the question points at (inv.targets, aligned with inv.options), showing what they said.
+const FLEX = [
+  { key: 'fixed', label: 'Fixed', tip: 'Hold this exactly',
+    icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>' },
+  { key: 'flexible', label: 'Can bend', tip: 'Stretch it a little for the right one',
+    icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>' },
+];
+export function flex(inv, ctx = {}) {
+  const opts = (inv.options || []).map(String);
+  const targets = Array.isArray(inv.targets) ? inv.targets : [];
+  const st = new Map(opts.map((o) => [o, null]));
+  const d = inv.default;
+  if (d && typeof d === 'object' && !Array.isArray(d)) {
+    for (const [k, x] of Object.entries(d)) {
+      if (Array.isArray(x) && FLEX.some((f) => f.key === k)) x.forEach((o) => st.has(o) && st.set(o, k));   // {fixed:[], flexible:[]}
+      else if (st.has(k) && FLEX.some((f) => f.key === String(x))) st.set(k, String(x));                    // {option: state}
+    }
+  }
+  const legend = h('div', { class: 'fx-legend', 'aria-hidden': 'true' },
+    FLEX.map((f) => h('span', { class: `fx-key ${f.key}` }, h('i', { html: f.icon }), h('b', {}, f.label), ` ${f.tip.toLowerCase()}`)));
+  const rows = h('div', { class: 'fx-rows' });
+  const body = comp('flex', 'flex', { 'data-state': 'empty' }, legend, rows);
+  const peeks = [];
+  const ui = opts.map((o, i) => {
+    const peek = h('span', { class: 'fx-said' });
+    peeks.push([peek, targets[i]]);
+    const btns = FLEX.map((f) => h('button', {
+      type: 'button', class: `fx-opt ${f.key}`, role: 'radio', 'data-key': f.key, title: f.tip,
+      onclick: () => { st.set(o, st.get(o) === f.key ? null : f.key); paint(); answered(body); },
+    }, h('span', { class: 'fx-ic', 'aria-hidden': 'true', html: f.icon }), f.label));
+    const group = h('div', { class: 'fx-seg', role: 'radiogroup', 'aria-label': o }, btns);
+    group.addEventListener('keydown', (e) => {
+      const k = { ArrowLeft: 0, ArrowUp: 0, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      if (k == null) return;
+      e.preventDefault(); st.set(o, FLEX[k].key); paint(); answered(body); btns[k].focus();
+    });
+    rows.append(h('div', { class: 'fx-row' }, h('div', { class: 'fx-what' }, h('span', { class: 'fx-name' }, o), peek), group));
+    return { o, btns };
+  });
+  const paint = () => {
+    ui.forEach(({ o, btns }) => {
+      const s = st.get(o);
+      btns.forEach((b, j) => {
+        const on = FLEX[j].key === s;
+        b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.tabIndex = (s == null ? j === 0 : on) ? 0 : -1;
+      });
+      btns[0].closest('.fx-row').dataset.state = s || 'none';
+    });
+    const n = [...st.values()].filter(Boolean).length;
+    body.dataset.state = n === 0 ? 'empty' : n === st.size ? 'full' : 'partial';
+  };
+  // What they answered for each target, read live from the other questions on the page.
+  const given = Array.isArray(inv.said) ? inv.said : [];
+  const show = () => peeks.forEach(([el, dim], i) => {
+    const said = (dim && typeof ctx.peek === 'function' ? ctx.peek(dim) : '') || given[i] || '';
+    el.textContent = said ? `You said: ${said}` : '';
+    el.hidden = !said;
+  });
+  paint(); show();
+  return {
+    body, onShow: show,
+    getValue: () => {      // {option: "fixed"|"flexible"}; untouched rows are left out
+      const out = {};
+      for (const [o, s] of st) if (s) out[o] = s;
+      return Object.keys(out).length ? out : null;
+    },
+  };
+}
+
 // ------------------------------------------------------------------ registry
-export const WIDGETS = { dial, range, budget_band, scale, tristate, points, swipe, stepper, map_radius, when };
+export const WIDGETS = { dial, range, budget_band, scale, tristate, points, swipe, stepper, map_radius, when, tradeoff, flex };

@@ -57,13 +57,31 @@ class NotSignedIn(RuntimeError):
     pass
 
 
+SOURCES = {"signin", "profile", "holotab", "workstation", "fallback", "ical", "fake"}
+# sources that start a paid agent: these read only after the person taps "Check my calendar"
+TAP_SOURCES = {"workstation"}
+_warned: set[str] = set()
+
+
 def _source() -> str:
     s = os.environ.get("GIST_CALENDAR", "").strip().lower()
     if s == "agent":  # same thing: an agent with the saved browser profile
         return "profile"
-    if s:
+    if s in SOURCES:
         return s
+    if s:   # a typo or an old name: never guess an agent; use the saved free times (then iCal, then the rules)
+        if s not in _warned:
+            _warned.add(s)
+            import logging
+            logging.getLogger("gist.calendar").warning(
+                "GIST_CALENDAR=%r is not one of %s; using the saved free times", s[:40], sorted(SOURCES))
+        return "fallback"
     return "fake" if os.environ.get("GIST_FAKE") == "1" else "signin"
+
+
+def needs_tap() -> bool:
+    """True when reading the calendar starts a paid agent that must wait for the person's own tap."""
+    return _source() in TAP_SOURCES
 
 
 def _aware(v) -> datetime:
