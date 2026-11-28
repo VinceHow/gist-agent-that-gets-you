@@ -1,6 +1,8 @@
 // Gist web client. Domain-free: everything shown comes from the API.
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
+import { WIDGETS } from '/web/widgets.js';
+
 const qs = new URLSearchParams(location.search);
 // Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
 // ?scout=replay does the same for the scout. Everything else, including the actions, stays live.
@@ -280,7 +282,13 @@ function factItem(f) {
 }
 
 // ---------------------------------------------------------------- widgets
+// The widget kit (web/widgets.js) handles its own widgets; anything unknown falls back to text below.
+const widgetCtx = { fmtNum, toast, loadLeaflet, geocode: (t, inv) => geocode(t, inv), reverseGeocode: (a, b) => reverseGeocode(a, b) };
 function buildWidget(inv) {
+  const kit = WIDGETS[inv.widget];
+  if (kit && Object.prototype.hasOwnProperty.call(WIDGETS, inv.widget)) {
+    try { return kit(inv, widgetCtx); } catch (e) { console.warn('widget failed, using text', inv.widget, e); return buildWidget({ ...inv, widget: 'text' }); }
+  }
   let getValue = () => null;
   let getExtra = null;
   let body;
@@ -382,7 +390,7 @@ function buildWidget(inv) {
     }
     default: {
       const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
-      if (inv.default) ta.value = inv.default;
+      if (typeof inv.default === 'string') ta.value = inv.default;
       body = ta;
       getValue = () => ta.value.trim();
     }

@@ -136,3 +136,20 @@ A card's `choice-cta` jumps to `act` and spotlights its action card. `.checkpoin
 - Start: example chips come from `GET /api/examples` (strings, up to 3); clicking one fills the box. Falls back to the pack openings from `/api/packs` on older servers. `?pack=` still works but isn't needed.
 - Scout: `plan.ready {title, lenses:[{lens, name, url}], questions, actions}` renders `article.plan-card` (`plan-card`, in `data-slot=plan` at the top of the scout screen): eyebrow "Here's how I'll tackle this", `h2` title, `ol.plan-lenses` (lens + linked site name), `.plan-q` "Then I'll ask you N quick questions" (`questions` may be a number or a list), `.plan-acts` "And when you're happy, I can:" + list. The survey waits about 4.5 s after the plan appears so it can be read.
 - Any generated pack renders: stage names, glance kinds and act titles all come from the data. `web/mock-shoe.js` is a second mock journey (no areas, no calendar, no photos) used when the mock goal mentions shoes.
+### Widget kit (`web/widgets.js`)
+More ways to answer, chosen by the engine per question via the invitation's `widget`. `widgets.js` exports one render
+function per widget and a `WIDGETS` registry; `buildWidget` in `app.js` asks the registry first, then the built-ins; an
+unknown widget (or one that throws) falls back to `text`. Each root is `div.wk` with `data-component="widget-<name>"`.
+Try them all offline: `?mock=1&kit`.
+| widget | data-component | data-state | params | value |
+|---|---|---|---|---|
+| `dial` | `widget-dial` | `idle` / `dragging` | min, max, step, unit, default | number |
+| `range` | `widget-range` | `idle` / `dragging` / `collapsed` | min, max, step, unit, default `{min,max}` or `[a,b]`, low_label, high_label, plain | `{min, max}` |
+| `budget_band` | `widget-budget-band` | same as range | min, max, step, unit, default `{comfortable, stretch}` or a number, comfortable_label, stretch_label | `{comfortable, stretch}` |
+| `scale` | `widget-scale` | `empty` / `set` | low_label, high_label, default | 1–5 (null if untouched) |
+| `tristate` | `widget-tristate` | chips: `none` / `must` / `nice` / `no` | options, default `{must,nice,no}` | `{must:[], nice:[], no:[]}` |
+| `points` | `widget-points` | `empty` / `partial` / `full` | options, total (100), step (5), default `{option: n}` | `{option: points}` |
+| `swipe` | `widget-swipe` | `deciding` / `done`; card `data-lean` while dragging | examples `[{title, subtitle?, image?}]` | `[{title, verdict: yes\|maybe\|no}]` (decided cards only) |
+| `stepper` | `widget-stepper` | `min` / `mid` / `max` | min, max, step, unit, default | number |
+| `map_radius` | `widget-map-radius` | `no-pin` / `pinned` | default (place text), lat/lng or center, min/max/step minutes, default_minutes | `{label, lat, lng, minutes}`; circle radius ≈ 1 km per 2.5 min, labelled "rough" |
+Parts: dial `.dial-face` (role slider; drag, wheel, arrows, PgUp/PgDn, start/end keys), `.dial-num`; tracks `.tk-thumb.lo/.hi/.comfy/.stretch` (role slider), `.tk-fill`, `.tk-fade` (the faded stretch band), `.tk-read`; scale `.sc-dot` (radio, 1–5 keys); tristate `.tri-chip` cycles on tap, `.tri-legend`; points `.pt-bar .pt-seg`, `.pt-left`, `.pt-row` (− slider +); swipe `.sw-stack` (←/→/↓ keys), `.sw-card`, `.sw-btn.yes/.maybe/.no`, `.sw-summary`; stepper `.st-btn`, `.st-num` (spinbutton); map `.mr-row` slider + `.mr-km`.
