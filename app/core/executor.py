@@ -16,6 +16,7 @@ MAX_AGENTS = int(os.environ.get("GIST_MAX_AGENTS", "3"))   # the H account runs 
 AGENT_SECONDS = int(os.environ.get("GIST_AGENT_SECONDS", "300"))
 CHECK_TOP = 2
 MAX_CANDIDATES = 3
+LATER_TOP = 2
 SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
 CHECKIN_WAIT = 0.2 if os.environ.get("GIST_FAKE") == "1" else float(os.environ.get("GIST_CHECKIN_WAIT", "90"))
@@ -106,7 +107,10 @@ def _plan(pack, cands: list[str]) -> list[dict]:
         base = {"lens": s.get("lens", ""), "name": s.get("name", ""), "stage": s.get("stage", "area")}
         if s.get("indicative"):
             base["indicative"] = True
-        if s.get("per_candidate"):
+        if s.get("per_candidate") and s.get("stage") != STAGES[0]:
+            for i in range(LATER_TOP):     # later stages fan out over the best few found so far
+                plan.append({**base, "source": f"{s['id']}-{i + 1}", "url": s.get("url")})
+        elif s.get("per_candidate"):
             for c in cands:
                 plan.append({**base, "source": f"{s['id']}-{c}", "url": s.get("url"), "candidate": c})
         elif "{listing_url}" in s.get("url", ""):
@@ -135,7 +139,8 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
             stats["sites"].add(urlparse(url).netloc.removeprefix("www."))
         log_event(run_id, "agent.started", {"source": src_id, "view_url": run.view_url, "url": url,
                                              "lens": src.get("lens", ""), "name": src.get("name", ""),
-                                             **({"indicative": True} if src.get("indicative") else {})})
+                                             **({"indicative": True} if src.get("indicative") else {}),
+                                             **({"candidate": src["_candidate"]} if src.get("_candidate") else {})})
         t0 = time.monotonic()
         try:
             async for ev in run.events():
@@ -168,6 +173,16 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
 
 
 _meta: dict[str, dict] = {}     # source id -> {lens, name}
+
+
+async def _run_with_fallback(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None):
+    await _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds)
+    fb = src.get("fallback")
+    if src_id not in results and isinstance(fb, dict) and fb.get("url"):
+        log_event(run_id, "agent.step", {"source": src_id, "text": f"Trying {fb.get('name') or fb['url']} instead"})
+        t2 = task.replace(url, fb["url"]).replace(src.get("name", "\0"), fb.get("name", ""))
+        await _run_agent(run_id, pack, src_id, {**src, "name": fb.get("name", src.get("name")), "fallback": None},
+                         t2, fb["url"], sem, stats, results, seconds)
 
 
 def _findings(results: dict, ids) -> list[dict]:
@@ -346,14 +361,14 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
     ctx["intent"] = intent_words(pack, intent)
 
 
-def _jobs(pack, srcs, ctx, template=None, cands=None):
+def _jobs(pack, srcs, ctx, template=None, cands=None, numbered=False):
     jobs = []
     for s in srcs:
         if s.get("per_candidate") and cands:
-            for c in cands:
+            for i, c in enumerate(cands):
                 c2 = {**ctx, "candidate": c}
                 sid, src, task, url = _jobs(pack, [{**s, "per_candidate": False}], c2, template)[0]
-                jobs.append((f"{s['id']}-{c}", s, task, url))
+                jobs.append((f"{s['id']}-{i + 1}" if numbered else f"{s['id']}-{c}", {**s, "_candidate": c}, task, url))
             continue
         url = _fill(s.get("url", ""), ctx)
         task = _fill(template or pack.task_template, {**ctx, "task": _fill(s.get("task", ""), ctx), "url": url})
@@ -389,9 +404,13 @@ async def run_plan(run_id: str, pack, intent) -> None:
                     sid, src, task, url = _jobs(pack, [s], {**ctx, "listing_url": l["url"]})[0]
                     jobs.append((f"{sid}-{i + 1}", src, task, url))
         else:
-            jobs = _jobs(pack, srcs, ctx, cands=seeds)
+            if stage == STAGES[0]:
+                jobs = _jobs(pack, srcs, ctx, cands=seeds)
+            else:
+                best = [a["name"] for a in areas[:LATER_TOP]] or seeds[:LATER_TOP]
+                jobs = _jobs(pack, srcs, ctx, cands=best, numbered=True)
         log_event(run_id, "stage.started", {"stage": stage})
-        await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, sem, stats, results)
+        await asyncio.gather(*[_run_with_fallback(run_id, pack, sid, s, task, url, sem, stats, results)
                                for sid, s, task, url in jobs])
         ids = [j[0] for j in jobs]
         if stage == "area":
