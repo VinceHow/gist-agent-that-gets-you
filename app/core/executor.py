@@ -134,6 +134,8 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
             log_event(run_id, "agent.error", {"source": src_id, "error": scrub(str(exc))[:300]})
             return
         _live[(run_id, src_id)] = run
+        if src.get("_candidate"):
+            _meta.setdefault(src_id, {})["candidate"] = src["_candidate"]
         stats["agents"] += 1
         if url:
             stats["sites"].add(urlparse(url).netloc.removeprefix("www."))
@@ -287,18 +289,40 @@ def _real_evidence(item: dict, pool: list[dict]) -> list[dict]:
     return keep[:5]
 
 
+def _found(results: dict) -> list[dict]:
+    """Agent answers as {source, lens, site, url, stage, candidate, shots, data}, for ranking and glance."""
+    found = []
+    for sid, data in results.items():
+        m = _meta.get(sid, {})
+        shots = [x for f in (data.get("findings") or []) if isinstance(f, dict) for x in (f.get("shots") or [])]
+        found.append({"source": sid, "lens": m.get("lens", ""), "site": m.get("name", ""), "url": m.get("url") or "",
+                      "stage": m.get("stage", ""), "candidate": m.get("candidate"),
+                      "shots": list(dict.fromkeys(shots))[:3], "data": data})
+    return found
+
+
+def _add_glance(pack, synth: dict, results: dict) -> dict:
+    """Key facts per pick, read from the findings; unknown facts stay None. Never fails the run."""
+    if not getattr(pack, "glance", None):
+        return synth
+    try:
+        from app.core.glance import glance
+        found = _found(results)
+        for t in synth.get("top") or []:
+            if isinstance(t, dict):
+                t["glance"] = glance(pack, t, found)
+    except Exception:
+        pass
+    return synth
+
+
 async def _propose(pack, intent, results) -> dict | None:
     """The shared synthesis helper, when present: evidence-checked picks with reasons tied to the brief."""
     try:
         from app.core.propose import propose
     except ImportError:
         return None
-    found = []
-    for sid, data in results.items():
-        m = _meta.get(sid, {})
-        shots = [x for f in (data.get("findings") or []) if isinstance(f, dict) for x in (f.get("shots") or [])]
-        found.append({"source": sid, "lens": m.get("lens", ""), "site": m.get("name", ""), "url": m.get("url") or "",
-                      "stage": m.get("stage", ""), "shots": list(dict.fromkeys(shots))[:3], "data": data})
+    found = _found(results)
     try:
         out = await propose(pack, intent, found)
     except Exception:
@@ -470,7 +494,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
             await _check_in(run_id, pack, intent, ctx, results, ids, stage)
 
     log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
-    synth = await _synthesise(pack, ctx["intent"], results, areas, listings, intent)
+    synth = _add_glance(pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)
     log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                       "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
@@ -543,7 +567,11 @@ async def resynthesise(pack, intent, recorded: list[dict]) -> tuple[dict, dict]:
     by = lambda st: [p["source"] for p in plan if p.get("stage") == st and p["source"] in results]
     areas = await _score_areas(pack, intent_words(pack, intent), results, by(STAGES[0]), _candidate_list(pack, intent))
     listings = _listings(results, by("listing"))
-    synth = await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent)
+    for ev in recorded:
+        if ev["type"] == "agent.started" and ev["data"].get("candidate"):
+            _meta.setdefault(ev["data"]["source"], {})["candidate"] = ev["data"]["candidate"]
+    synth = _add_glance(pack, await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent),
+                        results)
     old = next((e["data"] for e in recorded if e["type"] == "run.done"), {"stats": {}})
     done = {"stats": old.get("stats", {})}
     evs = [{**e, "data": synth} if e["type"] == "synthesis" else e for e in recorded]
