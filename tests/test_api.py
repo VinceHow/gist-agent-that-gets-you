@@ -170,3 +170,26 @@ def test_survey_stops_waiting_for_a_slow_scout(client, monkeypatch):
     sessions.SESSIONS[s["id"]].scout_started -= sessions.SCOUT_LIMIT + 1
     sv = client.get(f"/api/session/{s['id']}/survey").json()
     assert sv["status"] == "ready" and sv["survey"]["questions"]
+
+
+def test_survey_uses_engine_and_scout_streams(client, monkeypatch):
+    from app.core import engine
+    calls = []
+    real = engine.make_survey
+
+    async def spy(pack, goal, scout):
+        calls.append((pack.name, goal, scout))
+        return await real(pack, goal, scout)
+    monkeypatch.setattr(engine, "make_survey", spy)
+    s = client.post("/api/session", json={"goal": "a calm place", "pack": "car"}).json()
+    with client.stream("GET", f"/api/run/{s['scout_run']}/stream") as r:  # closes on scout.done
+        text = "".join(r.iter_text())
+    assert '"scout.done"' in text
+    for _ in range(50):
+        sv = client.get(f"/api/session/{s['id']}/survey").json()
+        if sv["status"] == "ready":
+            break
+    assert sv["status"] == "ready" and sv["survey"]["questions"]
+    assert len(calls) == 1 and calls[0][:2] == ("car", "a calm place") and calls[0][2] is not None
+    client.get(f"/api/session/{s['id']}/survey")
+    assert len(calls) == 1  # cached
