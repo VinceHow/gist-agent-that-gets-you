@@ -529,9 +529,13 @@ def generic_plan(goal: str) -> Pack:
 
 # ---------- the seam ----------
 
-async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None) -> Pack:
+async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None,
+                       memory: list[str] | None = None) -> Pack:
     budget = {**DEFAULT_BUDGET, **(budget or {})}
+    memory = [str(m).strip() for m in memory or [] if str(m).strip()]
     user = (f"Their goal, in their words: {goal}\n"
+            + ("What we know about this person from before (use it: questions it answers become quick "
+               "confirmations, and it can shape the lenses): " + " ".join(memory) + "\n" if memory else "")
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()
