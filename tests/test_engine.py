@@ -263,3 +263,33 @@ def test_skipped_place_gets_a_destination():
     assert i.values["work"] == "Manchester Piccadilly station"
     assert "Manchester Piccadilly station" in engine.intent_text(pack, i)
     assert "work" not in engine.derive(pack, Intent(pack="house")).values   # nothing filled before any answer
+
+
+def test_memory_prefills_survey_and_shows_on_brief():
+    pack = load_pack("house")
+    mem = ["What matters most to them, in order: Short commute; A garden.", "A hard no for them: On a main road.",
+           "Lives or is moving to Manchester."]
+    s = asyncio.run(engine.make_survey(pack, "x", {}, memory=mem))      # fakes -> fallback survey, prefilled
+    q = {x["dimension"]: x for x in s["questions"]}
+    assert q["deal_breakers"]["default"] == {"must": [], "nice": [], "no": ["On a main road"]}
+    assert q["deal_breakers"]["why"].startswith("Remembered from last time:")
+    assert q["priorities"]["default"][:2] == ["Short commute", "A garden"]
+    i = _answer(pack, budget=400000)
+    pb = asyncio.run(engine.playback(pack, i))
+    assert len(pb["remembered"]) == 3 and pb["remembered"][1] == "Remembered from last time: A hard no for them: On a main road."
+    assert "From earlier journeys" in engine.intent_text(pack, i)
+    engine.apply_edits(i, {"remembered": [pb["remembered"][0]]})        # they removed two lines
+    assert asyncio.run(engine.playback(pack, i))["remembered"] == [pb["remembered"][0]]
+    assert "On a main road." not in engine.intent_text(pack, i).split("From earlier journeys")[1]
+
+
+def test_planner_takes_memory(monkeypatch):
+    from app.core import planner
+    seen = []
+
+    async def m(system, user, schema, **k):
+        seen.append(user)
+        return {}
+    monkeypatch.setattr(planner, "call_model", m)
+    asyncio.run(planner.plan_journey("a goal", memory=["A hard no for them: On a main road."]))
+    assert "What we know about this person from before" in seen[0] and "On a main road" in seen[0]

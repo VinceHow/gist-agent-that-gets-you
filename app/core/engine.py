@@ -4,7 +4,7 @@ Domain-free. Every dimension, option, bound and wording seed comes from the pack
 missing dimension to ask next and how to word it. Any model failure falls back to the pack's scripted invitations.
 """
 from __future__ import annotations
-import asyncio, json, math
+import asyncio, json, math, re
 
 from app.core.guardrails import rules_for
 from app.core.intent import Intent
@@ -379,6 +379,9 @@ def intent_text(pack, intent: Intent) -> str:
         lines.append(x)
     if intent.values.get(NICE_KEY):
         lines.append("Nice to have (not required): " + "; ".join(intent.values[NICE_KEY]))
+    kept = remembered(pack, intent)
+    if kept:
+        lines.append("From earlier journeys (they kept these): " + " ".join(kept))
     if intent.must_ask_first:
         lines.append("Ask before: " + "; ".join(intent.must_ask_first))
     if intent.notes:
@@ -397,6 +400,10 @@ def apply_edits(intent: Intent, edits: dict | None) -> Intent:
             edited.add(field)
         elif field == "notes":
             intent.notes = " ".join(val) if isinstance(val, list) else str(val)
+        elif field == "remembered":                       # they removed a remembered line on the brief
+            items = val if isinstance(val, list) else [val]
+            intent.values[REMEMBERED_KEY] = [re.sub(r"^Remembered from last time:\s*", "", str(x)).strip()
+                                             for x in items if str(x).strip()]
         elif field in ("focus", intent.values.get(FOCUS_DIM_KEY)) and intent.values.get(FOCUS_DIM_KEY):
             items = val if isinstance(val, list) else [x for x in str(val).split(",")]
             intent.values[intent.values[FOCUS_DIM_KEY]] = [str(x).strip() for x in items if str(x).strip()]
@@ -428,10 +435,20 @@ def fallback_playback(pack, intent: Intent) -> dict:
            "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
     if intent.values.get(NICE_KEY):
         out["nice_to_haves"] = list(intent.values[NICE_KEY])
+    kept = remembered(pack, intent)
+    if kept:
+        out["remembered"] = [f"Remembered from last time: {m}" for m in kept]
     focus = _focus_brief(pack, intent)
     if focus:
         out["focus"] = focus
     return out
+
+
+def remembered(pack, intent: Intent) -> list[str]:
+    """The remembered facts still on the brief: what they kept, else everything recalled for this journey."""
+    if REMEMBERED_KEY in intent.values:
+        return list(intent.values[REMEMBERED_KEY] or [])
+    return list(_LAST_MEMORY.get(pack.name) or [])
 
 
 def _focus_dim(pack):
@@ -499,8 +516,10 @@ async def _ensure_focus(pack, intent: Intent, scout: dict | None) -> None:
         intent.values[FOCUS_WHY_KEY] = got["why"]
 
 
-async def playback(pack, intent: Intent, scout: dict | None = None) -> dict:
+async def playback(pack, intent: Intent, scout: dict | None = None, memory: list[str] | None = None) -> dict:
     """The brief. Also picks, once and alongside the wording, which candidates to research first."""
+    if memory is not None:
+        _LAST_MEMORY[pack.name] = [str(m) for m in memory]
     res, _ = await asyncio.gather(_playback_text(pack, intent), _ensure_focus(pack, intent, scout),
                                   return_exceptions=True)
     if isinstance(res, BaseException):
@@ -606,6 +625,41 @@ def _ground(pack, inv: dict, scout: dict) -> dict:
     return inv
 
 
+_LAST_MEMORY: dict[str, list[str]] = {}       # pack name -> what we remembered for the latest survey
+REMEMBERED_KEY = "_remembered"                 # values: the remembered facts they kept on the brief
+
+
+def _prefill(q: dict, memory: list[str]) -> dict:
+    """Start a question from what we remembered: options a remembered fact names are preselected, and the why
+    says so. They still see and can change it."""
+    opts = list(q.get("options") or [])
+    if not memory or not opts:
+        return q
+    for fact in memory:
+        low = fact.lower()
+        hits = [o for o in opts if o.lower() in low]
+        if not hits:
+            continue
+        hits.sort(key=lambda o: low.index(o.lower()))
+        q = dict(q, remembered=fact, why=f"Remembered from last time: {fact}")
+        w = q.get("widget")
+        if w == "tristate":
+            q["default"] = {"must": [], "nice": [], "no": hits}
+        elif w == "toggle_set":
+            q["default"] = hits
+        elif w == "rank":
+            q["default"] = hits + [o for o in opts if o not in hits]
+        elif w == "points":
+            share = {o: 0 for o in opts}
+            for i, o in enumerate(hits):
+                share[o] = max(5, 50 // (i + 1))
+            q["default"] = share
+        elif w in ("choice", "this_or_that", "swipe"):
+            q["default"] = hits[0]
+        return q
+    return q
+
+
 def _preferred(pack, q: dict) -> dict:
     """The richer control where it clearly fits better: a money ceiling as comfortable + stretch, a hard-no list
     as must / nice / no."""
@@ -629,10 +683,13 @@ def fallback_survey(pack, scout: dict | None = None) -> dict:
             "questions": [_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted], "grounded_in": []}
 
 
-async def make_survey(pack, goal: str, scout: dict | None) -> dict:
+async def make_survey(pack, goal: str, scout: dict | None, memory: list[str] | None = None) -> dict:
     scout = scout or {}
     _LAST_SCOUT[pack.name] = scout
+    memory = [str(m).strip() for m in memory or [] if str(m).strip()]
+    _LAST_MEMORY[pack.name] = memory
     base = fallback_survey(pack, scout)
+    base["questions"] = [_prefill(q, memory) for q in base["questions"]]
     facts = [f for f in (scout.get("facts") or []) if isinstance(f, dict) and f.get("fact")]
     full = [_ground(pack, inv, scout) for inv in pack.scripted]      # with the scout's candidates
     dims = [q["dimension"] for q in full]
@@ -652,14 +709,18 @@ async def make_survey(pack, goal: str, scout: dict | None) -> dict:
             f"Facts found just now (cite by index):\n"
             + ("\n".join(f"[{i}] {f['fact']} (source: {f.get('source', '')})" for i, f in enumerate(facts))
                or "(none)")
-            + f"\nCandidates found: {', '.join(map(str, scout.get('candidates') or [])) or '(none)'}\n\n"
-            f"Questions (keep every one; use one of its widgets):\n{json.dumps(qs_in, ensure_ascii=False, indent=1)}")
+            + f"\nCandidates found: {', '.join(map(str, scout.get('candidates') or [])) or '(none)'}\n"
+            + ("What we know about them from before (cite by index in 'remembered' when a question is already "
+               "answered by it; then word the question as a quick confirmation):\n"
+               + "\n".join(f"[{i}] {m}" for i, m in enumerate(memory)) + "\n" if memory else "")
+            + f"\nQuestions (keep every one; use one of its widgets):\n{json.dumps(qs_in, ensure_ascii=False, indent=1)}")
     schema = {"type": "object", "properties": {
         "title": {"type": "string"}, "intro": {"type": "string"},
         "questions": {"type": "array", "items": {"type": "object", "properties": {
             "dimension": {"type": "string", "enum": dims},
             "widget": {"type": "string", "enum": sorted({w for c in qs_in for w in c["widgets"]})},
-            "prompt": {"type": "string"}, "why": {"type": "string"}, "fact": {"type": "integer"}},
+            "prompt": {"type": "string"}, "why": {"type": "string"}, "fact": {"type": "integer"},
+            "remembered": {"type": "integer"}},
             "required": ["dimension", "widget", "prompt", "why", "fact"]}}},
         "required": ["title", "intro", "questions"]}
     try:
@@ -689,9 +750,11 @@ async def make_survey(pack, goal: str, scout: dict | None) -> dict:
             fi = q.get("fact")
             if isinstance(fi, int) and 0 <= fi < len(facts) and facts[fi] not in cited:
                 cited.append(facts[fi])
+        ri = q.get("remembered")
+        inv = _prefill(inv, [memory[ri]] if isinstance(ri, int) and 0 <= ri < len(memory) else memory)
         used.add(dim_id)
         questions.append(inv)
-    questions += [by_dim[d] for d in dims if d not in used]   # never lose a question the pack needs
+    questions += [_prefill(by_dim[d], memory) for d in dims if d not in used]   # never lose a question the pack needs
     questions = [_preferred(pack, q) for q in questions]
     grounded = [{"fact": str(f["fact"]), "source": str(f.get("source", "")), "url": str(f.get("url", ""))}
                 for f in cited]
