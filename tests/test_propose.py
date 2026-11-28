@@ -230,3 +230,14 @@ def test_real_padel_listing_shapes():
     assert any("priced in €" in c for c in out["caveats"])
     assert "£110" not in out["headline"]
     assert P._price("89,95€") == (89.95, False) and P._price("£1,250") == (1250, False)
+
+
+def test_research_findings_never_become_picks_when_a_listing_was_planned():
+    # a real run: the listing stage never ran, and a per-candidate research agent's finding became a pick
+    from app.core import planner
+    pack = planner.generic_plan("x")
+    f = [{"source": "reviews-Model A", "lens": "Reviews", "site": "Web", "url": "https://w.example/",
+          "data": {"findings": [{"subject": "Travel Time: Dealer A to the centre", "summary": "25 min", "url": "https://w.example/a"}]}}]
+    assert P._stage_of(pack, P._items(f)[0]) == "area"
+    out = asyncio.run(P.propose(pack, Intent(pack=pack.name, values={}), f))
+    assert out["top"] == []
