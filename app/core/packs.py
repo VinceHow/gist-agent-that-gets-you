@@ -38,6 +38,7 @@ class Pack:
     result_schema: dict             # JSON schema of the agent's final answer
     act: dict = field(default_factory=dict)         # optional: actions after the proposal (CONTRACT.md, Act stage)
     candidates: dict = field(default_factory=dict)  # {label, seed}: what the area stage compares
+    glance: list = field(default_factory=list)      # optional: key facts per pick, read from findings (glance.py)
     agent: str = "h/web-surfer-pro"
 
     def dimension(self, dim_id: str) -> Dimension | None:

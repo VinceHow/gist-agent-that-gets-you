@@ -217,6 +217,15 @@ result_schema:
     note: {type: string}
   required: [findings]
 
+glance:   # key facts on each shortlist card, read from what the agents found; unknown shows "Not found"
+  - {key: price, label: Price, from: listing, kind: money}
+  - {key: bedrooms, label: Bedrooms, from: listing, kind: count, words: [bed, bedroom]}
+  - {key: garden, label: Garden, from: listing, kind: yesno, words: [garden]}
+  - {key: tenure, label: Tenure, from: listing, kind: text, options: [Share of freehold, Freehold, Leasehold]}
+  - {key: commute, label: Commute to Piccadilly, from: area, lens: Commute, kind: minutes}
+  - {key: school, label: Best primary nearby, from: area, lens: Schools, kind: rating,
+     options: [Outstanding, Good, Requires improvement, Inadequate]}
+
 act:
   slot_rules:
     weekday: {from: "17:30", to: "19:30"}
