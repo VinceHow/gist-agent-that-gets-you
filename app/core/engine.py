@@ -156,6 +156,16 @@ EXTRA_KEY = "_extra"      # plain-words lines the widgets add to the brief (comf
 NICE_KEY = "_nice_to_haves"
 
 
+def _day(iso: str) -> str:
+    """'2026-12-28' -> '28 Dec' (with the year when it isn't this one)."""
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{d.day} {d.strftime('%b')}" + ("" if d.year == _dt.date.today().year else f" {d.year}")
+
+
 def normalize(pack, intent: Intent) -> Intent:
     """Turn structured widget answers into plain values the rest of the system reads.
     budget_band {comfortable, stretch} -> the limit is the stretch; range {min, max} -> the limit is the max;
@@ -181,7 +191,11 @@ def normalize(pack, intent: Intent) -> Intent:
             keys = {"place", "minutes"}
         if "choice" in keys and keys <= {"choice", "date"}:                                   # when
             choice, date = str(v.get("choice") or "").strip(), str(v.get("date") or "").strip()
-            intent.values[d.id] = f"{choice} (by {date})" if choice and date else (choice or f"by {date}")
+            nice = _day(date)
+            if choice.lower() == "by a date" or not choice:
+                intent.values[d.id] = f"by {nice}" if date else "no fixed date"
+            else:
+                intent.values[d.id] = f"{choice[:1].lower() + choice[1:]} (by {nice})" if date else choice
             if date:
                 intent.values[f"{d.id}_date"] = date
             extra[d.id] = f"{d.label}: {intent.values[d.id]}"
