@@ -231,6 +231,9 @@ async def run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
             await x.run_plan(run_id, pack, intent)
         else:
             await _fb_run_plan(run_id, pack, intent)
+        from app import shots
+        if shots.recording():  # keep this run's screenshots for an offline replay
+            await shots.save_all(events.read_events(run_id))
     except Exception as exc:  # never leave the stream hanging
         events.log_event(run_id, "agent.error", {"source": "run", "error": events.scrub(str(exc))[:300]})
         events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})

@@ -39,8 +39,10 @@ use, the safety rules and the shape of the answer. The same engine runs a second
 You'll need Python 3.13.
 
 ```bash
-cp .env.example .env.local   # add your H Company key (HAI_API_KEY)
+cp .env.example .env.local   # add your H Company key (HAI_API_KEY); GIST_DEFAULT_PACK=house is set there
 scripts/dev.sh               # installs dependencies, serves http://localhost:8000
+scripts/smoke.sh             # the whole journey on fakes, PASS or FAIL, no spend
+scripts/demo.sh              # real mode on :8000, prints READY or what is missing
 ```
 
 - `GET /api/health` shows whether the key and the model CLI are available. It never shows the key itself.
