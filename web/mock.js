@@ -45,7 +45,7 @@ export function createMock(qs) {
   if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);
   // ?mock=1&memory: what memory would bring back for a returning person.
   const MEM = qs.has('memory');
-  const memFacts = ['They were looking for: a family car before the twins arrive.', 'A hard no: over 60,000 miles.', 'Trade-off they make: a huge boot beats seven seats.'];
+  const memFacts = ['You were looking for: a family car before the twins arrive.', 'A hard no: over 60,000 miles.', 'A trade-off you make: a huge boot beats seven seats.'];
   const withMemory = (pb) => (MEM ? { ...pb, remembered: memFacts.map((f) => 'Remembered from last time: ' + f) } : pb);
   const memInvs = (list) => (MEM ? list.map((q, k) => (k === 1 ? { ...q, remembered: memFacts[1], why: 'Remembered from last time: ' + memFacts[1] + ' ' + (q.why || '') } : q)) : list);
   let i = 0;

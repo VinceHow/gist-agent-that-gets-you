@@ -53,7 +53,7 @@ def facts_from(brief: dict | None, intent, goal: str = "") -> list[str]:
     if city:
         out.append(f"Lives or is moving to {city}.")
     if goal:   # their own words; the brief's summary repeats the rest and can carry names
-        out.append(f"They were looking for: {goal.strip().rstrip('.')}.")
+        out.append(f"You were looking for: {goal.strip().rstrip('.')}.")
     pr = [c for c in (_clean(p) for p in (getattr(intent, "priorities", None) or b.get("priorities") or [])) if c]
     if pr:
         out.append("What matters most to them, in order: " + "; ".join(pr[:5]) + ".")
@@ -62,7 +62,7 @@ def facts_from(brief: dict | None, intent, goal: str = "") -> list[str]:
         if d:
             out.append(f"A hard no: {d}.")
     for t in getattr(intent, "trade_offs", None) or b.get("trade_offs") or []:
-        out.append(f"Trade-off they make: {str(t).strip().rstrip('.')}.")
+        out.append(f"A trade-off you make: {str(t).strip().rstrip('.')}.")
     seen, kept = set(), []
     for f in out:
         c = _clean(f)
