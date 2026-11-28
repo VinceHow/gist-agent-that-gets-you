@@ -91,3 +91,39 @@ def test_time_cap_forces_answers_and_synthesis_still_runs(monkeypatch):
     assert "agent.answer" in types                                  # what the agents had, handed in at the cap
     assert any("Out of time" in e["data"].get("text", "") for e in evs if e["type"] == "agent.step") \
         or types.count("stage.started") >= 1
+
+
+def test_check_runs_on_the_final_picks_and_refreshes_them(monkeypatch):
+    from app.core.fakes import FakeAgentRun
+    picks = [{"title": f"Shoe {i}", "price": "£100", "area": "", "url": f"https://shop.example.invalid/p/{i}",
+              "facts": {}, "reasons": []} for i in (1, 2, 3)]
+
+    async def synth(*a, **k):
+        return {"top": [dict(p) for p in picks], "areas": [], "note": ""}
+
+    class CheckRun(FakeAgentRun):
+        def __init__(self, sid, url):
+            super().__init__(sid, "", {})
+            self.url = url
+
+        async def events(self):
+            yield {"kind": "step", "text": "Opening the page"}
+            yield {"kind": "answer", "data": {"findings": [{"subject": "Page", "summary": "In stock, £95",
+                                                            "photo": self.url + "/main.jpg"}]}}
+
+    async def start(sid, agent, task, schema, max_seconds=0, start_url=None, pack=None, **k):
+        return CheckRun(sid, start_url) if sid.startswith("check") else FakeAgentRun(sid, task, schema)
+
+    monkeypatch.setattr(executor, "_synthesise", synth)
+    monkeypatch.setattr(holo, "start", start)
+    run = new_run()
+    asyncio.run(executor.run_plan(run, shoe_pack(), Intent(pack="shoes")))
+    evs = read_events(run)
+    checks = [e["data"] for e in evs if e["type"] == "agent.started" and e["data"]["source"].startswith("check")]
+    assert [c["url"] for c in checks] == [p["url"] for p in picks[:len(checks)]] and checks
+    syns = [e["data"] for e in evs if e["type"] == "synthesis"]
+    assert len(syns) == 2 and syns[-1]["checked"]
+    assert syns[-1]["top"][0]["photo"] == picks[0]["url"] + "/main.jpg"     # from the agent on that very page
+    assert len([e for e in evs if e["type"] == "agent.started"]) <= executor.MAX_PER_RUN
+    types = [e["type"] for e in evs]
+    assert types.index("synthesis") < types.index("agent.started", types.index("synthesis"))
