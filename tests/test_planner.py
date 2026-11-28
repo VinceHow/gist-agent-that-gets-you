@@ -267,3 +267,23 @@ def test_glance_rows_sharing_a_search_page_url_keep_their_own_facts():
               "data": {"findings": [{"subject": "Boot Space", "summary": "A roomy 500-litre boot. Seats split 60:40."}]}}]
     got = {g["key"]: g["value"] for g in glance.glance(pack, {"title": "2013 Model A SE", "url": page}, found)}
     assert got == {"price": "£4,000", "year": "2013", "boot": "A roomy 500-litre boot"}
+
+
+def test_timing_is_a_when_question_and_text_is_rare():
+    d = _draft()
+    d["dimensions"].append({"id": "keys", "label": "Timing", "kind": "text", "hint": "text",
+                            "prompt": "Roughly when would you like to get the keys?", "why": "Sets the search window."})
+    d["dimensions"].append({"id": "notes", "label": "Anything else", "kind": "text", "hint": "text",
+                            "prompt": "Anything else we should know?", "why": "Free notes."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
+    q = next(q for q in pack.scripted if q["dimension"] == "keys")
+    assert q["widget"] == "when" and q["options"] == planner.WHEN_CHOICES
+    assert pack.persona["defaults"]["keys"] == "no fixed date"
+    d["dimensions"].append({"id": "more", "label": "More notes", "kind": "text", "hint": "text",
+                            "prompt": "Tell us more", "why": "More."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("at most one free-text" in e for e in errs)
+    d["dimensions"][-1]["options"] = ["Quiet", "Lively"]                        # options given: chips, not text
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and next(q for q in pack.scripted if q["dimension"] == "more")["widget"] == "choice"

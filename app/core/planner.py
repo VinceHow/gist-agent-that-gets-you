@@ -25,6 +25,9 @@ RUN_PLACEHOLDERS = {"intent", "guardrails", "candidates", "candidate", "areas", 
                     "city", "goal"}
 ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email", "contact_phone", "url",
                     "listing_url", "city"}
+TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
+                    r"get the keys|need it by|in time for)\b")
+WHEN_CHOICES = ["As soon as possible", "Within a month", "In 1–3 months", "In 3–6 months", "No rush"]
 GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
                       "send a message or enquiry"]
 
@@ -57,7 +60,8 @@ From their goal, write the whole journey as JSON:
   map_pin for a place, text otherwise; richer ones when they fit better: budget_band for a money ceiling,
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
-  travel time), options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
+  travel time, when for ANY timing or deadline question: chips like "As soon as possible" / "Within 3 months" plus
+  an optional date). Use text only for a genuinely open description, at most one per survey, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
@@ -214,7 +218,9 @@ def _defaults(dims: list, scripted: list[dict], city: str, errs: list[str]) -> d
     for d in dims:
         q = by.get(d.id)
         v = q.get("default") if q else None
-        if d.hint in ("toggle_set", "tristate"):           # a skipped hard-no list means none, never an option
+        if d.hint == "when":                                # skipped timing: no deadline, never a guessed date
+            v = "no fixed date"
+        elif d.hint in ("toggle_set", "tristate"):         # a skipped hard-no list means none, never an option
             v = "none"
         elif d.hint in ("rank", "points") and d.options:     # a skipped ranking keeps the order offered
             v = list(d.options)
@@ -254,10 +260,16 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             continue
         kind, hint = d.get("kind"), d.get("hint")
         opts = [str(o).strip() for o in d.get("options") or [] if str(o).strip()]
+        words = f"{d.get('label', '')} {d.get('prompt', '')}".lower()
+        if hint == "when" or (hint in ("text", "choice") and TIMING.search(words)):
+            kind, hint = "choice", "when"             # a timing question is chips (and an optional date)
+            opts = opts or list(WHEN_CHOICES)
+        elif hint == "text" and len(opts) >= 2:
+            hint = "choice"                           # options were given: chips, never a free-text box
         if kind not in KINDS or hint not in WIDGETS:
             errs.append(f"dimension {did}: bad kind/hint {kind}/{hint}")
             continue
-        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe") and len(opts) < 2:
+        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when") and len(opts) < 2:
             errs.append(f"dimension {did}: widget {hint} needs at least 2 options")
             continue
         if hint == "this_or_that" and len(opts) != 2:
@@ -291,6 +303,10 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
         scripted.append(inv)
         seen.add(did)
+    free = [d.id for d in dims if d.hint == "text"]
+    if len(free) > 1:
+        errs.append(f"at most one free-text question per survey; {free} are text: give the others options "
+                    f"(choice, toggle_set, tristate, when...)")
     if not 4 <= len(dims) <= 8:
         errs.append(f"need 4-7 dimensions, got {len(dims)}")
 

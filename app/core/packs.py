@@ -6,7 +6,7 @@ import yaml
 
 PACKS_DIR = Path(__file__).resolve().parents[2] / "packs"
 WIDGETS = {"this_or_that", "slider", "rank", "toggle_set", "map_pin", "text", "choice",
-           "dial", "range", "budget_band", "scale", "tristate", "points", "swipe", "stepper", "map_radius"}
+           "dial", "range", "budget_band", "scale", "tristate", "points", "swipe", "stepper", "map_radius", "when"}
 
 
 @dataclass
