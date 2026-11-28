@@ -468,17 +468,33 @@ def test_declined_calendar_is_never_read(client, me, monkeypatch):  # noqa: F811
     client.post(f"/api/run/{run}/act/book-1/decline")
 
 
-def test_approve_all_still_needs_each_send(client, me):  # noqa: F811
+def test_approve_all_is_refused(client, me):  # noqa: F811
     run = _run_with_picks(2)
-    r = client.post(f"/api/run/{run}/act/approve_all")
-    assert r.status_code == 200 and set(r.json()) == {"calendar", "book-1", "book-2"}
-    _wait(client, run, "act.ready", "book-1")
-    _wait(client, run, "act.ready", "book-2")
-    assert not act.bookings()                                      # nothing sent without Send
-    assert client.post("/api/run/nope/act/approve_all").status_code == 404
-    for b in ("book-1", "book-2"):
-        client.post(f"/api/run/{run}/act/{b}/decline")
+    assert client.post(f"/api/run/{run}/act/approve_all").status_code == 410
+    assert all(x.status == "proposed" for x in act.ACTS[run].actions.values() if x.kind == "book")
+    assert not act.bookings()
 
+
+def test_calendar_starts_by_itself_but_requests_wait(client, me):  # noqa: F811
+    def setup():   # inside the server's loop, as after a real run
+        run = events.new_run()
+        assert act.prepare(run, load_pack("house"), Intent(pack="house"))
+        events.log_event(run, "synthesis", {"top": [{"title": "Pick 1", "url": "https://example.invalid/1"}],
+                                            "areas": [], "note": ""})
+        events.log_event(run, "run.done", {"stats": {}})
+        act.propose(run)
+        return run
+    run = client.portal.call(setup)
+    slots = _wait(client, run, "calendar.slots")[0]["data"]["slots"]
+    assert slots
+    approved = [e["data"] for e in events.read_events(run) if e["type"] == "act.approved"]
+    assert approved == [{"id": "calendar", "auto": True}]
+    time.sleep(0.2)
+    b = act.ACTS[run].actions["book-1"]
+    assert b.status == "proposed" and b.run is None and not act.bookings()   # never without its own approve
+    import pytest as _p
+    with _p.raises(ValueError):
+        act.approve(run, "book-1", auto=True)
 
 def test_act_shot_only_passes_real_images(client, me, monkeypatch):  # noqa: F811
     from app import shots
@@ -516,3 +532,11 @@ def test_act_shot_only_passes_real_images(client, me, monkeypatch):  # noqa: F81
     assert r.content == shots.PLACEHOLDER and r.headers["x-gist-shot"] == "screenshot was not an image"
     monkeypatch.setenv("GIST_FAKE", "1")
     client.post(f"/api/run/{run}/act/book-1/decline")
+
+
+def test_real_journey_reads_the_calendar_without_asking(client):  # noqa: F811
+    s, evs = journey(client, "we are moving", "house")
+    run = evs[0]["run"]
+    slots = _wait(client, run, "calendar.slots")[0]["data"]
+    assert slots["slots"]
+    assert {"id": "calendar", "auto": True} in [e["data"] for e in events.read_events(run) if e["type"] == "act.approved"]

@@ -38,11 +38,11 @@ const COMPONENTS = {
   survey: 'survey-screen', qcard: 'question-card', found: 'found-sidebar',
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
-  place: 'widget-map-pin', textarea: 'widget-text',
-  'plan-card': 'plan-card', 'memory-card': 'memory-card', 'remembered-tag': 'remembered-tag', 'pb-remembered': 'brief-remembered', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
+  place: 'widget-map-pin', textarea: 'widget-text', 'line-wrap': 'widget-text',
+  'plan-card': 'plan-card', 'plan-built-on': 'built-on', 'act-all': 'approve-all', 'memory-card': 'memory-card', 'remembered-tag': 'remembered-tag', 'pb-remembered': 'brief-remembered', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
-  'rc-why': 'why-line', 'act-all': 'approve-all', 'act-choose': 'choose-individually', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
+  'rc-why': 'why-line', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
   'ac-shotbox': 'form-shot', 'co-summary': 'order-summary', 'act-handoff': 'pay-on-shop', 'rc-checked': 'checked-badge', 'act-done': 'act-summary-line', zoom: 'zoom', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', 'more-detail': 'detail-toggle', 'run-summary': 'run-summary',
@@ -344,6 +344,8 @@ function screenScout(scoutRun) {
         if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
         (Array.isArray(pd.lenses) ? pd.lenses : []).forEach(thinkOf);
         if (state.planning) caption.firstChild.textContent = 'Writing your questions…';
+        const built = (Array.isArray(pd.built_on) ? pd.built_on : []).filter(Boolean);
+        if (built.length && !caption.querySelector('.plan-built-on')) caption.append(h('p', { class: 'plan-built-on' }, `Built on a past journey: ${built.join(', ')}`));
         if (surveyReady) setTimeout(advance, 50);
         return;
       }
@@ -386,6 +388,8 @@ function planCard(p) {
     h('div', { class: 'eyebrow' }, 'Here’s how I’ll tackle this'),
     p.title && h('h2', {}, p.title),
     p.planned === false && h('p', { class: 'plan-note' }, 'I couldn’t write a fresh plan for this, so I’m using a standard one.'),
+    Array.isArray(p.built_on) && p.built_on.filter(Boolean).length > 0 && h('p', { class: 'plan-built-on' },
+      `Built on a past journey: ${p.built_on.filter(Boolean).join(', ')}`),
     lenses.length > 0 && h('ol', { class: 'plan-lenses' }, lenses.map((l) => h('li', {},
       h('b', {}, l.lens || ''), (l.name || l.url) && h('span', { class: 'plan-site' }, l.url
         ? h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name || host(l.url)) : l.name)))),
@@ -546,10 +550,26 @@ function buildWidget(inv) {
       break;
     }
     default: {
-      const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
-      if (typeof inv.default === 'string') ta.value = inv.default;
-      body = ta;
-      getValue = () => ta.value.trim();
+      // A short answer gets one line (with tap-to-fill suggestions when the invitation has examples or options);
+      // only a question that asks for a description gets the big box.
+      const sugg = (Array.isArray(inv.examples) && inv.examples.length ? inv.examples : Array.isArray(inv.options) ? inv.options : [])
+        .map((x) => (typeof x === 'string' ? x : x && (x.title || x.label))).filter(Boolean).slice(0, 6);
+      const long = inv.long === true || (!sugg.length && /\b(describe|description|tell us|anything else|in your own words|explain|more about|what else|why)\b/i.test(inv.prompt || ''));
+      if (long) {
+        const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
+        if (typeof inv.default === 'string') ta.value = inv.default;
+        body = ta;
+        getValue = () => ta.value.trim();
+        break;
+      }
+      const input = h('input', { type: 'text', class: 'line-input', placeholder: sugg.length ? 'Pick one or type your own' : 'A few words…', 'aria-label': inv.prompt || 'Answer' });
+      if (typeof inv.default === 'string') input.value = inv.default;
+      const chips = sugg.map((t) => h('button', { type: 'button', class: 'line-chip', onclick: () => {
+        input.value = t; chips.forEach((c) => c.classList.toggle('on', c.textContent === t)); input.focus();
+      } }, t));
+      input.addEventListener('input', () => chips.forEach((c) => c.classList.toggle('on', c.textContent === input.value.trim())));
+      body = h('div', { class: 'line-wrap' }, input, chips.length > 0 && h('div', { class: 'line-chips' }, chips));
+      getValue = () => input.value.trim();
     }
   }
   return { body, getValue, getExtra };
@@ -1541,16 +1561,12 @@ async function actCall(run, id, verb) {
   return api('POST', `/api/run/${run.id}/act/${encodeURIComponent(id)}/${verb}`, {});
 }
 
-// Approve every proposed action at once; older servers without the route get one call per action.
-async function approveAll(run) {
-  const todo = [...run.acts.values()].filter((c) => c.state === 'proposed');
-  try {
-    if (MOCK) await mock.approveAll(run.id);
-    else await api('POST', `/api/run/${run.id}/act/approve_all`, {});
-  } catch (e) {
-    for (const c of todo) { try { await actCall(run, c.id, 'approve'); } catch (err) { /* shown on its card */ } }
+// Approve every request still waiting, one call per card (never the calendar, never Send).
+async function approveEach(run) {
+  const todo = [...run.acts.values()].filter((c) => c.kind !== 'calendar' && c.state === 'proposed');
+  for (const c of todo) {
+    try { await actCall(run, c.id, 'approve'); actState(run, c.id, 'working'); } catch (e) { toast('Couldn’t approve one of them; try its own Approve.'); }
   }
-  todo.forEach((c) => actState(run, c.id, 'working'));
 }
 
 const ACT_LABEL = { proposed: 'waiting', working: 'filling the form', ready: 'ready to send', sending: 'sending', sent: 'sent ✓', done: 'done', declined: 'not sent', error: 'didn’t work' };
@@ -1566,13 +1582,13 @@ function renderActs(run, actions) {
   const books = actions.filter((x) => x.kind !== 'calendar');
   const cal = actions.find((x) => x.kind === 'calendar');
   const prefix = actPrefix(books[0]) || 'Take the next step';
-  const allBtn = h('button', { class: 'btn lg act-all', 'data-verb': 'approve_all', onclick: async () => {
-    allBtn.disabled = true; chooseBtn.hidden = true; await approveAll(run);
+  // The calendar runs by itself. "Approve all" approves each request (one POST per card); every card still
+  // stops at its own Send, so nothing goes out without that card's tap. There is no "send all".
+  const allBtn = books.length > 1 && h('button', { class: 'btn lg act-all', onclick: async () => {
+    allBtn.disabled = true;
+    await approveEach(run);
+    allBtn.hidden = true;
   } }, 'Approve all');
-  const chooseBtn = h('button', { class: 'act-choose', onclick: () => {
-    panel.classList.toggle('individual');
-    chooseBtn.textContent = panel.classList.contains('individual') ? 'Hide individual choices' : 'Choose individually';
-  } }, 'Choose individually');
   const list = h('div', { class: 'act-list' });
   const doneLine = h('div', { class: 'act-done', 'data-slot': 'act-done', hidden: true });
   const panel = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
@@ -1581,13 +1597,13 @@ function renderActs(run, actions) {
       h('h2', {}, books.length === 1 && books[0].kind === 'checkout' ? `${books[0].title || prefix}?`
         : books.length ? `${prefix} for ${books.length === 1 ? 'this one' : books.length === 2 ? 'both' : `all ${books.length}`}?` : 'Want us to take it from here?'),
       h('p', { class: 'sub' }, books.some((x) => x.kind === 'checkout')
-        ? 'We take it as far as the payment page and stop. Nothing is paid until you press Pay.'
-        : 'We fill in each form for you and stop before sending. Nothing goes out until you press Send.'),
-      h('div', { class: 'act-hero-buttons' }, allBtn, chooseBtn)),
+        ? 'We take each one as far as the payment page and stop. Nothing is paid until you press Pay on that card.'
+        : 'We fill in each form and stop. Nothing goes out until you press Send on that card.'),
+      allBtn && h('div', { class: 'act-hero-buttons' }, allBtn, h('span', { class: 'act-choose' }, 'or approve them one by one below'))),
     list, doneLine);
   run.els.actPanel = panel;
+  run.els.actAll = allBtn || null;
   run.els.actDone = doneLine;
-  run.els.actAll = allBtn;
   if (cal) list.append(calendarRow(run, cal));
   books.forEach((x) => list.append(bookCard(run, x)));
   run.els.actsEl = run.els.actsSlot;
@@ -1598,15 +1614,15 @@ function renderActs(run, actions) {
 }
 
 function calendarRow(run, x) {
-  const status = h('div', { class: 'cal-status' }, 'We’ll look for times you’re free');
-  const btns = h('div', { class: 'act-buttons act-individual' });
+  const status = h('div', { class: 'cal-status' }, 'Checking your calendar…');
+  const btns = h('div', { class: 'act-buttons' });
   const card = h('article', { class: 'act-card cal-row', 'data-id': x.id, 'data-kind': 'calendar', 'data-state': 'proposed' },
     h('span', { class: 'cal-icon', html: CAL }),
     h('div', { class: 'cal-main' }, h('div', { class: 'cal-title' }, x.title || 'Your calendar'), status),
     h('span', { class: 'pill proposed', 'data-state': 'proposed' }, ACT_LABEL.proposed), btns);
   const c = { ...x, card, body: card.querySelector('.cal-main'), status, btns, pill: card.querySelector('.pill'), state: 'proposed' };
   run.acts.set(x.id, c);
-  setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
+  c.pill.textContent = 'checking';                       // it starts on its own; there is nothing to approve here
   return card;
 }
 
@@ -1639,7 +1655,7 @@ function bookCard(run, x) {
   paint(pick);
   if (x.kind === 'checkout') mail.firstChild.textContent = 'The order summary appears here once the basket is at the checkout.';
   run.acts.set(x.id, c);
-  setButtons(run, c, [['Approve', 'approve', 'primary act-individual'], ['Not now', 'decline', 'ghost act-individual']]);
+  setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
   return card;
 }
 
@@ -1684,7 +1700,7 @@ function actState(run, id, state, err) {
       c.stepEl.textContent = '';
     }
   }
-  if (run.els.actAll && ![...run.acts.values()].some((x) => x.state === 'proposed')) { run.els.actAll.hidden = true; run.els.actPanel.querySelector('.act-choose')?.setAttribute('hidden', ''); }
+  if (run.els.actAll && ![...run.acts.values()].some((x) => x.kind !== 'calendar' && x.state === 'proposed')) run.els.actAll.hidden = true;
   actSummary(run);
 }
 

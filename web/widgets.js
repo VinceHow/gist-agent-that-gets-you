@@ -505,5 +505,44 @@ export function map_radius(inv, ctx = {}) {
   };
 }
 
+// ------------------------------------------------------------------ when (timing chips + optional date)
+const WHEN_DEFAULT = ['As soon as possible', 'Within a month', '1–3 months', '3–6 months', 'Flexible'];
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function when(inv) {
+  const opts = (Array.isArray(inv.options) && inv.options.length ? inv.options : WHEN_DEFAULT).map(String);
+  let choice = typeof inv.default === 'string' && opts.includes(inv.default) ? inv.default : null;
+  const chips = h('div', { class: 'when-chips', role: 'radiogroup', 'aria-label': inv.prompt || 'When' });
+  const date = h('input', { type: 'date', class: 'when-date-input', min: isoDay(new Date()), 'aria-label': 'Pick a date' });
+  if (inv.default && typeof inv.default === 'object' && inv.default.date) date.value = String(inv.default.date);
+  const dateWrap = h('label', { class: 'when-date' }, h('span', { class: 'when-date-lbl' }, 'or pick a date'), date,
+    h('button', { type: 'button', class: 'when-clear', 'aria-label': 'Clear the date', hidden: true, onclick: () => { date.value = ''; paint(); } }, '×'));
+  const body = comp('when', 'when', { 'data-state': 'empty' }, chips, dateWrap);
+  const btns = opts.map((o) => h('button', { type: 'button', class: 'when-chip', role: 'radio', onclick: () => { choice = choice === o ? null : o; paint(); answered(body); } }, o));
+  chips.append(...btns);
+  chips.addEventListener('keydown', (e) => {
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (d) { e.preventDefault(); btns[(i + d + btns.length) % btns.length].focus(); }
+  });
+  const paint = () => {
+    btns.forEach((b, i) => { const on = opts[i] === choice; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+    dateWrap.classList.toggle('set', !!date.value);
+    dateWrap.querySelector('.when-clear').hidden = !date.value;
+    body.dataset.state = choice || date.value ? 'set' : 'empty';
+  };
+  date.addEventListener('change', () => { paint(); answered(body); });
+  paint();
+  return {
+    body,
+    getValue: () => {      // {choice, date?}: date as yyyy-mm-dd; a date alone reads as "by <date>"
+      if (!choice && !date.value) return null;
+      const v = { choice: choice || 'By a date' };
+      if (date.value) v.date = date.value;
+      return v;
+    },
+  };
+}
+
 // ------------------------------------------------------------------ registry
-export const WIDGETS = { dial, range, budget_band, scale, tristate, points, swipe, stepper, map_radius };
+export const WIDGETS = { dial, range, budget_band, scale, tristate, points, swipe, stepper, map_radius, when };

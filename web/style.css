@@ -510,7 +510,6 @@ a.glance-item:hover { background: var(--accent-soft); }
 .focus-why { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
 
 /* ---- next steps as one flow: hero prompt, calendar row, one wide card per pick (restyle freely) ---- */
-.acts:not(.individual) .act-individual { display: none; }
 .acts .act-list { display: flex; flex-direction: column; gap: 18px; grid-template-columns: none; }
 .act-hero { text-align: center; padding: 36px 24px 30px; margin-bottom: 8px; }
 .act-hero h2 { font-size: 40px; line-height: 1.15; margin: 6px 0 10px; }
@@ -885,6 +884,31 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
   .remembered-lines li span { min-width: 0; overflow-wrap: anywhere; }
 }
 
+/* when: timing chips + optional date */
+.when-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.when-chip { padding: 11px 18px; border-radius: 99px; border: 2px solid var(--line); background: var(--card); font-weight: 500; font-size: 15px;
+  transition: border-color .18s, background .18s, color .18s, transform .18s cubic-bezier(.3, 1.6, .5, 1); }
+.when-chip:hover { border-color: var(--accent-2); }
+.when-chip.on { border-color: var(--accent); background: var(--accent); color: #fff; transform: scale(1.04); }
+.when-date { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; padding: 6px 8px 6px 14px; border-radius: 14px; border: 1px dashed var(--line); background: var(--bg); color: var(--ink-2); font-size: 14px; }
+.when-date.set { border-style: solid; border-color: var(--accent-2); background: var(--accent-soft); color: var(--accent); }
+.when-date-input { font: inherit; font-size: 15px; color: var(--ink); border: 0; background: transparent; outline: none; padding: 6px 4px; min-height: 36px; }
+.when-clear { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); padding: 0 6px; }
+
+/* text: one line, with tap-to-fill suggestions */
+.line-wrap { display: flex; flex-direction: column; gap: 12px; }
+.line-input { font: inherit; font-size: 18px; color: var(--ink); border: 1px solid var(--line); background: var(--bg); border-radius: 14px; padding: 14px 18px; outline: none; width: 100%; transition: border-color .18s, box-shadow .18s; }
+.line-input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 4px var(--accent-soft); }
+.line-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.line-chip { padding: 8px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--ink-2); transition: border-color .18s, background .18s, color .18s; }
+.line-chip:hover { border-color: var(--accent-2); color: var(--accent); }
+.line-chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.qcard .textarea { min-height: 96px; }
+@media (max-width: 640px) {
+  .when-chip { padding: 9px 14px; font-size: 14px; }
+  .when-date { display: flex; width: 100%; }
+  .when-date-input { flex: 1; min-width: 0; }
+}
 /* A or B: two big choice cards, the letter as a key cap in the corner, an optional picture on top, ink "or" between */
 .qcard .tot { gap: 26px; }
 .qcard .tot-card { position: relative; min-height: 176px; padding: 30px 24px 26px; background: var(--card); border: 2px solid var(--line); border-radius: 22px;
@@ -951,3 +975,5 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
 @media (max-width: 1240px) { .survey { grid-template-columns: minmax(0, 760px); } .survey > .survey-main, .survey > .found { grid-column: 1; } .survey > .found { max-width: none; } }
 /* agents at work: leave the left margin to the hovering mascot */
 @media (min-width: 1180px) { .screen[data-screen="run"]:has(> .step[data-screen="agents"]:not([hidden])) { padding-left: 190px; } }
+.plan-built-on { font-size: 13px; color: var(--good); margin: -6px 0 14px; }
+.act-choose { font-size: 13px; color: var(--ink-2); }

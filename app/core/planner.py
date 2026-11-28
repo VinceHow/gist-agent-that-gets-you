@@ -25,6 +25,11 @@ RUN_PLACEHOLDERS = {"intent", "guardrails", "candidates", "candidate", "areas", 
                     "city", "goal"}
 ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email", "contact_phone", "url",
                     "listing_url", "city"}
+PHOTO_ASK = (" Put the listing's main photo image address in facts.photo: the https URL of the first gallery image "
+             "(ending in .jpg/.jpeg/.png/.webp, or from the site's image CDN), never a page link.")
+TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
+                    r"get the keys|need it by|in time for)\b")
+WHEN_CHOICES = ["As soon as possible", "Within a month", "1–3 months", "3–6 months", "Flexible"]   # the widget's own
 GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
                       "send a message or enquiry"]
 
@@ -57,7 +62,9 @@ From their goal, write the whole journey as JSON:
   map_pin for a place, text otherwise; richer ones when they fit better: budget_band for a money ceiling,
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
-  travel time), options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
+  travel time, when for ANY timing or deadline question: chips like "As soon as possible" / "Within 3 months" plus
+  an optional date). Use text only for a genuinely open description, at most one per survey, and give it 3-5
+  short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said, realistic for what is actually being bought or booked; money
   in whole units of the currency, never in thousands: write 400000, not 400 or "400k"), plus prompt (one warm
   question) and why (one line).
@@ -66,6 +73,8 @@ From their goal, write the whole journey as JSON:
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
   the candidates: picking which ones to research is the agents' job.
 - candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
+  Every seed name is one of that label: if the seeds are places, the label is the kind of place, not the
+  thing the listing stage finds there.
 - sources (the sites): 1 scout source (quick web search for candidates and typical prices/ranges, stage scout);
   2-3 research lenses (stage area) that judge each candidate on what matters to them, each on a REAL public site
   that works without logging in (prefer UK sites for UK goals), per_candidate true when the lens checks one
@@ -141,7 +150,7 @@ SCHEMA = {"type": "object", "properties": {
         "role": {"type": "string", "enum": ["destination", "search_area", "other"]},
         "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
         "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
-        "prompt": {"type": "string"}, "why": {"type": "string"}},
+        "prompt": {"type": "string"}, "why": {"type": "string"}, "examples": LIST},
         "required": ["id", "label", "kind", "hint", "prompt", "why"]}},
     "candidates": {"type": "object", "properties": {"label": {"type": "string"}, "seed": LIST},
                    "required": ["label", "seed"]},
@@ -216,7 +225,9 @@ def _defaults(dims: list, scripted: list[dict], city: str, errs: list[str]) -> d
     for d in dims:
         q = by.get(d.id)
         v = q.get("default") if q else None
-        if d.hint in ("toggle_set", "tristate"):           # a skipped hard-no list means none, never an option
+        if d.hint == "when":                                # skipped timing: no deadline, never a guessed date
+            v = "no fixed date"
+        elif d.hint in ("toggle_set", "tristate"):         # a skipped hard-no list means none, never an option
             v = "none"
         elif d.hint in ("rank", "points") and d.options:     # a skipped ranking keeps the order offered
             v = list(d.options)
@@ -256,10 +267,16 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             continue
         kind, hint = d.get("kind"), d.get("hint")
         opts = [str(o).strip() for o in d.get("options") or [] if str(o).strip()]
+        words = f"{d.get('label', '')} {d.get('prompt', '')}".lower()
+        if hint == "when" or (hint in ("text", "choice") and TIMING.search(words)):
+            kind, hint = "choice", "when"             # a timing question is chips (and an optional date)
+            opts = opts or list(WHEN_CHOICES)
+        elif hint == "text" and len(opts) >= 2:
+            hint = "choice"                           # options were given: chips, never a free-text box
         if kind not in KINDS or hint not in WIDGETS:
             errs.append(f"dimension {did}: bad kind/hint {kind}/{hint}")
             continue
-        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe") and len(opts) < 2:
+        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when") and len(opts) < 2:
             errs.append(f"dimension {did}: widget {hint} needs at least 2 options")
             continue
         if hint == "this_or_that" and len(opts) != 2:
@@ -283,6 +300,13 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             inv["default"] = d["default"]
         if opts:
             inv["options"] = opts
+        if hint == "text":                         # never a blank box: a few tap-to-fill answers
+            ex = [str(x).strip() for x in d.get("examples") or [] if str(x).strip() and len(str(x).split()) <= 6]
+            if len(ex) < 3:
+                errs.append(f"dimension {did}: a text question needs 3-5 short example answers in 'examples'")
+            inv["examples"] = ex[:5]
+            if re.search(r"\b(describe|description|tell us about|in your own words)\b", inv["prompt"].lower()):
+                inv["long"] = True
         if hint == "points":
             inv["total"] = 100
         if hint == "swipe":
@@ -293,6 +317,10 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
         scripted.append(inv)
         seen.add(did)
+    free = [d.id for d in dims if d.hint == "text"]
+    if len(free) > 1:
+        errs.append(f"at most one free-text question per survey; {free} are text: give the others options "
+                    f"(choice, toggle_set, tristate, when...)")
     if not 4 <= len(dims) <= 8:
         errs.append(f"need 4-7 dimensions, got {len(dims)}")
 
@@ -409,14 +437,16 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                             f"as the page shows it, with its currency symbol.")
     listing_keys = [g for g in glance if g["from"] == "listing"]
     result_schema = copy.deepcopy(RESULT_SCHEMA)
-    if listing_keys:
-        result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {
-            "type": "object", "properties": {g["key"]: {"type": "string"} for g in listing_keys}}
-        ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
-        for src in sources:
-            if src["stage"] in ("listing", "check"):
+    fact_keys = {g["key"]: {"type": "string"} for g in listing_keys}
+    fact_keys["photo"] = {"type": "string"}
+    result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {"type": "object", "properties": fact_keys}
+    ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
+    for src in sources:
+        if src["stage"] in ("listing", "check"):
+            if ask:
                 src["task"] += (f" For each result give the page link as url and put these in facts, using exactly "
                                 f"these keys: {ask}. Write \"unknown\" when the page doesn't say.")
+            src["task"] += PHOTO_ASK
 
     a = raw.get("act") or {}
     act, actions = {}, []
@@ -513,7 +543,8 @@ def generic_plan(goal: str) -> Pack:
     scripted = [{"id": "q-budget", "widget": "slider", "dimension": "budget", "prompt": "What's your budget?",
                  "why": "We search a little under it.", "min": 0, "max": 1000, "step": 10, "default": 200, "unit": "£"},
                 {"id": "q-must_have", "widget": "text", "dimension": "must_have", "prompt": "Anything it must have?",
-                 "why": "We check every option against it."},
+                 "why": "We check every option against it.",
+                 "examples": ["Good reviews", "Free returns", "Delivered this week", "Nothing special"]},
                 {"id": "q-priorities", "widget": "rank", "dimension": "priorities", "prompt": "Put these in order.",
                  "why": "This breaks ties.", "options": ["Price", "Quality", "Reviews", "Speed"]},
                 {"id": "q-deal_breakers", "widget": "toggle_set", "dimension": "deal_breakers",
@@ -543,13 +574,27 @@ def generic_plan(goal: str) -> Pack:
 
 # ---------- the seam ----------
 
+def _recipe_line(r: dict) -> str:
+    """One past journey, as the planner should read it: fields to reuse, sites that answered, sites that failed."""
+    fields = ", ".join(f"{f.get('label') or f.get('id')} ({f.get('widget', '')})" for f in r.get("fields") or [])[:800]
+    lens = r.get("lenses") or []
+    ok = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is True]
+    bad = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is False]
+    return (f"A past journey like this, {r.get('title', 'untitled')}, used these fields: {fields}. "
+            + (f"Sites whose agents answered (keep): {'; '.join(ok)}. " if ok else "")
+            + (f"Sites that failed (drop): {'; '.join(bad)}. " if bad else "")
+            + (f"Key facts that filled: {', '.join(map(str, r.get('glance_filled') or []))}. " if r.get("glance_filled") else "")
+            + "Reuse the fields that fit.\n")
+
+
 async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None,
-                       memory: list[str] | None = None) -> Pack:
+                       memory: list[str] | None = None, recipes: list[dict] | None = None) -> Pack:
     budget = {**DEFAULT_BUDGET, **(budget or {})}
     memory = [str(m).strip() for m in memory or [] if str(m).strip()]
     user = (f"Their goal, in their words: {goal}\n"
             + ("What we know about this person from before (use it: questions it answers become quick "
                "confirmations, and it can shape the lenses): " + " ".join(memory) + "\n" if memory else "")
+            + "".join(_recipe_line(r) for r in (recipes or [])[:2] if isinstance(r, dict))
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()

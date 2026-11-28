@@ -127,7 +127,30 @@ def examples():
         data = yaml.safe_load(p.read_text()) or {}
     except (OSError, yaml.YAMLError):
         return []
-    return [str(g) for g in (data.get("examples") or []) if str(g).strip()][:3]
+    return [str(g.get("goal") if isinstance(g, dict) else g) for g in _example_items(data)][:3]
+
+
+def _example_items(data: dict | None = None) -> list:
+    if data is None:
+        import yaml
+        try:
+            data = yaml.safe_load((ROOT / "packs" / "examples.yaml").read_text()) or {}
+        except (OSError, yaml.YAMLError):
+            return []
+    return [g for g in (data.get("examples") or [])
+            if str(g.get("goal") if isinstance(g, dict) else g).strip()]
+
+
+def _replay_pack(goal: str) -> str | None:
+    """The written pack whose recorded real run stands in for this goal on stage: only for an example marked
+    `replay: <pack>` in packs/examples.yaml, and only if that recording exists. Every other goal is planned live."""
+    g = _norm(goal)
+    for item in _example_items():
+        if isinstance(item, dict) and item.get("replay") and g and _norm(str(item.get("goal"))) == g:
+            name = str(item["replay"])
+            if name in list_packs() and sessions.newest_recording(sessions.RECORDED, load_pack(name)) is not None:
+                return name
+    return None
 
 
 @app.get("/api/packs")
@@ -156,8 +179,11 @@ async def new_session(body: NewSession):
         raise HTTPException(422, "give a goal or a pack")
     if body.mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
-    if body.mode == "replay" and not body.pack and not _is_example(body.goal):
-        body.mode = "live"   # a recording only stands in for its own example goal; any other goal is planned live
+    if body.mode == "replay" and not body.pack:
+        # a recording only stands in for the example goal it was made from; any other goal is planned live
+        body.pack = _replay_pack(body.goal)
+        if not body.pack:
+            body.mode = "live"
     if not body.pack and body.mode == "live":
         # the agent plans this journey: scout first, then a generated pack (plan.ready on the scout stream)
         s = await sessions.create_planned(body.goal.strip())
@@ -209,8 +235,8 @@ async def go(sid: str, body: GoIn | None = None):
     mode = body.mode if body else "live"
     if mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
-    if mode == "replay" and getattr(s, "planning", False) and not _is_example(s.goal):
-        mode = "live"   # a journey the agent planned for a new goal has no recording of its own: run it for real
+    if mode == "replay" and getattr(s, "planning", False):
+        mode = "live"   # a journey the agent planned has no recording of its own: run it for real
     if mode == "replay" and sessions.newest_recording(sessions.RECORDED, s.pack) is None:
         if getattr(s, "planning", False):
             mode = "live"
@@ -307,11 +333,8 @@ def _act_call(fn, run: str, act_id: str):
 
 @app.post("/api/run/{run}/act/approve_all")
 async def act_approve_all(run: str):
-    """Approve the calendar and every request at once; each request still needs its own Send."""
-    try:
-        return act.approve_all(run)
-    except KeyError:
-        raise HTTPException(404, "no such run")
+    """Refused: every request that sends or pays is approved on its own (the calendar check starts by itself)."""
+    raise HTTPException(410, "approve each action on its own")
 
 
 @app.post("/api/run/{run}/act/{act_id}/approve")
