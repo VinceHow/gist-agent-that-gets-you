@@ -16,6 +16,28 @@ export function createMock(qs) {
     { id: 'q7', widget: 'choice', dimension: 'age', prompt: 'How new does it need to be?', why: 'Age trades off against price and warranty.', options: ['Under 3 years', 'Under 6 years', "Doesn't matter"] },
     { id: 'q8', widget: 'text', dimension: 'other', prompt: 'Anything else we should know?', why: 'The small things often decide it.' },
   ];
+  // ?mock=1&kit swaps in a survey that shows every widget in the kit (web/widgets.js).
+  const card = (label, hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,78%)"/><stop offset="1" stop-color="hsl(${hue + 30},45%,52%)"/></linearGradient></defs>` +
+    `<rect width="480" height="300" fill="url(#g)"/><circle cx="380" cy="70" r="42" fill="hsla(${hue},80%,96%,.6)"/><rect x="40" y="190" width="240" height="70" rx="12" fill="hsla(0,0%,100%,.45)"/>` +
+    `<text x="56" y="235" font-family="sans-serif" font-size="26" fill="hsl(${hue},40%,22%)">${label}</text></svg>`);
+  const kitInvs = [
+    { id: 'k1', widget: 'swipe', dimension: 'style', prompt: 'Quick gut check: would you go for these?', why: 'Real examples tell us more than adjectives.',
+      examples: [{ title: '2021 Skoda Octavia Estate', subtitle: '£17,495 · 31k miles · Harrogate', image: card('Estate', 200) },
+        { title: '2020 Toyota Corolla Touring', subtitle: '£16,950 · hybrid · Wakefield', image: card('Hybrid', 140) },
+        { title: '2019 Kia Sorento', subtitle: '£18,200 · seven seats · Bradford', image: card('7 seats', 30) },
+        { title: '2022 Dacia Jogger', subtitle: '£15,400 · seven seats · Leeds', image: card('Budget', 280) }] },
+    { id: 'k2', widget: 'budget_band', dimension: 'budget', prompt: 'What feels comfortable, and how far would you stretch?', why: 'We search at the comfortable figure and flag anything worth the stretch.', min: 8000, max: 35000, step: 500, unit: '£', default: { comfortable: 16000, stretch: 19500 } },
+    { id: 'k3', widget: 'dial', dimension: 'drive', prompt: 'How long is the longest regular drive?', why: 'Comfort and economy matter more on long runs.', min: 10, max: 240, step: 10, unit: 'min', default: 90 },
+    { id: 'k4', widget: 'range', dimension: 'age', prompt: 'Which model years are in play?', why: 'Newer costs more; older risks more repairs.', min: 2012, max: 2025, step: 1, default: { min: 2018, max: 2023 } },
+    { id: 'k5', widget: 'scale', dimension: 'boot', prompt: 'How much do you care about boot space?', why: 'Decides whether we drop smaller hatchbacks.', low_label: 'Barely', high_label: 'Dealbreaker' },
+    { id: 'k6', widget: 'tristate', dimension: 'features', prompt: 'Sort these: must-have, nice-to-have, or no thanks?', why: 'Must-haves filter; nice-to-haves only rank.', options: ['Automatic', 'Heated seats', 'Apple CarPlay', 'Tow bar', 'Diesel', 'Panoramic roof'], default: { must: ['Automatic'], nice: ['Heated seats'], no: ['Diesel'] } },
+    { id: 'k7', widget: 'points', dimension: 'weights', prompt: 'Share 100 points across what matters.', why: 'Points show how much more one thing matters than another.', total: 100, options: ['Safety', 'Running costs', 'Space', 'Reliability'], default: { Safety: 35, 'Running costs': 20, Space: 25 } },
+    { id: 'k8', widget: 'stepper', dimension: 'seats', prompt: 'How many people ride along most weeks?', why: 'Seat count decides five versus seven seaters.', min: 1, max: 9, default: 4, unit: 'people' },
+    { id: 'k9', widget: 'map_radius', dimension: 'reach', prompt: 'Where from, and how far would you travel to view one?', why: 'Listings outside this circle are left out.', default: 'Leeds city centre', lat: 53.7955, lng: -1.5479, min: 5, max: 90, step: 5, default_minutes: 30 },
+    { id: 'k10', widget: 'sparkles', dimension: 'other', prompt: 'An unknown widget falls back to a text box.', why: 'The engine may invent one; the page never breaks.' },
+  ];
+  if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);
   let i = 0;
   const waiters = {};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -227,7 +249,7 @@ export function createMock(qs) {
         if (!scoutDoneAt || Date.now() - scoutDoneAt < 800) return { status: 'pending' };
         return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: invs, grounded_in: scoutFacts } };
       }
-      if (path.endsWith('/answers')) return playback;
+      if (path.endsWith('/answers')) { window.__mockAnswers = body; return playback; }
       if (path.endsWith('/answer')) { i++; return { invitation: invs[i] || null, ready: i >= 4, progress: { asked: i, total: invs.length } }; }
       if (path.endsWith('/playback')) return playback;
       if (path.endsWith('/go')) return { run: 'mockrun' + Date.now() };
