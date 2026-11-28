@@ -510,7 +510,6 @@ a.glance-item:hover { background: var(--accent-soft); }
 .focus-why { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
 
 /* ---- next steps as one flow: hero prompt, calendar row, one wide card per pick (restyle freely) ---- */
-.acts:not(.individual) .act-individual { display: none; }
 .acts .act-list { display: flex; flex-direction: column; gap: 18px; grid-template-columns: none; }
 .act-hero { text-align: center; padding: 36px 24px 30px; margin-bottom: 8px; }
 .act-hero h2 { font-size: 40px; line-height: 1.15; margin: 6px 0 10px; }
