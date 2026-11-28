@@ -23,13 +23,16 @@ class AgentRun(Protocol):
 
 
 async def start(source_id: str, agent: str, task: str, result_schema: dict, max_seconds: int = 360,
-                start_url: str | None = None, pack=None, overrides: dict | None = None) -> AgentRun:
-    """`pack` supplies the guardrail words (anything with a `guardrails` list); `overrides` adds SDK overrides."""
+                start_url: str | None = None, pack=None, overrides: dict | None = None,
+                send_gate: bool = False) -> AgentRun:
+    """`pack` supplies the guardrail words (anything with a `guardrails` list); `overrides` adds SDK overrides;
+    `send_gate` gives the agent a request_send tool it must call before any final send (act stage)."""
     if os.environ.get("GIST_FAKE") == "1":
         from app.core.fakes import FakeAgentRun
         return FakeAgentRun(source_id, task, result_schema)
     run = HoloRun(source_id, agent, task, result_schema, max_seconds, start_url, pack)
     run.extra_overrides = dict(overrides or {})
+    run.send_gate = send_gate
     await run.begin()
     return run
 
@@ -109,6 +112,8 @@ class HoloRun:
         self._done = False
         self.extra_overrides: dict = {}
         self.allow_irreversible = False  # set only after the person approves that one action
+        self.send_gate = False
+        self._decided: set[str] = set()
         self.ask_wait = ASK_WAIT
         self.ask_timeout_reply = ("No answer in time. Use your best judgement, prefer the first option, "
                                   "and say so in your note.")
@@ -129,6 +134,17 @@ class HoloRun:
                    fn=self._ask)
         params = dict(agent=self.agent, messages=self.task, overrides=overrides,
                       max_time_s=float(self.max_seconds) + 30)
+        if self.send_gate:  # never start a send-capable agent without its gate
+            gate = Tool(name="request_send",
+                        description="Call this when the form is completely filled and only the final send/submit "
+                                    "button is left. Do not press send yourself. Returns whether the person approved.",
+                        input_schema={"type": "object", "properties": {"summary": {"type": "string"}},
+                                      "required": ["summary"]},
+                        fn=self._request_send)
+            self._handle = await self._client.start_session(tools=[ask, gate], **params)
+            self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
+            self._pump = asyncio.create_task(self._run())
+            return
         try:
             self._handle = await self._client.start_session(tools=[ask], **params)
         except Exception:
@@ -139,6 +155,25 @@ class HoloRun:
                 self._handle = await self._client.start_session(**params)
         self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
         self._pump = asyncio.create_task(self._run())
+
+    async def _request_send(self, summary: str = ""):
+        return await self._ask(summary or "The form is filled. Send it?", ["Send", "Don't send"])
+
+    async def _settle_approvals(self, held) -> None:
+        """Safety net for calls the platform holds for approval: allowed only after the person's OK."""
+        for req in held or []:
+            r = req.model_dump() if hasattr(req, "model_dump") else req
+            cid = ((r or {}).get("tool_req") or {}).get("id")
+            if not cid or cid in self._decided:
+                continue
+            self._decided.add(cid)
+            try:
+                if self.allow_irreversible:
+                    await self._handle.approve(cid)
+                else:
+                    await self._handle.deny(cid, "Not approved by the person. Do not do this; carry on without it.")
+            except Exception:
+                pass
 
     async def _ask(self, question: str, options: list | None = None):
         await self._q.put({"kind": "ask", "question": _short(question, 240), "options": list(options or [])[:4]})
@@ -157,44 +192,56 @@ class HoloRun:
         try:
             async def consume():
                 nonlocal started, got_answer
-                async for ev in self._handle.stream(until="settled", timeout_seconds=self.max_seconds + QUEUE_WAIT):
-                    e = ev.model_dump() if hasattr(ev, "model_dump") else dict(ev)
-                    typ, d = e.get("type"), e.get("data") or {}
-                    if hasattr(d, "model_dump"):
-                        d = d.model_dump()
-                    if started is None and typ in ("AgentStartedEvent", "AgentEvent"):
-                        started = time.monotonic()
-                        await self._q.put({"kind": "step", "text": "Agent started"})
-                    if typ == "AgentEvent":
-                        kind = d.get("kind")
-                        if kind == "observation_event":
-                            src = ((d.get("image") or {}).get("source")) if isinstance(d.get("image"), dict) else None
-                            if isinstance(src, str) and src.startswith("http"):
-                                self.shots = (self.shots + [src])[-3:]
-                        if kind == "policy_event":
-                            self.steps += 1
-                            act = _action_text(d)
-                            if act:
-                                from app.core.guardrails import is_irreversible
-                                if not self.allow_irreversible and is_irreversible(act, self.pack):
-                                    await self._q.put({"kind": "error",
-                                                       "error": "stopped before an irreversible step: " + _short(act, 60)})
-                                    await self.cancel()
-                                    return
-                            txt = _step_text(kind, d)
-                            if txt:
-                                await self._q.put({"kind": "step", "text": txt})
-                        elif kind == "answer_event":
-                            got_answer = True
-                            await self._q.put({"kind": "answer", "data": parse_answer(d.get("answer"))})
+                for _round in range(5):  # the stream also ends when a call is held for approval
+                    async for ev in self._handle.stream(until="settled", timeout_seconds=self.max_seconds + QUEUE_WAIT):
+                        e = ev.model_dump() if hasattr(ev, "model_dump") else dict(ev)
+                        typ, d = e.get("type"), e.get("data") or {}
+                        if hasattr(d, "model_dump"):
+                            d = d.model_dump()
+                        if isinstance(d, dict) and d.get("pending_approvals"):
+                            await self._settle_approvals(d["pending_approvals"])
+                        if started is None and typ in ("AgentStartedEvent", "AgentEvent"):
+                            started = time.monotonic()
+                            await self._q.put({"kind": "step", "text": "Agent started"})
+                        if typ == "AgentEvent":
+                            kind = d.get("kind")
+                            if kind == "observation_event":
+                                src = ((d.get("image") or {}).get("source")) if isinstance(d.get("image"), dict) else None
+                                if isinstance(src, str) and src.startswith("http"):
+                                    self.shots = (self.shots + [src])[-3:]
+                            if kind == "policy_event":
+                                self.steps += 1
+                                act = _action_text(d)
+                                if act:
+                                    from app.core.guardrails import is_irreversible
+                                    if not self.allow_irreversible and is_irreversible(act, self.pack):
+                                        await self._q.put({"kind": "error",
+                                                           "error": "stopped before an irreversible step: " + _short(act, 60)})
+                                        await self.cancel()
+                                        return
+                                txt = _step_text(kind, d)
+                                if txt:
+                                    await self._q.put({"kind": "step", "text": txt})
+                            elif kind == "answer_event":
+                                got_answer = True
+                                await self._q.put({"kind": "answer", "data": parse_answer(d.get("answer"))})
+                                return
+                            elif kind == "error_event":
+                                msg = str(d.get("message") or d.get("error") or d.get("content") or "")
+                                if len(msg) > 12:   # bare "Error" is the agent retrying a step; not worth a line
+                                    await self._q.put({"kind": "step", "text": _short(f"Retrying: {msg}")})
+                        elif typ in ("AgentErrorEvent",):
+                            await self._q.put({"kind": "error", "error": _short(str(d.get("error") or d), 200)})
                             return
-                        elif kind == "error_event":
-                            msg = str(d.get("message") or d.get("error") or d.get("content") or "")
-                            if len(msg) > 12:   # bare "Error" is the agent retrying a step; not worth a line
-                                await self._q.put({"kind": "step", "text": _short(f"Retrying: {msg}")})
-                    elif typ in ("AgentErrorEvent",):
-                        await self._q.put({"kind": "error", "error": _short(str(d.get("error") or d), 200)})
+                    try:
+                        status = await self._handle.status()
+                        held = [r for r in (getattr(status, "pending_approvals", None) or [])
+                                if r.tool_req.id not in self._decided]
+                    except Exception:
+                        held = []
+                    if not held:
                         return
+                    await self._settle_approvals(held)
 
             async def clock():
                 while True:

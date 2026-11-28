@@ -171,14 +171,80 @@ END:VCALENDAR
 
 def test_calendar_falls_back_quietly(monkeypatch):
     from app import calendar
-    monkeypatch.setenv("GIST_CALENDAR", "agent")
+    monkeypatch.setenv("GIST_CALENDAR", "profile")
+    monkeypatch.delenv("GIST_ICAL_URL", raising=False)
+    rules = load_pack("house").act["slot_rules"]
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=calendar.TZ)
+
+    async def signed_out(*a, **k):
+        raise calendar.NotSignedIn("calendar not signed in")
+    monkeypatch.setattr(calendar, "busy_from_agent", signed_out)
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00; Thu 3 Dec 18:30; Sat 5 Dec 11:00; Sun 6 Dec 10:00")
+    slots = asyncio.run(calendar.free_slots(rules, now))
+    assert [s["label"] for s in slots] == ["Tue 1 Dec, 18:00–18:45", "Thu 3 Dec, 18:30–19:15", "Sat 5 Dec, 11:00–11:45"]
+    assert calendar.LAST_SOURCE == "fallback" and calendar.LAST_NOTE == "calendar not signed in"
 
     async def boom(*a, **k):
         raise RuntimeError(ICAL)
     monkeypatch.setattr(calendar, "busy_from_agent", boom)
-    monkeypatch.setattr(calendar, "busy_from_ical", boom)
-    slots = asyncio.run(calendar.free_slots(load_pack("house").act["slot_rules"]))
-    assert len(slots) == 3 and calendar.LAST_SOURCE == "rules-only"
+    monkeypatch.delenv("GIST_FALLBACK_SLOTS")
+    slots = asyncio.run(calendar.free_slots(rules, now))
+    assert len(slots) == 3 and calendar.LAST_SOURCE == "rules-only" and ICAL not in calendar.LAST_NOTE
+
+
+def test_calendar_agent_reads_with_saved_profile_and_never_writes_it(monkeypatch):
+    from app import calendar
+    from app.core import holo
+    seen = {}
+
+    class Run:
+        async def events(self):
+            yield {"kind": "answer", "data": {"signed_in": True, "busy": [
+                {"start": "2026-12-01T17:00:00", "end": "2026-12-01T20:00:00"}]}}
+
+        async def cancel(self):
+            pass
+
+    async def fake_start(source_id, agent, task, schema, **kw):
+        seen.update(agent=agent, task=task, **kw)
+        return Run()
+    monkeypatch.setattr(holo, "start", fake_start)
+    monkeypatch.delenv("GIST_CALENDAR_AGENT", raising=False)
+    busy = asyncio.run(calendar.busy_from_agent(datetime(2026, 11, 30, tzinfo=calendar.TZ), 10, "profile"))
+    assert busy and busy[0][0].hour == 17
+    ov = seen["overrides"]
+    assert seen["agent"] == "h/web-surfer-pro" and ov["agent.environments[kind=web].use_default_browser_profile"]
+    assert ov["agent.environments[kind=web].persist_browser_profile"] is False
+    assert "READ ONLY" in seen["task"] and "calendar.google.com" in seen["start_url"]
+    assert "create event" in seen["pack"].guardrails and "delete" in seen["pack"].guardrails
+
+
+def test_held_calls_denied_until_send_then_approved():
+    from app.core.holo import HoloRun
+
+    class H:
+        def __init__(self):
+            self.log = []
+
+        async def approve(self, cid):
+            self.log.append(("approve", cid))
+
+        async def deny(self, cid, msg=None):
+            self.log.append(("deny", cid))
+    r = HoloRun("x", "a", "t", {}, 10, None, None)
+    r._handle = H()
+    asyncio.run(r._settle_approvals([{"tool_req": {"id": "c1"}}]))
+    r.allow_irreversible = True
+    asyncio.run(r._settle_approvals([{"tool_req": {"id": "c1"}}, {"tool_req": {"id": "c2"}}]))
+    assert r._handle.log == [("deny", "c1"), ("approve", "c2")]
+
+
+def test_book_task_carries_the_gate(client, me):  # noqa: F811
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/book-1/approve")
+    _wait(client, run, "act.ready", "book-1")
+    assert "request_send" in act.ACTS[run].actions["book-1"].run.task
+    client.post(f"/api/run/{run}/act/book-1/decline")
 
 
 def test_cancel_script_dry_run_then_go(client, me, tmp_path):  # noqa: F811

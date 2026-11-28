@@ -22,7 +22,24 @@ open -e .env.local                 # paste the key after HAI_API_KEY=, save, clo
 ```
 `.env.local` is ignored by git. The app reads it at startup and never prints the key.
 
-## 3. Claude, logged in
+## 3. Your details and your calendar (for real viewing requests)
+In the same `.env.local`, fill in `GIST_CONTACT_NAME`, `GIST_CONTACT_EMAIL` and `GIST_CONTACT_PHONE`. They go only
+into forms you approve, and they are hidden in every log.
+
+Let Holo see your Google Calendar once (it only ever reads it):
+```bash
+bash scripts/holo_login.sh         # open the link it prints, sign in to Google yourself, wait for "Logged in"
+```
+Set `GIST_FALLBACK_SLOTS` to three times you're free, used if the calendar can't be read on the day:
+`GIST_FALLBACK_SLOTS=Tue 1 Dec 18:00; Thu 3 Dec 18:30; Sat 5 Dec 11:00`. Check each date's weekday: the date wins.
+
+Afterwards, cancel every request you sent:
+```bash
+python3 scripts/cancel_bookings.py         # lists them
+python3 scripts/cancel_bookings.py --go    # sends a polite cancellation for each
+```
+
+## 4. Claude, logged in
 The app calls the `claude` command for the questions and the brief.
 ```bash
 claude --version                   # missing? npm install -g @anthropic-ai/claude-code
@@ -30,12 +47,12 @@ claude                             # if it asks you to log in, do it, then type 
 claude -p "say ok"                 # should print ok
 ```
 
-## 4. Check it works, without spending anything
+## 5. Check it works, without spending anything
 ```bash
 bash scripts/smoke.sh              # must end with PASS
 ```
 
-## 5. Start for the stage
+## 6. Start for the stage
 ```bash
 bash scripts/demo.sh
 ```

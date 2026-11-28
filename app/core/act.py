@@ -21,6 +21,8 @@ PRE_SEND_STOPS = ["send", "submit", "send message", "send email", "confirm"]
 SEND_NOW = ("Approved by the person. Press the final send/submit button now, once, then report the confirmation "
             "text you see.")
 DONT_SEND = "Not approved. Do NOT press send or submit. Stop now and report that nothing was sent."
+GATE_NOTE = ("\nWhen the form is completely filled, call request_send with a one-line summary instead of pressing "
+             "the final send/submit button, and wait for its answer. Press send only if it says approved.")
 RESULT_SCHEMA = {"type": "object", "properties": {"sent": {"type": "boolean"}, "confirmation": {"type": "string"}},
                  "required": ["sent"]}
 
@@ -191,7 +193,7 @@ async def _calendar(run_id: str, st: ActState, a: Action) -> None:
     from app import calendar
     st.slots = []
     slots = await _slots(st)
-    log_event(run_id, "calendar.slots", {"slots": slots, "source": calendar.LAST_SOURCE})
+    log_event(run_id, "calendar.slots", {"slots": slots, "source": calendar.LAST_SOURCE, "note": calendar.LAST_NOTE})
     a.status = "done"
     log_event(run_id, "act.done", {"id": a.id})
 
@@ -237,7 +239,7 @@ async def _book(run_id: str, st: ActState, a: Action) -> None:
     slots = await _slots(st)
     ctx = {**a.pick, **who, "slots": _slot_words(slots)}
     ctx["message"] = _fill(a.spec.get("message", ""), ctx)
-    task = _fill(a.spec.get("task", ""), ctx)
+    task = _fill(a.spec.get("task", ""), ctx) + GATE_NOTE
     guard = SimpleNamespace(guardrails=PRE_SEND_STOPS)
     run = await _start(a, task, guard)
     a.run = run
@@ -297,7 +299,7 @@ async def _start(a: Action, task: str, guard):
         return FakeActRun(a.id, task)
     return await holo.start(a.id, a.spec.get("agent", "h/web-surfer-flash"), task, RESULT_SCHEMA,
                             max_seconds=int(a.spec.get("max_seconds", 360)) + int(SEND_WAIT),
-                            start_url=a.pick.get("url"), pack=guard)
+                            start_url=a.pick.get("url"), pack=guard, send_gate=True)  # fresh browser profile
 
 
 class FakeActRun:
