@@ -98,7 +98,8 @@ export function createMock(qs) {
       await sleep(T(700));
       if (stage === 'check') {
         e('agent.ask', { source: 'gist', question: 'The only seven-seater in budget has 92k miles. Stretch the mileage or the budget?', options: ['Stretch the mileage', 'Stretch the budget to £20k', 'Drop seven seats'] });
-        await new Promise((r) => { waiters[runId + 'gist'] = r; setTimeout(r, qs.has('noask') ? 300 : 90000); });
+        const picked = await new Promise((r) => { waiters[runId + 'gist'] = r; setTimeout(() => r(null), qs.has('noask') ? 300 : 90000); });
+        if (!picked) { e('agent.step', { source: 'gist', text: 'No answer, going with: Stretch the mileage' }); await sleep(1700); }
         e('agent.answer', { source: 'gist', data: {} });
       }
       e('stage.started', { stage });
@@ -120,7 +121,7 @@ export function createMock(qs) {
     await sleep(T(900));
     e('synthesis', {
       top: [
-        { title: '2021 Skoda Octavia Estate SE L', price: 17495, area: 'Harrogate', url: 'https://example.com/1', facts: { mileage: '31,200', gearbox: 'Automatic', boot_litres: 640, owners: 1 },
+        { title: '2021 Skoda Octavia Estate SE L', price: 17495, area: 'Harrogate', url: 'https://example.com/1', facts: { price: '£17,495', mileage: '31,200', gearbox: 'Automatic', boot_litres: 640, owners: 1 },
           reasons: [
             { text: 'Biggest boot in budget, room for two prams', brief_line: 'Boot space', evidence: [{ lens: 'Reviews', fact: '640 litre boot', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/', shot: sh('reviews', 1) }] },
             { text: 'Five-star safety, top of your list', brief_line: 'Safety rating', evidence: [{ lens: 'Safety', fact: 'Five stars, 92% adult occupant', source: 'Euro NCAP', url: 'https://www.euroncap.com/', shot: sh('safety', 2) }] },
@@ -148,7 +149,7 @@ export function createMock(qs) {
       note: 'Three test drive requests are drafted and waiting for you. Nothing has been sent.',
     });
     await sleep(T(300));
-    e('run.done', { stats: { agents: plan.length, sites: 9, steps: total, seconds: 412 },
+    e('run.done', { stats: { agents: plan.length, sites: 4, steps: total, seconds: 412 },
       scoreboard: {
         gist: { questions_asked: 8, constraints_followed: 6, sites: 9, agents: plan.length, steps: total, minutes: 6.9, over_limit_picks: 0 },
         baseline: { questions_asked: 0, constraints_followed: 2, sites: 1, agents: 1, steps: 14, minutes: 2.1, over_limit_picks: 2 },
@@ -214,7 +215,7 @@ export function createMock(qs) {
       runScript(runId, (ev) => live && onEvent(ev), runId.startsWith('mockreplay'));
       return () => { live = false; };
     },
-    async reply(runId, source) { const w = waiters[runId + source]; if (w) w(); return { ok: true }; },
+    async reply(runId, source, text) { const w = waiters[runId + source]; if (w) w(text || true); return { ok: true }; },
     async act(runId, id, verb) { await sleep(fast ? 10 : 150); const w = acts[runId + id]; delete acts[runId + id]; if (w) w(verb); return { status: verb }; },
   };
 }
