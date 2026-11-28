@@ -105,6 +105,7 @@ def index():
 def health():
     return {"claude_cli": shutil.which("claude") is not None,
             "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
+            "privacy": "on" if shots.privacy() else "off",
             "contact_present": all(os.environ.get(f"GIST_CONTACT_{k}", "").strip() for k in ("NAME", "EMAIL", "PHONE")),
             "packs": list_packs(),
             "recordings": len(list(sessions.RECORDED.glob("*.jsonl"))),
@@ -260,6 +261,9 @@ async def replay():
 async def shot(u: str = ""):
     if not shots.allowed(u):
         raise HTTPException(400, "only agent screenshot URLs")
+    if act.private_shot(u):   # act-stage screens show the person's details: only the blurred act route serves them
+        return Response(shots.PLACEHOLDER, media_type="image/png",
+                        headers={"Cache-Control": "no-store", "X-Gist-Shot": "private"})
     body, ctype, real = await shots.get(u)
     cache = "private, max-age=86400, immutable" if real else "no-store"
     return Response(body, media_type=ctype, headers={"Cache-Control": cache, "X-Gist-Shot": "real" if real else "placeholder"})
@@ -299,9 +303,10 @@ async def act_send(run: str, act_id: str):
 
 
 @app.get("/api/run/{run}/act/{act_id}/shot")
-async def act_shot(run: str, act_id: str):
+async def act_shot(run: str, act_id: str, blur: int = 1):
     """The latest screenshot of an act agent, live only: never cached on disk, never in a recording. Only real image
-    bytes are passed on; anything else (an error page, JSON) falls back to an older shot, then the placeholder."""
+    bytes are passed on; anything else (an error page, JSON) falls back to an older shot, then the placeholder.
+    With privacy on (the default) it is always downscaled and blurred here, so the bytes can't be read."""
     body, ctype, why = shots.PLACEHOLDER, "image/png", "no screenshot yet"
     if os.environ.get("GIST_FAKE") != "1":
         for u in reversed(act.shots_of(run, act_id)):
@@ -315,7 +320,13 @@ async def act_shot(run: str, act_id: str):
             why = "screenshot fetch failed" if not got else "screenshot was not an image"
     if why and os.environ.get("GIST_FAKE") != "1":
         print(f"act shot {run}/{act_id}: {why}; serving the placeholder", flush=True)
-    return Response(body, media_type=ctype, headers={"Cache-Control": "no-store", "X-Gist-Shot": why or "real"})
+    state = why or "real"
+    if not why and (shots.privacy() or blur):
+        try:
+            body, ctype, state = shots.blur(body), "image/jpeg", "blurred"
+        except Exception:
+            body, ctype, state = shots.PLACEHOLDER, "image/png", "could not blur"
+    return Response(body, media_type=ctype, headers={"Cache-Control": "no-store", "X-Gist-Shot": state})
 
 
 @app.get("/api/photo")

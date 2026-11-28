@@ -60,6 +60,7 @@ They stop before any of that and ask you.
 | [Pydantic](https://docs.pydantic.dev) | MIT |
 | [PyYAML](https://pyyaml.org) | MIT |
 | [icalendar](https://github.com/collective/icalendar) | BSD-2-Clause |
+| [Pillow](https://python-pillow.org) | MIT-CMU (HPND) |
 | [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) | LGPL-3.0-or-later |
 
 Gist itself is MIT licensed (see `LICENSE`).
