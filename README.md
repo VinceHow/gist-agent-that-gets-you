@@ -4,8 +4,8 @@
 
 **Agents can now do almost anything on the web. The hard part is explaining to them what you actually want.**
 
-Gist is an intent layer for computer-use agents. You say a goal in your own words; Gist draws out what really matters
-to you, sends a team of agents across the web to do the job, and comes back with choices you can trust.
+Gist is an agent with a new intent layer. You say a goal in your own words; Gist helps you draw out what really
+matters to you, sends a team of agents across the web to do the job, and comes back with choices you can trust.
 
 ## The bigger idea
 The things we want are personal, and personal desires are messy. They're full of trade-offs we've never put into
@@ -17,8 +17,8 @@ A chat interface can't carry that. Chat agents make you write an essay and then 
 technically right and still wrong for you. As agents get more capable, this communication gap becomes a big issue: a
 powerful agent pointed at a half-understood goal just gets the wrong thing done faster.
 
-We think the fix is a new kind of user interface between people and agents, built around understanding your true
-intent. In Gist, that means:
+We think the fix is a new kind of user interface between people and agents, built around helping computers
+understand your true intent. In Gist, that means:
 - **The agent asks, so you don't have to explain.** It looks at what's out there first, then asks the few questions
   that matter for this goal, in forms that make trade-offs easy: a budget with a comfortable limit and a stretch,
   points to share between things that compete, must / nice / no.
