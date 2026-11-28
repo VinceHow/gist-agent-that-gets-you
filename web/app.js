@@ -29,7 +29,8 @@ const COMPONENTS = {
   place: 'widget-map-pin', textarea: 'widget-text',
   'pb-card': 'brief-card', 'pb-sec': 'brief-section',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
-  results: 'choices', rcard: 'choice-card', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
+  results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
+  'rc-why': 'why-line', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
   acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
@@ -788,7 +789,7 @@ function onEvent(run, ev) {
       break;
     }
     case 'synthesis': renderResults(run, d); break;
-    case 'act.proposed': renderActs(run, d.actions || []); break;
+    case 'act.proposed': renderActs(run, d.actions || []); linkPicksToActs(run, d.actions || []); break;
     case 'calendar.slots': actSlots(run, d); break;
     case 'calendar.needs_you': actNeedsYou(run, d); break;
     case 'act.approved': actState(run, d.id, 'working'); break;
@@ -906,6 +907,104 @@ function factsShown(t) {
   return Object.entries(t.facts || {}).filter(([k, v]) => !(head && /price/i.test(k) && digits(v) === head));
 }
 
+// ---------------------------------------------------------------- shortlist card
+const GLANCE_ICON = (() => {
+  const svg = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const coin = svg('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>');
+  const bed = svg('<path d="M3 18V7M3 13h18v5M21 13a3 3 0 0 0-3-3h-7v3"/><circle cx="7" cy="10.5" r="1.5"/>');
+  const clock = svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
+  const star = svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>');
+  const leaf = svg('<path d="M5 19c8 0 14-6 14-14-8 0-14 5-14 13z"/><path d="M5 19 13 11"/>');
+  const key = svg('<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l2 2"/>');
+  const ruler = svg('<path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>');
+  const check = svg('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>');
+  const pin = svg('<path d="M12 22s7-7.1 7-12.5A7 7 0 0 0 5 9.5C5 14.9 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.5"/>');
+  const dot = svg('<circle cx="12" cy="12" r="3"/>');
+  return { money: coin, price: coin, count: bed, beds: bed, rooms: bed, minutes: clock, time: clock, duration: clock,
+    rating: star, score: star, outdoor: leaf, green: leaf, tenure: key, ownership: key, size: ruler, area: ruler,
+    bool: check, yes_no: check, place: pin, location: pin, default: dot };
+})();
+
+function glanceItem(g) {
+  const missing = g.value == null || g.value === '';
+  const val = missing ? 'Not found' : typeof g.value === 'boolean' ? (g.value ? 'Yes' : 'No') : String(g.value);
+  const tip = [g.label, g.source && `from ${g.source}`].filter(Boolean).join(' · ');
+  const kids = [h('span', { class: 'g-icon', html: GLANCE_ICON[g.kind] || GLANCE_ICON[g.key] || GLANCE_ICON.default }),
+    h('span', { class: 'g-text' }, h('b', { class: 'g-value' }, val), h('span', { class: 'g-label' }, g.label || humanKey(g.key || '')))];
+  const attrs = { class: 'glance-item' + (missing ? ' missing' : ''), title: tip, 'data-key': g.key || null, 'data-kind': g.kind || null };
+  return g.url && !missing ? h('a', { ...attrs, href: g.url, target: '_blank', rel: 'noopener' }, ...kids) : h('div', attrs, ...kids);
+}
+
+const PHOTO_PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4ede3"/><stop offset="1" stop-color="#ebe3d8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><path d="M700 520l100-90 100 90v110H700z" fill="none" stroke="#c9bdb1" stroke-width="14" stroke-linejoin="round"/></svg>');
+
+// The pick's own photo, else its best screenshot as evidence, else a neutral placeholder.
+function photoChain(t) {
+  const shots = [];
+  (t.reasons || []).forEach((r) => (r && Array.isArray(r.evidence) ? r.evidence : []).forEach((e) => e.shot && shots.push(e.shot)));
+  (t.evidence || []).forEach((e) => e && e.shot && shots.push(e.shot));
+  const chain = [];
+  if (t.photo) chain.push(t.photo.startsWith('/') || t.photo.startsWith('data:') ? t.photo : `/api/photo?u=${encodeURIComponent(t.photo)}`);
+  else if (t.url) chain.push(`/api/photo?u=${encodeURIComponent(t.url)}`);
+  if (shots[0]) chain.push(shotSrc(shots[0]));
+  chain.push(PHOTO_PLACEHOLDER);
+  return chain;
+}
+
+function choiceCard(run, t, i) {
+  const chain = photoChain(t);
+  let k = 0;
+  const img = h('img', { class: 'rc-photo', alt: t.title || '', src: chain[0], loading: 'lazy' });
+  img.onerror = () => { if (k < chain.length - 1) { k += 1; img.src = chain[k]; img.dataset.fallback = String(k); } };
+  const reasons = (t.reasons || []).slice(0, 3);
+  const first = reasons[0];
+  const why = first && typeof first === 'object' ? first.text : first;
+  const nEv = reasons.reduce((n, r) => n + (r && typeof r === 'object' && Array.isArray(r.evidence) ? r.evidence.length : 0), 0) + (t.evidence || []).length;
+  const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
+  const head = digits(t.price);   // the headline price is already big above: don't repeat it in the row
+  const glance = (Array.isArray(t.glance) ? t.glance : []).filter((g) => !(head && g.kind === 'money' && digits(g.value) === head));
+  const price = t.price != null && t.price !== '' ? (typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price) : '';
+  const cta = h('button', { class: 'btn rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
+  const card = h('article', { class: 'rcard', 'data-rank': i + 1 },
+    h('div', { class: 'rc-media' }, img, h('span', { class: 'rank-badge' }, i + 1)),
+    h('div', { class: 'rc-body' },
+      price && h('div', { class: 'price' }, price),
+      h('div', { class: 'rc-where' }, t.area && h('span', { class: 'area' }, t.area), h('h3', {}, t.title)),
+      glance.length > 0 && h('div', { class: 'glance', 'data-slot': 'glance' }, glance.map(glanceItem)),
+      !glance.length && factsShown(t).length > 0 && h('div', { class: 'facts' },
+        factsShown(t).map(([fk, v]) => h('span', { class: 'fact' }, humanKey(fk) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
+      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'), why),
+      reasons.length > 0 && h('details', { class: 'rc-evidence' },
+        h('summary', {}, `See the evidence (${nEv || reasons.length})`),
+        h('ul', { class: 'reasons' }, reasons.map((r, ri) => reasonItem(t, r, ri, run))),
+        (t.evidence || []).length > Math.min(3, reasons.length) && h('div', { class: 'evidence more' },
+          h('span', { class: 'ev-label' }, 'Also checked'),
+          t.evidence.slice(Math.min(3, reasons.length)).map((e) => evidenceChip(e, run)))),
+      h('div', { class: 'rc-actions' }, cta,
+        t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →'))));
+  card._cta = cta;
+  return card;
+}
+
+// After act.proposed: each pick's primary button opens its own action card (book-N pairs with pick N).
+function linkPicksToActs(run, actions) {
+  run.els.results.querySelectorAll('.rcard').forEach((card) => {
+    const n = card.dataset.rank;
+    const a = actions.find((x) => x.kind !== 'calendar' && String(x.id).endsWith('-' + n));
+    if (!a || !card._cta) return;
+    card._cta.dataset.act = a.id;
+    card._cta.textContent = String(a.title || 'Next steps').split(':')[0].trim();
+    card._cta.hidden = false;
+  });
+}
+
+function openAct(run, id) {
+  const c = run.acts && run.acts.get(id);
+  if (!c) return;
+  c.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  c.card.classList.remove('spotlight'); void c.card.offsetWidth; c.card.classList.add('spotlight');
+  setTimeout(() => c.card.querySelector('button')?.focus({ preventScroll: true }), 500);
+}
+
 function renderResults(run, d) {
   const top = d.top || [];
   const areas = d.areas || [];
@@ -916,19 +1015,7 @@ function renderResults(run, d) {
     h('div', { class: 'results-head' },
       h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, 'The ones that fit you')),
       h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
-    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => h('article', { class: 'rcard' },
-      h('span', { class: 'rank-badge' }, i + 1),
-      t.area && h('div', { class: 'area' }, t.area),
-      h('h3', {}, t.title),
-      t.price != null && t.price !== '' && h('div', { class: 'price' }, typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price),
-      factsShown(t).length > 0 && h('div', { class: 'facts' },
-        factsShown(t).map(([k, v]) => h('span', { class: 'fact' }, humanKey(k) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
-      h('div', { class: 'reasons-title' }, 'Why it fits you'),
-      h('ul', { class: 'reasons' }, (t.reasons || []).slice(0, 3).map((r, ri) => reasonItem(t, r, ri, run))),
-      (t.evidence || []).length > Math.min(3, (t.reasons || []).length) && h('div', { class: 'evidence more' },
-        h('span', { class: 'ev-label' }, 'Also checked'),
-        t.evidence.slice(Math.min(3, (t.reasons || []).length)).map((e) => evidenceChip(e, run))),
-      t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →')))),
+    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))),
     d.note && h('div', { class: 'synth-note' }, d.note),
     areas.length > 0 && h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
       h('table', {}, h('tbody', {}, areas.map((a) => h('tr', {},

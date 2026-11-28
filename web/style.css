@@ -415,3 +415,40 @@ a.ev-chip:hover { border-color: var(--accent); color: var(--accent); }
 .act-fields th { text-align: left; font-weight: 500; opacity: .7; padding: 2px 10px 2px 0; vertical-align: top; }
 .act-needs { display: flex; align-items: center; gap: 10px; padding: 12px; margin: 8px 0; border-radius: 10px; background: var(--bg-2, #f4efe8); font-size: 18px; font-weight: 600; }
 .map-wrap.has-map .map { height: 320px; border-radius: 12px; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--line, #e5ddd2); }
+
+/* ---- shortlist card: photo, price, glance row, one-line why, actions (restyle freely) ---- */
+.top3 { align-items: stretch; gap: 24px; }
+.rcard { padding: 0; gap: 0; overflow: hidden; border: 1px solid var(--line); }
+.rc-media { position: relative; aspect-ratio: 16 / 9; background: var(--bg-2); overflow: hidden; }
+.rc-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+.rcard:hover .rc-photo { transform: scale(1.03); }
+.rc-media::after { content: ""; position: absolute; inset: auto 0 0 0; height: 40%; background: linear-gradient(to top, rgba(43, 36, 32, .28), transparent); pointer-events: none; }
+.rcard .rank-badge { top: 14px; left: 14px; right: auto; width: 38px; height: 38px; background: rgba(255, 255, 255, .92); color: var(--accent); box-shadow: 0 4px 14px rgba(43, 36, 32, .18); backdrop-filter: blur(6px); z-index: 1; }
+.rcard:first-child .rank-badge { background: var(--accent); color: #fff; }
+.rc-body { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 22px; flex: 1; }
+.rc-body .price { font-size: 34px; line-height: 1; letter-spacing: -.01em; }
+.rc-where { display: flex; flex-direction: column; gap: 4px; }
+.rc-where .area { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); font-weight: 600; }
+.rc-where h3 { font-family: var(--sans); font-size: 15px; font-weight: 500; line-height: 1.4; color: var(--ink-2); padding: 0; margin: 0; }
+.glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.glance-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--bg); color: var(--ink); text-decoration: none; min-width: 0; }
+a.glance-item:hover { background: var(--accent-soft); }
+.g-icon { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--card); color: var(--accent); }
+.g-text { display: flex; flex-direction: column; min-width: 0; }
+.g-value { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-label { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glance-item.missing .g-value { color: var(--muted); font-weight: 500; font-style: italic; }
+.glance-item.missing .g-icon { color: var(--muted); }
+.rc-why { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink); }
+.rc-why .reasons-title { display: block; margin-bottom: 4px; }
+.rc-evidence summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); list-style: none; }
+.rc-evidence summary::-webkit-details-marker { display: none; }
+.rc-evidence summary::after { content: " ›"; display: inline-block; transition: transform .2s; }
+.rc-evidence[open] summary::after { transform: rotate(90deg); }
+.rc-evidence .reasons { margin-top: 10px; }
+.rc-actions { margin-top: auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--line); }
+.rc-actions .rc-cta { padding: 12px 20px; font-size: 15px; }
+.rcard .rc-actions .open { border: 0; padding: 0; color: var(--ink-2); }
+.act-card.spotlight { animation: spot 1.6s ease-out; }
+@keyframes spot { 0% { box-shadow: 0 0 0 0 rgba(200, 100, 59, .55); } 100% { box-shadow: 0 0 0 18px rgba(200, 100, 59, 0); } }
+@media (max-width: 1100px) { .glance { grid-template-columns: 1fr; } }
