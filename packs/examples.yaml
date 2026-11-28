@@ -1,0 +1,5 @@
+# Example goals on the start screen. The agent plans a journey for any goal; these just show the range.
+examples:
+  - "We're moving from London to Manchester with a baby on the way and need a family home."
+  - "We need our first family car, around £15,000, and don't know where to start."
+  - "I need padel shoes for wide feet."

@@ -35,7 +35,18 @@ def load_env_file(path: Path) -> list[str]:
 load_env_file(ROOT / ".env.local")
 WEB = ROOT / "web"
 HEARTBEAT = 15.0
-END_TYPES = {"run.done", "scout.done", "act.closed"}  # a stream closes after its run's last event
+END_TYPES = {"run.done", "scout.done", "act.closed", "plan.ready"}  # a stream closes after its run's last event
+
+
+def _ends(ev: dict, run: str) -> bool:
+    """A run with actions stays open past run.done until act.closed; a planned scout past scout.done until
+    plan.ready."""
+    t = ev["type"]
+    if t in ("act.closed", "plan.ready"):
+        return True
+    if t == "scout.done":
+        return run not in sessions.PLANNING_RUNS
+    return t in END_TYPES and not act.has(run)
 
 app = FastAPI(title="Gist")
 if WEB.is_dir():
@@ -100,6 +111,18 @@ def health():
             "recorded_shots": len(list(shots.DISK.glob("*.png"))) if shots.DISK.is_dir() else 0}
 
 
+@app.get("/api/examples")
+def examples():
+    """The example goals on the start screen."""
+    import yaml
+    p = ROOT / "packs" / "examples.yaml"
+    try:
+        data = yaml.safe_load(p.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    return [str(g) for g in (data.get("examples") or []) if str(g).strip()][:3]
+
+
 @app.get("/api/packs")
 def packs():
     first = os.environ.get("GIST_DEFAULT_PACK", "")  # the default pack leads, so the UI shows its example
@@ -114,12 +137,17 @@ async def new_session(body: NewSession):
         raise HTTPException(404, "no such pack")
     if not body.pack and not body.goal.strip():
         raise HTTPException(422, "give a goal or a pack")
-    pack = body.pack or await sessions.classify(body.goal, names)
     if body.mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
+    if not body.pack and body.mode == "live":
+        # the agent plans this journey: scout first, then a generated pack (plan.ready on the scout stream)
+        s = await sessions.create_planned(body.goal.strip())
+        return {"id": s.id, "pack": _pack_card(s.pack), "scout_run": s.scout_run, "planning": True,
+                "invitation": None, "progress": {"asked": 0, "total": 0}}
+    pack = body.pack or await sessions.classify(body.goal, names)   # a written pack: tests and the replay fallback
     s = await sessions.create(pack, body.goal.strip(), scout=bool(body.goal.strip()), replay=body.mode == "replay",
                               speed=body.speed or sessions.REPLAY_SPEED)
-    return {"id": s.id, "pack": _pack_card(s.pack), "scout_run": s.scout_run,
+    return {"id": s.id, "pack": _pack_card(s.pack), "scout_run": s.scout_run, "planning": False,
             # kept for the one-at-a-time flow
             "invitation": s.invitation, "progress": sessions.progress(s.pack, s.intent)}
 
@@ -186,7 +214,7 @@ async def stream(run: str, request: Request):
             for ev in events.read_events(run):
                 seen.add((ev["t"], ev["type"], json.dumps(ev["data"], sort_keys=True)))
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] == "act.closed" or (ev["type"] in END_TYPES and not act.has(run)):
+                if _ends(ev, run):
                     # a run with actions stays open past run.done until act.closed
                     return
             while True:
@@ -201,7 +229,7 @@ async def stream(run: str, request: Request):
                 if key in seen:
                     continue
                 yield f"data: {json.dumps(ev)}\n\n"
-                if ev["type"] == "act.closed" or (ev["type"] in END_TYPES and not act.has(run)):
+                if _ends(ev, run):
                     # a run with actions stays open past run.done until act.closed
                     return
         finally:

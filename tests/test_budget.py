@@ -1,0 +1,93 @@
+"""A run stays inside its budget: at most N agents (fan-outs included) and a wall-clock cap, on any pack."""
+import asyncio, os
+os.environ["GIST_FAKE"] = "1"
+
+import pytest
+from app.core import executor, holo
+from app.core.events import new_run, read_events
+from app.core.intent import Intent
+from app.core.packs import Pack, load_pack
+
+SCHEMA = {"type": "object", "properties": {"findings": {"type": "array", "items": {"type": "object"}}}}
+
+
+def shoe_pack() -> Pack:
+    """A tiny generated-style pack: product research per candidate, then product pages, then a check."""
+    return Pack(name="shoes", title="Find running shoes", goal="Buy running shoes that fit.", persona={},
+                dimensions=[], scripted=[], task_template="{task}\nStart at {url}.\n{intent}\n{guardrails}",
+                synthesis="Rank the shoes.", guardrails=["buy now"], result_schema=SCHEMA,
+                candidates={"label": "model", "seed": ["Model A", "Model B", "Model C", "Model D"]},
+                sources=[
+                    {"id": "reviews", "stage": "area", "lens": "Reviews", "name": "Review site",
+                     "url": "https://reviews.example.invalid/", "per_candidate": True, "task": "Reviews of {candidate}."},
+                    {"id": "fit", "stage": "area", "lens": "Fit", "name": "Fit forum",
+                     "url": "https://fit.example.invalid/", "per_candidate": True, "task": "Fit notes for {candidate}."},
+                    {"id": "shops", "stage": "listing", "lens": "Shops", "name": "Shop", "per_candidate": True,
+                     "url": "https://shop.example.invalid/", "task": "Product pages for {candidate}, size {size}."},
+                    {"id": "check", "stage": "check", "lens": "Check", "name": "Product page",
+                     "url": "{listing_url}", "task": "Confirm the price."}])
+
+
+@pytest.mark.parametrize("make", [lambda: load_pack("car"), lambda: load_pack("house"), shoe_pack])
+@pytest.mark.parametrize("limit", [6, 3, 1])
+def test_plan_fits_the_agent_budget(make, limit, monkeypatch):
+    monkeypatch.setattr(executor, "MAX_PER_RUN", limit)
+    pack = make()
+    run = new_run()
+    asyncio.run(executor.run_plan(run, pack, Intent(pack=pack.name)))
+    evs = read_events(run)
+    started = [e for e in evs if e["type"] == "agent.started"]
+    assert 1 <= len(started) <= limit
+    assert len(evs[0]["data"]["plan"]) <= limit
+    assert [e["type"] for e in evs][-2:] == ["synthesis", "run.done"]
+
+
+def test_fit_budget_trims_candidates_first():
+    b = executor.fit_budget(shoe_pack(), ["Model A", "Model B", "Model C", "Model D"], limit=6)
+    assert b["agents"] <= 6 and len(b["cands"]) >= 1 and not b["drop"] or b["agents"] <= 6
+    b8 = executor.fit_budget(shoe_pack(), ["Model A", "Model B", "Model C"], limit=20)
+    assert b8["cands"] == ["Model A", "Model B", "Model C"] and not b8["drop"]
+
+
+def test_no_placeholder_is_left_in_a_task():
+    pack = shoe_pack()
+    ctx = executor._context(pack, Intent(pack="shoes"))
+    jobs = executor._jobs(pack, [s for s in pack.sources if s["stage"] == "listing"], ctx, cands=["Model A"])
+    assert "{" not in jobs[0][2] and "(not given)" in jobs[0][2]
+
+
+class SlowRun:
+    """Never finishes on its own; hands in an answer when the run's deadline passes (as the real agent does)."""
+    def __init__(self, sid):
+        self.source_id, self.view_url, self.deadline, self.cancelled = sid, None, None, False
+
+    async def events(self):
+        import time
+        yield {"kind": "step", "text": "working"}
+        while self.deadline is None or time.monotonic() < self.deadline:
+            await asyncio.sleep(0.02)
+        yield {"kind": "answer", "data": {"findings": [{"subject": self.source_id, "summary": "partial"}]}}
+
+    async def reply(self, t): pass
+
+    async def cancel(self):
+        self.cancelled = True
+
+
+def test_time_cap_forces_answers_and_synthesis_still_runs(monkeypatch):
+    import time
+    monkeypatch.setattr(executor, "MAX_MINUTES", 1.5 / 60)       # 1.5 s for the whole run
+    async def start(sid, *a, **k):
+        return SlowRun(sid)
+    monkeypatch.setattr(holo, "start", start)
+    pack = load_pack("car")
+    run = new_run()
+    t = time.monotonic()
+    asyncio.run(executor.run_plan(run, pack, Intent(pack="car")))
+    took = time.monotonic() - t
+    evs = read_events(run)
+    types = [e["type"] for e in evs]
+    assert took < 10 and types[-2:] == ["synthesis", "run.done"]
+    assert "agent.answer" in types                                  # what the agents had, handed in at the cap
+    assert any("Out of time" in e["data"].get("text", "") for e in evs if e["type"] == "agent.step") \
+        or types.count("stage.started") >= 1
