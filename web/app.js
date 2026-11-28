@@ -1262,7 +1262,14 @@ function onEvent(run, ev) {
       if (run.recorded) run.els.checkpoints.querySelectorAll('[data-state=open]').forEach((c) => answerCheckpoint(run, c.dataset.source, null));
       activateStage(run, d.stage); break;
     case 'agent.started': {
-      if (run.acts && run.acts.has(d.source)) { actStep(run, d.source, 'Agent started'); break; }
+      if (run.acts && run.acts.has(d.source)) {
+        actStep(run, d.source, 'Agent started');
+        const c = run.acts.get(d.source);           // the live view shows your details being typed: hidden in privacy mode
+        if (d.view_url && !PRIVACY && c.kind !== 'calendar' && /^https:\/\//.test(d.view_url) && !c.card.querySelector('.ac-live')) {
+          c.card.querySelector('.act-top').append(h('a', { class: 'ac-live', href: d.view_url, target: '_blank', rel: 'noopener' }, 'Watch live on H Company ↗'));
+        }
+        break;
+      }
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
       activateStage(run, a.st.name);
