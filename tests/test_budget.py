@@ -149,3 +149,33 @@ def test_record_run_saves_scrubbed_files_and_never_commits(monkeypatch, tmp_path
         if p.name != "i.json":
             t = p.read_text()
             assert "leak.check@example.invalid" not in t and "Leaky Testperson" not in t
+
+
+@pytest.mark.parametrize("make", [lambda: load_pack("car"), shoe_pack])
+def test_a_slow_first_stage_is_cut_so_the_listing_stage_always_runs(make, monkeypatch):
+    """Real runs (car, padel): a 283 s research agent used the whole budget and the listings never started."""
+    import time
+    from app.core.fakes import FakeAgentRun
+    pack = make()
+    first = executor._stage_order(pack)[0]
+    stage_of = {s["id"]: s.get("stage") for s in pack.sources}
+    monkeypatch.setattr(executor, "MAX_MINUTES", 4.0 / 60)       # a 4 s run: first stage cut at ~2.2 s
+    monkeypatch.setattr(executor, "FORCE_GRACE", 1.0)
+
+    async def start(sid, agent, task, schema, max_seconds=0, start_url=None, pack=None, **k):
+        base = next((i for i in stage_of if sid == i or sid.startswith(i + "-")), sid)
+        return SlowRun(sid) if stage_of.get(base) == first else FakeAgentRun(sid, task, schema)
+    monkeypatch.setattr(holo, "start", start)
+    run = new_run()
+    t = time.time()
+    asyncio.run(executor.run_plan(run, pack, Intent(pack=pack.name)))
+    evs = read_events(run)
+    starts = {e["data"]["stage"]: e["t"] - t for e in evs if e["type"] == "stage.started"}
+    assert "listing" in starts, [e["type"] for e in evs]
+    assert 1.5 < starts["listing"] < 3.5                        # cut near 55 % of 4 s, not at the end
+    listing_ids = [p["source"] for p in evs[0]["data"]["plan"] if p["stage"] == "listing"]
+    answered = {e["data"]["source"] for e in evs if e["type"] == "agent.answer"}
+    assert set(listing_ids) & answered                           # the listing agents ran and answered
+    firsts = [p["source"] for p in evs[0]["data"]["plan"] if p["stage"] == first]
+    assert set(firsts) & answered                                # the slow lens handed in what it had
+    assert [e["type"] for e in evs][-1] == "run.done"
