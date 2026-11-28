@@ -1,0 +1,88 @@
+import asyncio, os
+
+os.environ.setdefault("GIST_FAKE", "1")
+
+from app.core import planner
+from app.core.packs import Pack, WIDGETS
+
+
+def _draft():
+    return {
+        "title": "Find running shoes", "goal": "Running shoes for a half marathon", "role": "a runner",
+        "persona": {"situation": "You need shoes.", "opening": "I need running shoes", "city": ""},
+        "dimensions": [
+            {"id": "budget", "label": "Budget", "kind": "number", "hint": "slider", "unit": "£", "min": 50,
+             "max": 200, "default": 130, "prompt": "Top budget?", "why": "We search under it."},
+            {"id": "width", "label": "Fit", "kind": "choice", "hint": "this_or_that", "options": ["Wide", "Standard"],
+             "prompt": "Wide?", "why": "Fit first."},
+            {"id": "priorities", "label": "Priorities", "kind": "rank", "hint": "rank",
+             "options": ["Cushioning", "Weight", "Price", "Durability"], "prompt": "Order these", "why": "Ties."},
+            {"id": "deal_breakers", "label": "Hard nos", "kind": "text", "hint": "toggle_set",
+             "options": ["No returns", "Under 4 stars"], "prompt": "Hard nos?", "why": "Filtered."}],
+        "candidates": {"label": "model", "seed": ["Shoe A", "Shoe B", "Shoe C"]},
+        "sources": [
+            {"id": "scout", "stage": "scout", "lens": "First look", "name": "Search", "url": "https://www.bing.com/",
+             "task": "Popular shoes for {goal}"},
+            {"id": "reviews", "stage": "area", "lens": "Reviews", "name": "Reviews site",
+             "url": "https://www.runrepeat.com/", "per_candidate": True, "task": "Review verdict for {candidate}"},
+            {"id": "fit", "stage": "area", "lens": "Fit", "name": "Fit guide", "url": "https://www.example.co.uk/",
+             "per_candidate": True, "task": "Is {candidate} available in wide for {width}?"},
+            {"id": "shop", "stage": "listing", "lens": "Buy", "name": "Shop", "url": "https://www.sportsshoes.com/",
+             "task": "Find {areas} under {budget}"},
+            {"id": "check", "stage": "check", "lens": "Check", "name": "Listing", "url": "{listing_url}",
+             "task": "Confirm size and price"}],
+        "synthesis": "Deal-breakers first.", "guardrails": ["place an order"],
+        "glance": [{"key": "price", "label": "Price", "from": "listing", "kind": "money"},
+                   {"key": "rating", "label": "Rating", "from": "area", "lens": "Reviews", "kind": "rating"},
+                   {"key": "bad", "label": "Bad", "from": "area", "lens": "Nope", "kind": "text"}],
+        "act": {"calendar": False, "action_title": "Add to basket: {title}",
+                "action_task": "Open {url}, choose the size and add to basket.", "message": "n/a"}}
+
+
+def test_build_valid_plan_within_budget():
+    pack, errs = planner.build(_draft(), "I need running shoes", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and isinstance(pack, Pack)
+    assert 4 <= len(pack.dimensions) <= 7 and len(pack.scripted) == len(pack.dimensions)
+    assert all(q["widget"] in WIDGETS for q in pack.scripted)
+    assert planner._agent_count(pack.sources) <= 6
+    assert all(s["max_seconds"] <= 240 for s in pack.sources)
+    assert pack.persona["name"] == "you" and "place an order" in pack.guardrails
+    assert any("personal details" in g for g in pack.guardrails)            # generic guardrails always added
+    assert [g["key"] for g in pack.glance] == ["price", "rating"]              # glance with an unknown lens dropped
+    assert "stop" in pack.act["actions"][-1]["task"].lower()                  # the act step always stops first
+    assert pack.scripted[0]["default"] == 130
+
+
+def test_build_reports_errors():
+    d = _draft()
+    d["sources"][1]["url"] = "http://insecure.example"
+    d["sources"][3]["task"] = "Find {mystery}"
+    d["dimensions"] = d["dimensions"][:2]
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("https" in e for e in errs) and any("mystery" in e for e in errs)
+    assert any("4-7 dimensions" in e for e in errs)
+
+
+def test_plan_journey_retries_then_falls_back(monkeypatch):
+    calls = []
+
+    async def bad(system, user, schema, **k):
+        calls.append(user)
+        return {"dimensions": []}
+    monkeypatch.setattr(planner, "call_model", bad)
+    p = asyncio.run(planner.plan_journey("We need our first family car, around £15k"))
+    assert len(calls) == 2 and "problems" in calls[1]
+    assert p.name == "car"                                                     # nearest example pack
+
+
+def test_plan_journey_uses_model_and_scout(monkeypatch):
+    async def good(system, user, schema, **k):
+        return _draft()
+    monkeypatch.setattr(planner, "call_model", good)
+    p = asyncio.run(planner.plan_journey("I need running shoes", scout={"candidates": ["X1", "X2"]}))
+    assert p.title == "Find running shoes" and p.candidates["seed"] == ["X1", "X2"]
+
+
+def test_fakes_fall_back_to_generic_for_unknown_goal():
+    p = asyncio.run(planner.plan_journey("Plan a birthday party for twelve children"))
+    assert isinstance(p, Pack) and p.sources and p.scripted
