@@ -58,7 +58,7 @@ def test_scout_cap_is_passed_only_when_close(monkeypatch):
         s = sessions.Session(id="t", pack=sessions.scout_pack(goal), intent=sessions.Intent(pack="plan"), goal=goal)
         s.scout_run = sessions.events.new_run()
         asyncio.run(sessions._scout_and_plan(s, goal))
-    assert caps == [sessions.SCOUT_FAST_CAP, None] and sessions.SCOUT_FAST_CAP == 15.0
+    assert caps == [sessions.SCOUT_FAST_CAP, None] and sessions.SCOUT_FAST_CAP == 5.0
     monkeypatch.setenv("GIST_RECIPE_FASTPATH", "0")
     caps.clear()
     s = sessions.Session(id="t", pack=sessions.scout_pack("x"), intent=sessions.Intent(pack="plan"), goal="x")
