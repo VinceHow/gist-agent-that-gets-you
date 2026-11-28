@@ -140,3 +140,29 @@ def test_new_widgets_get_their_params():
     band = next(q for q in pack.scripted if q["dimension"] == "budget")
     assert band["widget"] == "budget_band" and band["min"] == 50 and band["max"] == 200 and band["default"] == 130
     assert next(q for q in pack.scripted if q["dimension"] == "priorities")["total"] == 100
+
+
+def test_every_used_question_has_a_default():
+    d = _draft()
+    d["dimensions"].append({"id": "court", "label": "Where you play", "kind": "place", "hint": "map_pin",
+                            "prompt": "Where do you play?", "why": "Shops near you."})
+    d["sources"][3]["task"] = "Find {areas} under {budget} near {court}"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("court" in e and "default" in e for e in errs)     # no city to fall back on
+    d["persona"]["city"] = "Bath"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.persona["defaults"]["court"] == "Bath city centre"
+    assert next(q for q in pack.scripted if q["dimension"] == "court")["default"] == "Bath city centre"
+    shop = next(s for s in pack.sources if s["stage"] == "listing")
+    assert "If where you play is not given, use Bath city centre." in shop["task"]
+    assert pack.persona["defaults"]["budget"] == 130
+
+
+def test_defaults_for_lists_and_units():
+    d = _draft()
+    d["dimensions"][3]["default"] = "No returns"                     # a model default for a hard-no list
+    d["sources"][3]["task"] = "Find {areas} under £{budget}, avoiding {deal_breakers}"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.persona["defaults"]["deal_breakers"] == "none"
+    assert pack.persona["defaults"]["priorities"] == ["Cushioning", "Weight", "Price", "Durability"]
+    assert "£{budget}" not in next(s for s in pack.sources if s["stage"] == "listing")["task"]
