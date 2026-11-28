@@ -2,11 +2,12 @@
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
 const qs = new URLSearchParams(location.search);
-// Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
-// ?scout=replay does the same for the scout. Everything else, including the actions, stays live.
-const RESEARCH_MODE = qs.get('research') === 'replay' ? 'replay' : 'live';
-const SCOUT_MODE = qs.get('scout') === 'replay' ? 'replay' : 'live';
+// Stage switches. ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
+// ?scout=replay does the same for the scout; ?replay=1 replays both. The actions always stay live.
 const SPEED = Number(qs.get('speed')) || 8;
+const REPLAY_BODY = { mode: 'replay', speed: SPEED };
+const RESEARCH_MODE = (qs.has('replay') || qs.get('research') === 'replay') ? 'replay' : 'live';
+const SCOUT_MODE = (qs.has('replay') || qs.get('scout') === 'replay') ? 'replay' : 'live';
 const MOCK = qs.has('mock');
 let mock = null;
 const $app = document.getElementById('app');
@@ -33,7 +34,7 @@ const COMPONENTS = {
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
   acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
-  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent',
+  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent', 'act-fields': 'act-fields',
   safe: 'safety-note', timer: 'run-timer',
 };
 function h(tag, attrs = {}, ...kids) {
@@ -183,8 +184,7 @@ async function startSession(goal) {
   try {
     const body = { goal };
     if (state.pack) body.pack = state.pack.name;
-    if (SCOUT_MODE === 'replay') Object.assign(body, { mode: 'replay', speed: SPEED });
-    const s = await api('POST', '/api/session', body);
+    const s = await api('POST', '/api/session', { ...body, ...(SCOUT_MODE === 'replay' ? REPLAY_BODY : {}) });
     state.session = s.id;
     state.goal = goal;
     if (s.pack) state.pack = { ...(state.pack || {}), ...s.pack };
@@ -458,8 +458,7 @@ async function sendGo() {
   const edits = collectEdits();
   try {
     const goBody = Object.keys(edits).length ? { edits } : {};
-    if (RESEARCH_MODE === 'replay') Object.assign(goBody, { mode: 'replay', speed: SPEED });
-    const r = await api('POST', `/api/session/${state.session}/go`, goBody);
+    const r = await api('POST', `/api/session/${state.session}/go`, { ...goBody, ...(RESEARCH_MODE === 'replay' ? REPLAY_BODY : {}) });
     startRunView(r.run, false);
   } catch (e) { toast('Could not start the agents.'); }
 }
@@ -502,11 +501,11 @@ function startRunView(runId, isReplay) {
   setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
 }
 
-function markRecorded(run) {
+function markRecorded(run, speed) {
   if (run.recordedShown) return;
   run.recordedShown = true;
   run.els.modePill.className = 'pill recorded';
-  run.els.modePill.textContent = 'Recorded earlier today';
+  run.els.modePill.textContent = 'Recorded earlier today' + (speed && speed > 1 ? `, ×${speed}` : '');
 }
 
 function ensureStage(run, name) {
@@ -608,7 +607,7 @@ function onEvent(run, ev) {
   const d = ev.data || {};
   switch (ev.type) {
     case 'run.started': {
-      if (d.recorded) markRecorded(run);
+      if (d.recorded) markRecorded(run, d.speed);
       if ((d.plan || []).length) run.planned = true;
       (d.plan || []).forEach((p) => ensureAgent(run, p.source, p));
       break;
@@ -643,6 +642,12 @@ function onEvent(run, ev) {
       break;
     }
     case 'agent.ask': {
+      if (run.acts && run.acts.has(d.source)) {
+        const c = run.acts.get(d.source);
+        actStep(run, d.source, 'Waiting for you: ' + (d.question || ''));
+        showCheckpoint(run, { source: d.source, info: { lens: c.title || d.source }, status: 'asking' }, d);
+        break;
+      }
       const a = agentFor(run, d.source);
       if (!a) { showCheckpoint(run, { source: d.source, info: { lens: humanKey(d.source) }, status: 'asking' }, d); break; }
       setStatus(run, a, 'asking');
@@ -923,9 +928,12 @@ function actReady(run, d) {
   c.body.querySelector('.act-ready')?.remove();
   const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
   const img = h('img', { class: 'act-shot', alt: 'The filled form', src: d.shot ? fresh() : null, hidden: !d.shot });
-  c.body.append(h('div', { class: 'act-ready' }, img, d.summary && h('div', { class: 'act-summary' }, d.summary)));
+  const fields = d.fields && typeof d.fields === 'object' ? Object.entries(d.fields) : [];
+  c.body.append(h('div', { class: 'act-ready' }, img,
+    fields.length > 0 && h('dl', { class: 'act-fields' }, fields.flatMap(([k, v]) => [h('dt', {}, humanKey(k)), h('dd', {}, String(v))])),
+    d.summary && h('div', { class: 'act-summary' }, d.summary)));
   if (d.shot && !d.shot.startsWith('data:')) c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000);
-  setButtons(run, c, [['Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
+  setButtons(run, c, [[d.button ? `Send (Holo will press “${d.button}”)` : 'Send', 'send', 'primary big'], ['Don’t send', 'decline', 'ghost']]);
 }
 
 function actSent(run, d) {
