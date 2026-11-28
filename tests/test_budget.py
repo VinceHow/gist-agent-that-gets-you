@@ -127,3 +127,25 @@ def test_check_runs_on_the_final_picks_and_refreshes_them(monkeypatch):
     assert len([e for e in evs if e["type"] == "agent.started"]) <= executor.MAX_PER_RUN
     types = [e["type"] for e in evs]
     assert types.index("synthesis") < types.index("agent.started", types.index("synthesis"))
+
+
+def test_record_run_saves_scrubbed_files_and_never_commits(monkeypatch, tmp_path):
+    import importlib.util, json, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("record_run", root / "scripts" / "record_run.py")
+    rr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rr)
+    assert "git" not in (root / "scripts" / "record_run.py").read_text().replace("digit", "")
+    monkeypatch.setenv("GIST_CONTACT_EMAIL", "leak.check@example.invalid")
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Leaky Testperson")
+    monkeypatch.setattr(rr, "REC", tmp_path)
+    intent = tmp_path / "i.json"
+    intent.write_text(json.dumps({"pack": "car", "notes": "write to leak.check@example.invalid, Leaky Testperson"}))
+    asyncio.run(rr.main(type("A", (), {"intent": str(intent), "goal": "a car", "reply": "first", "dry": False})()))
+    saved = list(tmp_path.rglob("*.json*"))
+    assert len(saved) >= 3
+    for p in saved:
+        if p.name != "i.json":
+            t = p.read_text()
+            assert "leak.check@example.invalid" not in t and "Leaky Testperson" not in t
