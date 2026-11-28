@@ -55,6 +55,7 @@ They stop before any of that and ask you.
 | What | Licence |
 |---|---|
 | [H Company](https://hcompany.ai) computer-use agents, via `hai-agents` | MIT |
+| [Cognee](https://www.cognee.ai) memory, via its REST API (`app/memory.py`): Gist remembers your preferences between journeys | Apache-2.0 |
 | [FastAPI](https://fastapi.tiangolo.com) | MIT |
 | [Uvicorn](https://www.uvicorn.org) | BSD-3-Clause |
 | [Pydantic](https://docs.pydantic.dev) | MIT |

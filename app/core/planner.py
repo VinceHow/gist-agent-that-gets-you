@@ -70,6 +70,8 @@ From their goal, write the whole journey as JSON:
   candidate at a time; exactly 1 stage listing source on a real marketplace that finds actual items to buy;
   optionally 1 stage check source with url "{listing_url}" that opens a listing and verifies it.
   The listing source runs once per best candidate: its task searches {candidate} (one at a time).
+  If a dimension is a place they travel to, one area lens MUST measure travel time from {candidate} to it
+  (per_candidate, e.g. on Google Maps, using that dimension's id in braces).
   Each task is concrete and short and uses placeholders: {candidates} (all candidates), {candidate} (one, for
   per_candidate), {areas} (the best candidates after research), {city}, and any dimension id in braces.
   The scout runs BEFORE any answers, so a scout task may use only {goal} and {city}.
@@ -331,6 +333,21 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         errs.append(f"need 1-4 research (area) sources, got {len(by['area'])}")
     if len(by["listing"]) != 1:
         errs.append(f"need exactly 1 listing source, got {len(by['listing'])}")
+    # A place they travel to (work, a club, a station...) means travel time matters: one research lens must measure it
+    # from each candidate. It goes first, so a tight agent budget trims other fan-outs before this one.
+    for d in [d for d in dims if d.kind == "place"]:
+        travel = [x for x in by["area"] if "{" + d.id + "}" in x["task"]]
+        if not travel:
+            errs.append(f"dimension {d.id} is a place they travel to: add a stage area source, per_candidate, that "
+                        f"measures travel time from {{candidate}} to {{{d.id}}} (e.g. on https://www.google.com/maps)")
+            continue
+        t = travel[0]
+        if not t.get("per_candidate"):
+            t["per_candidate"] = True
+            t["task"] = t["task"].replace("{candidates}", "{candidate}")
+            if "{candidate}" not in t["task"]:
+                t["task"] += " Candidate: {candidate}."
+        by["area"] = [t] + [x for x in by["area"] if x is not t]
     sources = by["scout"][:2] + by["area"][:4] + by["listing"][:1] + by["check"][:1]
     sources = _fit_budget(sources, int(budget.get("max_agents", 6)))
 

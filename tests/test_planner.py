@@ -147,6 +147,7 @@ def test_every_used_question_has_a_default():
     d["dimensions"].append({"id": "court", "label": "Where you play", "kind": "place", "hint": "map_pin",
                             "prompt": "Where do you play?", "why": "Shops near you."})
     d["sources"][3]["task"] = "Find {areas} under {budget} near {court}"
+    d["sources"][2]["task"] = "Travel time from {candidate} to {court}"
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert pack is None and any("court" in e and "default" in e for e in errs)     # no city to fall back on
     d["persona"]["city"] = "Bath"
@@ -219,3 +220,23 @@ def test_glance_free_text_area_fact():
     from app.core import glance
     assert glance._read({"key": "reliability", "kind": "text"}, "Ok. reliability: Above average; boot 500l") == \
         "Above average"
+
+def test_a_place_they_travel_to_needs_a_travel_lens():
+    d = _draft()
+    d["persona"]["city"] = "Bath"
+    d["dimensions"].append({"id": "club", "label": "Your club", "kind": "place", "hint": "map_pin",
+                            "prompt": "Where do you play?", "why": "Travel matters.", "default": "Bath Padel Club"})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("travel time" in e and "{club}" in e for e in errs)
+    d["sources"][2]["task"] = "Public transport time from each of {candidates} to {club}"
+    d["sources"][2]["per_candidate"] = False
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
+    travel = next(s for s in pack.sources if "{club}" in s["task"])
+    assert travel.get("per_candidate") and "{candidate}" in travel["task"]
+    assert [s for s in pack.sources if s["stage"] == "area"][0] is travel        # kept first, trimmed last
+
+
+def test_no_place_no_travel_lens_needed():
+    pack, errs = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
