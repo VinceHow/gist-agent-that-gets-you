@@ -258,7 +258,7 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                     log_event(run_id, "agent.ask", {"source": src_id, "question": ev.get("question", ""),
                                                     "options": ev.get("options", [])})
                 elif k == "answer":
-                    data = ev.get("data") or {}
+                    data = clean_answer(ev.get("data"))
                     shots = list(getattr(run, "shots", []) or [])[-3:]
                     if shots:
                         for f in data.get("findings") or []:
@@ -278,6 +278,56 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                 stats["holo_steps"] += real_steps
 
 
+def _plain(v):
+    """A fact value as something a card can show: scalars stay, lists and objects become short text, None goes."""
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if isinstance(v, dict):
+        parts = [str(_plain(x)) for x in v.values() if _plain(x) not in (None, "")]
+        return " ".join(parts) or None
+    if isinstance(v, (list, tuple)):
+        parts = [str(_plain(x)) for x in v if _plain(x) not in (None, "")]
+        return ", ".join(parts) or None
+    return str(v)
+
+
+def clean_answer(data) -> dict:
+    """Whatever an agent handed in, as {findings: [dict, ...], ...}: prose, a bare list, null fields, facts that
+    aren't an object. One odd answer must never stop the run or show 'None' on a card."""
+    if isinstance(data, str):
+        data = holo.parse_answer(data)
+    elif isinstance(data, list):
+        data = {"findings": data}
+    elif not isinstance(data, dict):
+        data = {}
+    data = {k: v for k, v in data.items() if v is not None}
+    rows = data.get("findings")
+    if isinstance(rows, (str, dict)):
+        rows = [rows]
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, str) and r.strip():
+            r = {"subject": "", "summary": r.strip()}
+        if not isinstance(r, dict):
+            continue
+        r = {k: v for k, v in r.items() if v is not None}
+        for k in ("subject", "summary", "url"):
+            if k in r and not isinstance(r[k], str):
+                r[k] = str(_plain(r[k]) or "")
+        facts = r.get("facts")
+        if isinstance(facts, dict):
+            r["facts"] = {str(k): _plain(v) for k, v in facts.items() if _plain(v) is not None}
+        elif "facts" in r:
+            extra = str(_plain(facts) or "").strip()
+            r.pop("facts")
+            if extra:
+                r["summary"] = (r.get("summary", "") + " " + extra).strip()
+        if r.get("subject") or r.get("summary") or r.get("facts"):
+            out.append(r)
+    data["findings"] = out
+    return data
+
+
 _meta: dict[str, dict] = {}     # source id -> {lens, name}
 _log = logging.getLogger("gist.executor")
 
@@ -289,6 +339,10 @@ _PLAIN = [
     (re.compile(r"time is up|ran out of time", re.I), "Ran out of time on {site}; using what the others found."),
     (re.compile(r"no free agent", re.I), "No agent was free in time for {site}; carrying on with the other sites."),
     (re.compile(r"without an answer", re.I), "{site} didn't give a clear answer; carrying on with the other sites."),
+    (re.compile(r"\blog ?in\b|\bsign ?in\b|\b401\b|unauthori[sz]ed|account required", re.I),
+     "{site} wants a login, so we left it; carrying on with the other sites."),
+    (re.compile(r"\b403\b|\b429\b|\bblocked\b|captcha|cloudflare|access denied|forbidden|\bbots?\b", re.I),
+     "{site} turned our agent away; carrying on with the other sites."),
 ]
 
 
@@ -447,6 +501,80 @@ def _add_glance(pack, synth: dict, results: dict) -> dict:
     return synth
 
 
+_REQ_STOP = {"your", "the", "and", "for", "with", "available", "have", "has", "yes", "not", "any", "its", "this",
+             "that", "what", "fits", "fit", "need", "needs", "must"}
+
+
+def _req_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]{3,}", str(text).lower()) if w not in _REQ_STOP}
+
+
+def enforce_brief(pack, intent, synth: dict) -> dict:
+    """A pick whose own key facts say it misses something they asked for exactly (a size, a fit, a must-have)
+    leaves the shortlist and is listed with the reason. With fewer than three left, the headline says so."""
+    try:
+        from app.core.engine import requirements, derive
+        derive(pack, intent)
+        reqs = [f"{label} {value}" for label, value in requirements(pack, intent)]
+    except Exception:
+        reqs = []
+    for d in pack.dimensions:
+        reqs += [str(m) for m in intent.values.get(f"{d.id}_musts") or []]
+    words = [_req_words(r) for r in reqs]
+    top, failed = [], []
+    for t in synth.get("top") or []:
+        miss = None
+        for g in (t.get("glance") or []) if isinstance(t, dict) else []:
+            v = g.get("value")
+            no = v is False or (isinstance(v, str) and v.strip().lower() in ("no", "false", "not available"))
+            if g.get("kind") == "yesno" and no and any(w & _req_words(f"{g.get('label', '')} {g.get('key', '')}")
+                                                       for w in words if w):
+                miss = f"{g.get('label') or g.get('key')}: No"
+                break
+        if miss:
+            failed.append({"title": t.get("title", ""), "url": t.get("url", ""), "why": miss, "close": True})
+        else:
+            top.append(t)
+    if failed:
+        synth["top"] = top
+        synth["ruled_out"] = failed + [r for r in synth.get("ruled_out") or [] if isinstance(r, dict)]
+    others = [r for r in synth.get("ruled_out") or [] if isinstance(r, dict)]
+    n = len(synth.get("top") or [])
+    if others and n == 0:
+        synth["headline"] = "Nothing fits everything you asked for yet; the closest ones are below, with what each misses."
+    elif others and n < 3:
+        synth["headline"] = (f"Only {'one fits' if n == 1 else 'two fit'} everything you asked for; "
+                             f"here's why the others didn't.")
+    return synth
+
+
+PHOTO_CHECK_SECONDS = 6
+CHECK_PHOTOS = os.environ.get("GIST_FAKE") != "1"      # fakes never touch the network
+
+
+async def check_photos(synth: dict) -> dict:
+    """Keep a pick's photo only if it loads as an image; otherwise the card falls back to the agent's own
+    screenshot of that page, else the no-photo card. Never an image nobody checked."""
+    picks = [t for t in synth.get("top") or [] if isinstance(t, dict)]
+    urls = {u for t in picks for u in (t.get("photo"), (t.get("facts") or {}).get("photo")) if isinstance(u, str) and u}
+    if not urls or not CHECK_PHOTOS:
+        return synth
+    try:
+        from app import photos
+        ok = await asyncio.wait_for(asyncio.gather(*[photos.verify(u) for u in urls], return_exceptions=True),
+                                    PHOTO_CHECK_SECONDS + 1)
+        good = {u for u, r in zip(urls, ok) if r is True}
+    except Exception:
+        good = set()
+    for t in picks:
+        if t.get("photo") not in good:
+            t.pop("photo", None)
+        facts = t.get("facts")
+        if isinstance(facts, dict) and facts.get("photo") and facts["photo"] not in good:
+            facts.pop("photo", None)
+    return synth
+
+
 async def _propose(pack, intent, results) -> dict | None:
     """The shared synthesis helper, when present: evidence-checked picks with reasons tied to the brief."""
     try:
@@ -458,7 +586,14 @@ async def _propose(pack, intent, results) -> dict | None:
         out = await propose(pack, intent, found)
     except Exception:
         return None
-    return out if isinstance(out, dict) and out.get("top") else None
+    if not isinstance(out, dict) or not isinstance(out.get("top"), list):
+        return None
+    # An empty shortlist from the checked ranking is the honest answer when the plan searched a marketplace
+    # (nothing found there, or nothing passed the brief). A research-only plan (a route, advice) ranks its research
+    # instead, in the summariser, which never runs on an empty pool.
+    if not out["top"] and not any(s.get("stage") == "listing" for s in pack.sources):
+        return None
+    return out
 
 
 async def _synthesise(pack, intent_txt, results, areas, listings, intent=None) -> dict:
@@ -473,6 +608,9 @@ async def _synthesise(pack, intent_txt, results, areas, listings, intent=None) -
                                      for e in r.get("evidence") or []][:5]
             return out
     pool = _evidence_pool(results)
+    if not pool and not listings:          # nothing came back: no picks, never invented ones
+        return {"top": [], "areas": areas, "note": "",
+                "headline": "The sites didn't give us anything we could use this time, so there are no picks yet."}
     try:
         out = await call_model(
             "You turn many agents' findings into a short decision. " + pack.synthesis +
@@ -669,7 +807,8 @@ async def run_plan(run_id: str, pack, intent) -> None:
                             wait=min(CHECKIN_WAIT, max(5.0, (deadline - time.monotonic()) * 0.25)))   # next stage
 
     log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
-    synth = _add_glance(pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)
+    synth = await check_photos(enforce_brief(pack, intent, _add_glance(
+        pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)))
     log_event(run_id, "synthesis", synth)
     picks = [t for t in synth.get("top") or [] if isinstance(t, dict) and str(t.get("url", "")).startswith("http")]
     picks = picks[:min(budget["check"], max(0, MAX_PER_RUN - stats["agents"]))]
@@ -683,7 +822,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
         await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, sem, stats, results, deadline=end)
                                for sid, s, task, url in jobs])
         if any(j[0] in results for j in jobs):     # the same picks, now with what their own pages say
-            synth = _add_glance(pack, synth, results)
+            synth = await check_photos(enforce_brief(pack, intent, _add_glance(pack, synth, results)))
             synth["checked"] = [j[0] for j in jobs if j[0] in results]
             log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
@@ -744,8 +883,8 @@ async def resynthesise(pack, intent, recorded: list[dict]) -> tuple[dict, dict]:
     for ev in recorded:
         if ev["type"] == "agent.started" and ev["data"].get("candidate"):
             _meta.setdefault(ev["data"]["source"], {})["candidate"] = ev["data"]["candidate"]
-    synth = _add_glance(pack, await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent),
-                        results)
+    synth = await check_photos(enforce_brief(pack, intent, _add_glance(
+        pack, await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent), results)))
     old = next((e["data"] for e in recorded if e["type"] == "run.done"), {"stats": {}})
     done = {"stats": old.get("stats", {})}   # no scoreboard: the side-by-side was dropped
     return synth, done

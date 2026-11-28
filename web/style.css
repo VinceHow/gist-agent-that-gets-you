@@ -1060,3 +1060,10 @@ li.sortable.dragging { opacity: .45; }
 .line-wrap.multi .line-chip.on::before { content: "✓ "; }
 .line-chip.other { border-style: dashed; }
 .line-input[hidden] { display: none; }
+.results-empty { padding: 28px 24px; border: 1px dashed var(--line, #ddd); border-radius: 16px; text-align: center; }
+.results-empty p { margin: 0 0 6px; font-size: 18px; }
+.results-empty .results-hint { color: var(--ink-2); font-size: 15px; }
+.results-close { margin-top: 24px; }
+.results-close h3 { font-size: 18px; margin: 0 0 8px; }
+.results-close ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.results-close li { margin: 4px 0; }

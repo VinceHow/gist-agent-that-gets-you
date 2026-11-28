@@ -290,7 +290,12 @@ async def run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
         _log.warning("run %s stopped: %s", run_id, events.scrub(str(exc))[:300])
         events.log_event(run_id, "agent.error", {"source": "run",
                                                  "error": "Something went wrong running this; showing what we have."})
-        events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
+        if not any(e["type"] == "run.done" for e in events.read_events(run_id)):
+            events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
+        st = act.ACTS.get(run_id)
+        if acting and st is not None and not st.closed and not st.actions:
+            st.closed = True               # no actions came of it: end the stream instead of holding it open
+            events.log_event(run_id, "act.closed", {"reason": "stopped"})
 
 
 # ---------- stage replays: recorded research, then the act stage live ----------

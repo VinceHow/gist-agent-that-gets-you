@@ -75,11 +75,11 @@ def reported(u: str, files: list[Path] | None = None) -> bool:
     return False
 
 
-async def fetch(u: str) -> tuple[bytes, str] | None:
+async def fetch(u: str, timeout: float = 15) -> tuple[bytes, str] | None:
     """The image itself; None unless it answers 200 with an image type and a sane size."""
     import httpx
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as c:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as c:
             r = await c.get(u, headers=HEADERS)
         ctype = r.headers.get("content-type", "").split(";")[0]
         if r.status_code != 200 or len(r.content) > IMAGE_MAX or not ctype.startswith("image/"):
@@ -129,3 +129,17 @@ async def get(u: str, save: bool = True) -> tuple[bytes, str] | None:
         DISK.mkdir(parents=True, exist_ok=True)
         p.write_bytes(hit[0])
     return hit
+
+
+async def verify(u: str, timeout: float = 5) -> bool:
+    """Does this reported photo really load as an image? Checked once, on the server, before any card uses it.
+    A hit is kept, so /api/photo serves it at once; a miss (404, a page, too slow) is never shown."""
+    if not isinstance(u, str) or urlsplit(u).scheme not in ("https", "http"):
+        return False
+    if u in CACHE or disk_path(u).is_file():
+        return True
+    hit = await fetch(u, timeout=timeout)
+    if hit is None:
+        return False
+    _remember(u, hit)
+    return True

@@ -1399,7 +1399,8 @@ function onEvent(run, ev) {
       clearInterval(timerInt);
       run.stages.forEach((st) => { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; });
       if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
-      run.els.sub.textContent = 'Done. Your shortlist is ready.';
+      if (!run.hasResults) renderResults(run, { top: [], headline: 'The search stopped before it could make a shortlist. Try again, or try a broader goal.' });
+      run.els.sub.textContent = (run.top || []).length ? 'Done. Your shortlist is ready.' : 'Done. Nothing to shortlist this time.';
       finishAgents(run, d.stats || {});
       break;
     }
@@ -1739,9 +1740,13 @@ function renderResults(run, d) {
   const more = (label, ...kids) => h('details', { class: 'more-detail' }, h('summary', {}, label), h('div', { class: 'more-body' }, ...kids));
   const el = h('section', { class: 'results' },
     h('div', { class: 'results-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' ')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, top.length === 1 ? 'The one that fits you best' : top.length ? `The ${Math.min(3, top.length)} that fit you best` : 'No shortlist this time'),
         d.headline && h('p', { class: 'headline' }, d.headline))),
-    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))));
+    top.length ? h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i)))
+      : h('div', { class: 'results-empty' }, !d.headline && h('p', {}, 'Nothing we found was good enough to put in front of you.'),
+        h('p', { class: 'results-hint' }, 'Change a line of your brief and run it again, or try a broader goal.')),
+    top.length < 3 && ruled.length > 0 && h('div', { class: 'results-close' },
+      h('h3', {}, top.length ? 'Why the others didn’t make it' : 'Close, but not quite'), ruledList(ruled.slice(0, 5))));
   // The extra panels (why these areas, ruled out, things to check) are held back for now: the picks speak first.
   void ruled; void checks; void more; void scale;
   run.els.results.replaceChildren(el);
@@ -1829,7 +1834,7 @@ function renderActs(run, actions) {
   run.els.actsEl = run.els.actsSlot;
   run.els.actsSlot.replaceChildren(panel);
   run.els.toAct.textContent = books.length ? `Next: ${prefix.toLowerCase()} →` : 'Next steps →';
-  run.els.toAct.hidden = !actions.length;
+  run.els.toAct.hidden = !actions.length || !(run.top || []).length;   // no picks: nothing to take further
   if (run.slots) actSlots(run, run.slots);
 }
 

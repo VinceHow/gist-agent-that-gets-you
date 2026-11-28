@@ -81,6 +81,24 @@ def _fill(text: str, ctx: dict) -> str:
     return (text or "").format_map(_Fmt(ctx))
 
 
+def _tidy(text: str) -> str:
+    """Words a person or a business will read: a placeholder nothing could fill is dropped, never shown as {x}."""
+    text = re.sub(r"\{[a-zA-Z_][a-zA-Z0-9_]*\}", "", text or "")
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r" +([,.;:!?])", r"\1", text)
+    return re.sub(r"[\s:–-]+$", "", text).strip()
+
+
+def _answers(st: "ActState") -> dict:
+    """The person's answers (with units) and the plan's defaults, so a planned message or task can use them."""
+    try:
+        from app.core.executor import _context
+        ctx = _context(st.pack, st.intent)
+    except Exception:
+        return {}
+    return {k: v for k, v in ctx.items() if k not in ("intent", "guardrails", "candidates") and v not in (None, "")}
+
+
 def contact() -> dict:
     return {"contact_name": os.environ.get("GIST_CONTACT_NAME", "").strip(),
             "contact_email": os.environ.get("GIST_CONTACT_EMAIL", "").strip(),
@@ -93,18 +111,27 @@ def propose(run_id: str) -> list[dict]:
         return []
     synth = next((e["data"] for e in reversed(read_events(run_id)) if e["type"] == "synthesis"), {}) or {}
     top = [t for t in synth.get("top") or [] if isinstance(t, dict)][:MAX_PICKS]
-    out = []
-    for spec in st.pack.act.get("actions") or []:
+    specs = st.pack.act.get("actions") or []
+    answers = _answers(st)
+    for spec in specs:
         if spec.get("per_pick"):
             for i, pick in enumerate(top, 1):
                 if not str(pick.get("url", "")).startswith("http"):
                     continue
-                a = Action(f"{spec['id']}-{i}", spec.get("kind", spec["id"]), _fill(spec.get("title", ""), pick),
+                words = {**{k: v for k, v in answers.items() if k not in pick},       # the pick's own fields
+                         **{k: v for k, v in pick.items() if v not in (None, "")}}    # never take their answers
+                words.setdefault("title", f"pick {i}")
+                a = Action(f"{spec['id']}-{i}", spec.get("kind", spec["id"]),
+                           _tidy(_fill(spec.get("title", ""), words)) or f"Next step for pick {i}",
                            " · ".join(str(pick[k]) for k in ("price", "area") if pick.get(k)), spec, pick)
                 st.actions[a.id] = a
         else:
             a = Action(spec["id"], spec.get("kind", spec["id"]), spec.get("title", spec["id"]), "", spec)
             st.actions[a.id] = a
+    if not st.actions:          # nothing to do: close the act stage so the run's stream ends
+        st.closed = True
+        log_event(run_id, "act.closed", {"reason": "no picks to act on"})
+        return []
     out = [{"id": a.id, "kind": a.kind, "title": a.title, "detail": a.detail} for a in st.actions.values()]
     log_event(run_id, "act.proposed", {"actions": out})
     _auto_calendar(run_id, st)
@@ -379,14 +406,21 @@ def bookings() -> list[dict]:
     return list(latest.values())
 
 
+def book_words(st: ActState, a: Action, who: dict, slots: str) -> dict:
+    """What a request's task and message are filled with: their answers, the pick, their contact, the free times.
+    The message is what a business reads, so nothing unfilled survives in it."""
+    ctx = {**_answers(st), **a.pick, **who, "slots": slots}
+    ctx["message"] = _tidy(_fill(a.spec.get("message", ""), ctx))
+    return ctx
+
+
 async def _book(run_id: str, st: ActState, a: Action) -> None:
     who = contact()
     if not all(who.values()):
         raise RuntimeError("contact details are not set (GIST_CONTACT_NAME, _EMAIL, _PHONE in .env.local)")
     await _calendar_first(run_id, st)
     slots = await _slots(st)
-    ctx = {**a.pick, **who, "slots": _slot_words(slots)}
-    ctx["message"] = _fill(a.spec.get("message", ""), ctx)
+    ctx = book_words(st, a, who, _slot_words(slots))
     task = _fill(a.spec.get("task", ""), ctx) + GATE_NOTE
     guard = SimpleNamespace(guardrails=PRE_SEND_STOPS)
     run = await _start(a, task, guard)
@@ -536,7 +570,8 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
     own = None if vault else card()                                  # else the card in .env.local, sent after Pay
     can_pay = bool(vault or own)
     cap = max_spend()
-    ctx = {**a.pick, **who, "variant": _variant(a, st), "payment": WITH_VAULT if vault else PAYMENT_NOTE}
+    ctx = {**_answers(st), **a.pick, **who, "variant": _variant(a, st),
+           "payment": WITH_VAULT if vault else PAYMENT_NOTE}
     task = _fill(a.spec.get("task") or CHECKOUT_TASK, ctx)
     guard = SimpleNamespace(guardrails=CHECKOUT_STOPS)
     if os.environ.get("GIST_FAKE") == "1":

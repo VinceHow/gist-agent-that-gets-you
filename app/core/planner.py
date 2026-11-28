@@ -13,6 +13,8 @@ from app.core.packs import PACKS_DIR, WIDGETS, Dimension, Pack, list_packs, load
 
 PLAN_MODEL = "sonnet"
 PLAN_TIMEOUT = 60
+PLAN_TOTAL = float(os.environ.get("GIST_PLAN_TIMEOUT", "90")) - 8   # both tries end before the session stops waiting
+MIN_TRY = 15                                                         # seconds a try needs to be worth starting
 DEFAULT_BUDGET = {"max_agents": 6, "max_minutes": 4}
 KINDS = ["number", "choice", "rank", "bool", "place", "text"]
 STAGES = ["scout", "area", "listing", "check"]
@@ -118,6 +120,8 @@ From their goal, write the whole journey as JSON:
   leave action_task empty (checkout is handled for them, with a Pay gate). kind "open" ONLY when the sole way to
   contact is messaging a private seller on a marketplace that needs the person's own login: nothing is sent for
   them, they open the listing. Anything with a public enquiry, contact, quote or availability form is "request".
+  kind "none" when the result is information they use themselves (a route, a plan, advice) with no form to fill
+  and nothing to buy: leave action_title, action_task and message empty.
 Keep every URL https and real. Never ask for payment details. Here are two finished examples of the format:
 """
 
@@ -199,7 +203,7 @@ SCHEMA = {"type": "object", "properties": {
         "lens": {"type": "string"}, "kind": {"type": "string", "enum": GLANCE_KINDS}, "words": LIST, "options": LIST},
         "required": ["key", "label", "from", "kind"]}},
     "act": {"type": "object", "properties": {
-        "kind": {"type": "string", "enum": ["request", "checkout", "open"]},
+        "kind": {"type": "string", "enum": ["request", "checkout", "open", "none"]},
         "calendar": {"type": "boolean"}, "ships_to_address": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
         "message": {"type": "string"},
         "variant": {"type": "array", "items": {"type": "object", "properties": {
@@ -521,8 +525,8 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                                                      "message \"{message}\". STOP before the final send and ask for "
                                                      "approval."),
              "message": a.get("message") or "Hello, I'd like to ask about availability and the price."}
-    if account_only and a.get("kind") != "checkout":
-        pass                                          # no act step: contacting needs their login; picks link out
+    if a.get("kind") == "none" or (account_only and a.get("kind") != "checkout"):
+        pass        # no act step: nothing to send or buy, or contacting needs their login; picks link out
     elif a.get("kind") == "checkout":
         variant = {}
         for v in a.get("variant") or []:
@@ -672,10 +676,14 @@ async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()
+    loop = asyncio.get_running_loop()
+    end = loop.time() + PLAN_TOTAL
     for attempt in range(2):
+        left = min(PLAN_TIMEOUT, end - loop.time())
+        if left < MIN_TRY:            # too little time for a fix: our own fallback, not the session's
+            break
         try:
-            raw = await asyncio.wait_for(call_model(system, user, SCHEMA, model=PLAN_MODEL, timeout=PLAN_TIMEOUT),
-                                         PLAN_TIMEOUT)
+            raw = await asyncio.wait_for(call_model(system, user, SCHEMA, model=PLAN_MODEL, timeout=left), left)
         except Exception:
             break
         pack, errs = build(raw, goal, scout, budget)

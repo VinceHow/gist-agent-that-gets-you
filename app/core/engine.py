@@ -39,6 +39,42 @@ def _fmt(value, unit: str = "") -> str:
     return str(value)
 
 
+CEILING_WORDS = re.compile(r"\b(price|cost|costs|spend|rent|fees?|max|maximum|up to|limit|travel|"
+                           r"journey|distance|within|walk|drive|miles?|km|kilomet(?:re|er)s?|mins?|minutes?|"
+                           r"hours?|hrs?|mileage|longest|furthest)\b", re.I)
+FLOOR_WORDS = re.compile(r"\b(at least|minimum|or more|fewest|smallest)\b", re.I)
+
+
+def number_role(d) -> str:
+    """How a number answer limits the options: "max" (money, time, distance: a ceiling), "min" (at least), or
+    "exact" (a size, a count, a fit: it must match, it is not a ceiling)."""
+    unit, label = str(getattr(d, "unit", "") or ""), str(getattr(d, "label", "") or "")
+    if unit and len(unit) == 1 and not unit.isalnum():
+        return "max"                                    # money
+    if FLOOR_WORDS.search(label):
+        return "min"
+    if CEILING_WORDS.search(f"{label} {unit} {getattr(d, 'id', '')}".replace("_", " ")):
+        return "max"
+    return "exact"
+
+
+def requirements(pack, intent: Intent) -> list[tuple[str, str]]:
+    """What a pick must match exactly, as (label, value): exact numbers (a size), and a choice among three or more
+    (a width, a fit). Never money or time ceilings, never "no preference"."""
+    out = []
+    for d in pack.dimensions:
+        v = intent.values.get(d.id)
+        if v in (None, "", [], {}) or str(v).strip().lower() in ("no preference", "none", "any", "not sure"):
+            continue
+        if d.kind == "number" and not isinstance(v, (bool, list, dict)):
+            if number_role(d) == "exact":           # a number, or as the goal said it ("UK 9")
+                out.append((d.label, _fmt(v, d.unit)))
+        elif d.kind == "choice" and d.hint not in ("when",) and len(d.options) > 2 and isinstance(v, str) \
+                and v in d.options:
+            out.append((d.label, v))
+    return out
+
+
 def _scripted_dims(pack) -> list[str]:
     seen = []
     for inv in pack.scripted:
@@ -312,11 +348,15 @@ def derive(pack, intent: Intent) -> Intent:
         fill_place_defaults(pack, intent)
     edited = set(intent.values.get(EDITED_KEY) or [])
     pri, breakers, trades = [], [], []
+    said = set(given(pack))
     for d in pack.dimensions:
         if d.id not in intent.values:
             continue
         v = intent.values[d.id]
         if d.kind == "rank" and isinstance(v, list):
+            weights = intent.values.get(f"{d.id}_weights")
+            if d.hint == "points" and (not weights or len({w for w in weights.values()}) <= 1):
+                continue        # no points spent (or an even split): not their priorities, so none are claimed
             pri = [_fmt(x) for x in v]
         elif d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
             items = v if isinstance(v, list) else [v] if v else []
@@ -325,8 +365,16 @@ def derive(pack, intent: Intent) -> Intent:
         elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
             other = d.options[1 - d.options.index(v)]
             trades.append(f"{d.label}: {v} over {other}")
-        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)):
-            breakers.append(f"{d.label}: no more than {_fmt(v, d.unit)}")
+        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)) and not isinstance(v, bool):
+            role = number_role(d)
+            if role == "max":
+                breakers.append(f"{d.label}: no more than {_fmt(v, d.unit)}")
+            elif role == "min":
+                breakers.append(f"{d.label}: at least {_fmt(v, d.unit)}")
+            elif d.id not in said:                # an exact need (a size): played back as it is, never a ceiling
+                breakers.append(f"{d.label}: {_fmt(v, d.unit)}")
+        elif d.kind == "choice" and d.id not in said and (d.label, v) in requirements(pack, intent):
+            breakers.append(f"{d.label}: {v}")    # a choice among several (a width, a fit) is what it must be
     if "priorities" not in edited:
         intent.priorities = pri
     if "deal_breakers" not in edited:

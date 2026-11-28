@@ -7,7 +7,7 @@ Domain-free. Hard rules are enforced here in code, not only in the prompt:
 from __future__ import annotations
 import asyncio, json, re
 
-from app.core.engine import NICE_KEY, _fmt, derive
+from app.core.engine import NICE_KEY, _fmt, derive, number_role
 from app.core.intent import Intent
 from app.core.model import call_model
 
@@ -57,11 +57,11 @@ def _brief_lines(pack, intent: Intent) -> list[str]:
 
 
 def _limits(pack, intent: Intent) -> list[dict]:
-    """Numeric answers are upper limits: {id, label, unit, value}."""
+    """Numeric answers that are ceilings (money, time, distance): {id, label, unit, value}. A size is not one."""
     out = []
     for d in pack.dimensions:
         v = intent.values.get(d.id)
-        if d.kind == "number" and isinstance(v, (int, float)) and not isinstance(v, bool):
+        if d.kind == "number" and isinstance(v, (int, float)) and not isinstance(v, bool) and number_role(d) == "max":
             out.append({"id": d.id, "label": d.label, "unit": d.unit, "value": float(v)})
     return out
 
@@ -99,9 +99,24 @@ ABBR = {"avenue": "ave", "road": "rd", "street": "st", "crescent": "cres", "clos
         "lane": "ln", "grove": "gr", "place": "pl", "terrace": "ter", "court": "ct"}
 
 
+EURO_NUM = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?(?![\d])(?=(\s*(?:€|EUR\b))?)")
+
+
+def _euro_style(text: str) -> str:
+    """'1.299,00 €' -> '1299.00 €': dots as thousands, a comma for decimals. Only when it can't be anything else:
+    there are cents after a comma, several dot groups, or a euro sign right after."""
+    def fix(m):
+        if not (m.group(2) or m.group(1).count(".") > 1 or m.group(3)):
+            return m.group(0)
+        return m.group(1).replace(".", "") + (f".{m.group(2)}" if m.group(2) else "")
+    text = re.sub(r"([€£$]\s?)(\d{1,3}(?:\.\d{3})+)(?![\d.,])",           # "€1.299": no price has 3 decimals
+                  lambda m: m.group(1) + m.group(2).replace(".", ""), text)
+    return EURO_NUM.sub(fix, text)
+
+
 def _amounts(x) -> list[float]:
     out = []
-    for m in re.finditer(r"(\d[\d,]*\.?\d*)\s*([kKmM](?![a-zA-Z]))?", str(x or "")):
+    for m in re.finditer(r"(\d[\d,]*\.?\d*)\s*([kKmM](?![a-zA-Z]))?", _euro_style(str(x or ""))):
         raw = m.group(1)
         if re.fullmatch(r"\d{1,3},\d{2}", raw):          # "89,95": a decimal comma (euro style)
             raw = raw.replace(",", ".")
@@ -134,7 +149,7 @@ def _text_price(text: str) -> str:
         return ""
     around = text[max(0, m.start() - 25):m.end() + 25]
     hit = AT_LEAST.search(around)
-    return m.group(1).strip() + (f" ({hit.group(0)})" if hit and not hit.group(0).lower().startswith("from") else "")
+    return m.group(1).strip().rstrip(",") + (f" ({hit.group(0)})" if hit and not hit.group(0).lower().startswith("from") else "")
 
 
 def _place_names(pack, intent) -> list[str]:
@@ -569,7 +584,7 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
         if not isinstance(c, dict) or not str(c.get("title", "")).strip():
             continue
         tl = str(c["title"]).strip().lower()
-        pool = cand_items or items
+        pool = items if cand_items is None else cand_items
         real = next((it for it in pool if c.get("url") and it["url"] == c.get("url")), None) or max(
             (it for it in pool if it["subject"] and (tl in it["subject"].lower() or it["subject"].lower() in tl)),
             key=lambda it: (it["subject"].lower() == tl, len(it["subject"])), default=None)
@@ -606,7 +621,7 @@ def _validate(out, items, lines, limits, words, pri, base, dupes=None, places=No
         return dict(base, ruled_out=base["ruled_out"] or ruled)
     # Which candidates make the top, and in what order, is decided here in code, so the same findings always
     # give the same shortlist; the model only supplies the wording and the cited evidence.
-    canon, _ = _dedupe(cand_items or items)
+    canon, _ = _dedupe(items if cand_items is None else cand_items)
     for it in _det_rank(canon, pri, dupes):
         if len(top) >= TOP_N:
             break
@@ -751,4 +766,9 @@ async def _finish(pack, intent: Intent, items: list[dict], res: dict, hints: lis
     res = dict(res)
     res["caveats"] = _caveats(pack, items, res, hints)
     res["headline"] = await _headline(pack, intent, res.get("top") or [])
+    if not res.get("top"):            # say why there's nothing, honestly: no answers, nothing on offer, or all ruled out
+        if not any(it["subject"] or it["summary"] or it["facts"] for it in items):
+            res["headline"] = "The sites didn't give us anything we could use this time, so there are no picks yet."
+        elif not res.get("ruled_out") or not _candidates(pack, items):
+            res["headline"] = "The agents didn't find anything on offer that we could stand behind yet."
     return res
