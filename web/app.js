@@ -754,7 +754,12 @@ function phraseOf(inv, v) {
     if (v.label) return clip(v.label);
     if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
     if ('min' in v && 'max' in v) return inv.widget === 'slider' ? `about ${fmtNum((v.min + v.max) / 2, unit)}` : `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
-    if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, up to ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    if ('choice' in v && !('lean' in v)) {     // a when-answer: the chip, and the date when they picked one
+      const day = v.date && !Number.isNaN(Date.parse(v.date)) ? new Date(v.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      const pick = v.choice && v.choice !== 'By a date' ? lowerFirst(String(v.choice)) : '';
+      return clip(pick && day ? `${pick}, by ${day}` : day ? `by ${day}` : pick);
+    }
     if (inv.widget === 'tradeoff' && 'lean' in v) return clip(lowerFirst(leanWords(v.left, v.right, v.lean)));
     if (inv.widget === 'flex') {
       const of = (k) => Object.keys(v).filter((o) => v[o] === k).map(lowerFirst);
@@ -837,6 +842,7 @@ function screenSurvey(survey) {
       card.classList.add('answered');
       if (briefPhrases.get(inv.id) !== phrase) { briefPhrases.set(inv.id, phrase); briefNew = inv.id; }
       syncBrief('survey');
+      if (w === widgets[at]) syncNext();
       return true;
     };
     const touched = (e) => setTimeout(() => {
@@ -851,9 +857,24 @@ function screenSurvey(survey) {
   });
 
   const missingPick = (w) => SINGLE_PICK.has(w.inv.widget) && (w.getValue() == null || w.getValue() === '');
+  // An either/or question has no sensible default: Next looks off until a card is picked, and says why if pressed.
+  const waitingPick = (w) => w.inv.widget === 'this_or_that' && missingPick(w);
+  const pickHint = h('span', { class: 'pick-hint', role: 'status', 'aria-live': 'polite' });
+  let hintT = null;
+  const syncNext = () => {
+    const wait = waitingPick(widgets[at]);
+    nextBtn.classList.toggle('waiting', wait);
+    nextBtn.setAttribute('aria-disabled', String(wait));
+    if (!wait) { pickHint.textContent = ''; clearTimeout(hintT); }
+  };
   const flagMissing = (w) => {
     w.card.classList.add('missing');
     setTimeout(() => w.card.classList.remove('missing'), 1600);
+    if (w.inv.widget === 'this_or_that') {
+      pickHint.textContent = 'Pick one to go on';
+      clearTimeout(hintT); hintT = setTimeout(() => { pickHint.textContent = ''; }, 2600);
+      return;
+    }
     toast('Pick one to carry on.');
   };
   const backBtn = h('button', { class: 'link-btn', type: 'button', onclick: () => go(at - 1) }, '← Back');
@@ -875,6 +896,7 @@ function screenSurvey(survey) {
     count.textContent = qCount(i, total);
     mascot.hop();
     nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
+    syncNext();
     cards[i].classList.remove('enter'); void cards[i].offsetWidth; cards[i].classList.add('enter');
     window.dispatchEvent(new Event('resize'));   // a map in a card that was hidden measures itself again
     window.scrollTo({ top: 0 });
@@ -912,7 +934,7 @@ function screenSurvey(survey) {
       head,
       saidRow(survey.given),
       cards,
-      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)));
+      h('div', { class: 'survey-foot' }, backBtn, count, h('span', { class: 'next-wrap' }, pickHint, nextBtn))));
 
   // Keys: A, B, C pick an option on a single-pick question; Enter moves on. Neither fires while typing.
   surveyKeys = (e) => {
@@ -1111,6 +1133,8 @@ function startRunView(runId, isReplay) {
   const sub = h('div', { class: 'sub' }, 'A team of agents is working the sites for you. They’ll only come back if they really need you.');
   const timer = h('span', { class: 'timer' }, '0:00');
   const modePill = h('span', { class: 'pill live', hidden: true }, 'Live');
+  document.querySelectorAll('body > .checkpoints.sheet').forEach((c) => c.remove());   // an older run's questions
+  document.body.classList.remove('checkin-open');
   const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
   const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
   const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
@@ -1122,11 +1146,12 @@ function startRunView(runId, isReplay) {
   // Beside the agents: the mascot, and under it what it is concluding as the work goes on.
   const mascotSlot = h('div', { class: 'run-mascot', 'aria-hidden': 'true' });
   const thoughtList = h('ol', { class: 'think-list' });
+  const decided = h('ul', { class: 'think-decided', 'aria-label': 'Your answers' });   // check-in answers stay pinned on top
   const thinkFeed = h('div', { class: 'think-feed', role: 'log', 'aria-live': 'polite', 'aria-label': 'What Gist is thinking', hidden: true },
-    h('div', { class: 'eyebrow' }, 'Thinking out loud'), thoughtList);
+    h('div', { class: 'eyebrow' }, 'Thinking out loud'), decided, thoughtList);
   const steps = {
     agents: h('section', { class: 'step agents-step', 'data-screen': 'agents' },
-      h('aside', { class: 'run-think' }, mascotSlot, thinkFeed),
+      h('aside', { class: 'run-think' }, mascotSlot, checkpoints, thinkFeed),
       h('div', { class: 'agents-main' },
         h('div', { class: 'run-head' },
           h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
@@ -1137,10 +1162,10 @@ function startRunView(runId, isReplay) {
     act: h('section', { class: 'step', 'data-screen': 'act', hidden: true },
       back('shortlist', 'Your shortlist'), actsSlot),
   };
-  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results, actsSlot, summary, toShortlist, toAct, steps, thinkFeed, thoughtList };
+  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results, actsSlot, summary, toShortlist, toAct, steps, thinkFeed, thoughtList, decided };
   run.step = 'agents';
 
-  const el = h('section', { class: 'screen' }, checkpoints, steps.agents, steps.shortlist, steps.act);
+  const el = h('section', { class: 'screen' }, steps.agents, steps.shortlist, steps.act);
   el.mascotSlot = mascotSlot;
   run.el = el;
   show(el, 'run');
@@ -1312,7 +1337,7 @@ function onEvent(run, ev) {
       break;
     }
     case 'stage.started':
-      if (run.recorded) run.els.checkpoints.querySelectorAll('[data-state=open]').forEach((c) => answerCheckpoint(run, c.dataset.source, null));
+      if (run.recorded) cpAll(run, '.checkpoint[data-state=open]').forEach((c) => answerCheckpoint(run, c.dataset.source, null));
       activateStage(run, d.stage); break;
     case 'agent.started': {
       if (run.acts && run.acts.has(d.source)) {
@@ -1474,7 +1499,7 @@ function narrate(run, ev) {
     case 'agent.step': {
       if (src === 'gist') {
         const m = /^(?:You answered|No answer, going with): (.*)$/.exec(d.text || '');
-        if (m) think(run, `Going with: ${m[1]}`, 'Gist', 3);
+        if (m) break;                  // the check-in panel writes its own line when it folds away
         else if (d.text && !/^waiting/i.test(d.text)) think(run, d.text, 'Gist', 2);
         break;
       }
@@ -1485,7 +1510,7 @@ function narrate(run, ev) {
       think(run, t, tag, 1);
       break;
     }
-    case 'agent.ask': think(run, `I need you: ${d.question || ''}`, tag || 'Gist', 3); break;
+    case 'agent.ask': if (src !== 'gist') think(run, `I need you: ${d.question || ''}`, tag, 3); break;   // Gist's own: the bubble says it
     case 'agent.answer': {
       const rows = (d.data && Array.isArray(d.data.findings) ? d.data.findings : []).filter((r) => r && typeof r === 'object');
       rows.slice(0, 2).forEach((r) => {
@@ -1513,47 +1538,204 @@ function cpWho(a) {
   return /^gist$/i.test(String(who).trim()) ? '' : who;
 }
 
-function showCheckpoint(run, a, d) {
-  clearCheckpoint(run, a.source);
-  const card = h('div', { class: 'checkpoint', 'data-source': a.source, 'data-state': 'open' },
-    h('div', { class: 'cp-icon' }, '?'),
-    h('div', { class: 'cp-body' },
-      h('div', { class: 'cp-from' }, 'Gist needs you', cpWho(a) && h('span', { class: 'cp-who' }, cpWho(a))),
-      h('div', { class: 'cp-q' }, unmask(d.question)),
-      h('div', { class: 'cp-opts' }, (d.options || []).map((o) => h('button', {
-        class: 'cp-opt',
-        onclick: async (e) => {
-          card.querySelectorAll('button').forEach((b) => (b.disabled = true));
-          e.currentTarget.classList.add('picked');
-          try {
-            if (MOCK) await mock.reply(run.id, a.source, o);
-            else await api('POST', `/api/run/${run.id}/reply`, { source: a.source, text: o });
-          } catch (err) { toast('Could not send that answer.'); }
-          setTimeout(() => { card.remove(); if (a.el && a.status === 'asking') { setStatus(run, a, 'working'); a.stepEl.textContent = `Got it: ${o}`; } }, 450);
-        },
-      }, o)))));
-  run.els.checkpoints.prepend(card);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+// A check-in is Gist turning to you: a panel docked beside the agents (a sheet on a phone) that says what was
+// found and where, your limit against it, what each option does, which one we'd pick, and when we'll pick it for you.
+// The agent card behind the finding is lit up; the rest of the grid stays visible. Keys 1-3 answer.
+const CP_REPLAY_MIN_OPEN = 4000;   // a replayed answer waits this long, so the question can be read
+const CP_HOLD = 2500;              // how long "Answered: …" stays before folding into one line
+const fmtClock = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
+
+function cpSheetHost(run) {
+  if (!run.els.sheet || !run.els.sheet.isConnected) {
+    run.els.sheet = h('div', { class: 'checkpoints sheet' });
+    document.body.append(run.els.sheet);
+  }
+  return run.els.sheet;
+}
+const cpAll = (run, sel) => [run.els.checkpoints, run.els.sheet].filter(Boolean).flatMap((c) => [...c.querySelectorAll(sel)]);
+
+function cpTile(run, source) {
+  const a = source && run.agents.get(source);
+  return a && a.el ? a : null;
 }
 
-// Mark a check-in answered (recorded replies, timeouts): show the chosen option, then collapse the card.
+function cpLight(run, source, on) {
+  const t = cpTile(run, source);
+  run.els.stagesEl.classList.toggle('has-cited', !!(on && t));
+  run.els.stagesEl.querySelectorAll('.tile.cited').forEach((el) => el.classList.remove('cited'));
+  if (on && t) t.el.classList.add('cited');
+}
+
+function showCheckpoint(run, a, d) {
+  clearCheckpoint(run, a.source);
+  const opts = (d.options || []).map(String).filter(Boolean);
+  if (!opts.length) return;
+  const cons = Array.isArray(d.consequences) && d.consequences.length >= opts.length ? d.consequences : [];
+  const rec = Number.isInteger(d.recommended) && d.recommended < opts.length ? d.recommended : 0;
+  const ev = d.evidence && typeof d.evidence === 'object' ? d.evidence : null;
+  const clash = d.clash && d.clash.limit && d.clash.found ? d.clash : null;
+  const isGist = a.source === 'gist';
+  const replay = !!(run.recorded || d.recomputed);
+  const uid = 'cp-' + Math.random().toString(36).slice(2, 8);
+  const cited = ev && cpTile(run, ev.source);
+  const who = cpWho(a);
+
+  const optBtns = opts.map((o, i) => h('button', {
+    class: 'cp-opt' + (i === rec ? ' rec' : ''), type: 'button', 'data-opt': o, 'aria-keyshortcuts': String(i + 1),
+    'aria-describedby': cons[i] ? `${uid}-c${i}` : null,
+    onclick: () => pick(o),
+  },
+  h('span', { class: 'cp-key', 'aria-hidden': 'true' }, String(i + 1)),
+  h('span', { class: 'cp-opt-main' },
+    h('span', { class: 'cp-opt-label' }, unmask(o), i === rec && h('span', { class: 'cp-rec' }, 'Recommended')),
+    cons[i] && h('span', { class: 'cp-cons', id: `${uid}-c${i}` }, unmask(cons[i])))));
+
+  const evWhere = ev && (ev.site || ev.lens);
+  const evidence = ev && ev.text && h('div', { class: 'cp-evidence' },
+    h('span', { class: 'cp-label' }, evWhere ? `Found on ${evWhere}` : 'What we found'),
+    h('p', { class: 'cp-ev-text' }, unmask(ev.text)),
+    h('div', { class: 'cp-ev-links' },
+      cited && h('button', { class: 'cp-ev-jump', type: 'button', onclick: () => {
+        cited.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        cited.el.classList.remove('cited-pulse'); void cited.el.offsetWidth; cited.el.classList.add('cited-pulse');
+      } }, `See it on the ${cited.info.lens || 'agent'} card`),
+      ev.url && h('a', { href: ev.url, target: '_blank', rel: 'noopener' }, 'Open the page ↗')));
+
+  const compare = clash && h('div', { class: 'cp-compare', role: 'group', 'aria-label': `${clash.label || 'Limit'}: your limit ${clash.limit}, found ${clash.found}` },
+    h('div', { class: 'cp-cell' }, h('span', { class: 'cp-label' }, 'Your limit'), h('b', {}, clash.limit)),
+    h('div', { class: 'cp-vs', 'aria-hidden': 'true' }, 'vs'),
+    h('div', { class: 'cp-cell over' }, h('span', { class: 'cp-label' }, 'Found'), h('b', {}, clash.found)));
+
+  const clock = h('span', { class: 'cp-clock' });
+  const bar = h('span', { class: 'cp-bar' }, h('i', {}));
+  const wait = !replay && Number(d.wait) > 0 ? Number(d.wait) : 0;
+  const foot = h('div', { class: 'cp-foot' },
+    replay ? h('span', {}, 'Replay: the answer from the recording is picked for you.')
+      : wait ? [h('span', { role: 'timer', 'aria-live': 'off' }, 'If you don’t answer, I’ll go with ', h('b', {}, `“${unmask(opts[rec])}”`), ' in\u00a0', clock), bar]
+        : h('span', {}, 'The agents wait for your answer.'));
+
+  const panel = h('section', {
+    class: 'checkpoint', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': `${uid}-q`, 'aria-describedby': clash || ev ? `${uid}-why` : null,
+    'data-source': a.source, 'data-state': 'open', 'data-replay': replay ? '1' : null, tabindex: '-1',
+  },
+  h('div', { class: 'cp-head' },
+    h('span', { class: 'cp-avatar', 'aria-hidden': 'true' }),
+    h('div', { class: 'cp-from' }, isGist ? 'Gist has a question' : 'An agent needs you', who && h('span', { class: 'cp-who' }, who))),
+  h('h2', { class: 'cp-q', id: `${uid}-q` }, unmask(d.question)),
+  (clash || evidence) && h('div', { class: 'cp-why', id: `${uid}-why` }, compare, evidence),
+  h('div', { class: 'cp-opts', role: 'group', 'aria-label': 'Your options, press 1 to ' + opts.length }, optBtns),
+  foot);
+
+  const cp = { panel, opts, optBtns, a, d, rec, isGist, replay, opened: Date.now(), done: false, timers: [], cited: ev && ev.source };
+  panel._cp = cp;
+  async function pick(o) {
+    if (cp.done) return;
+    settle(run, cp, o, 'you');
+    try {
+      if (MOCK) await mock.reply(run.id, a.source, o);
+      else await api('POST', `/api/run/${run.id}/reply`, { source: a.source, text: o });
+    } catch (err) { toast('Could not send that answer.'); }
+    if (a.el && a.status === 'asking') { setStatus(run, a, 'working'); a.stepEl.textContent = `Got it: ${o}`; }
+  }
+  cp.pick = pick;
+
+  if (wait) {
+    const end = Date.now() + wait * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      clock.textContent = fmtClock(left);
+      bar.firstChild.style.width = `${(left / wait) * 100}%`;
+      if (!left) { clearInterval(iv); clock.textContent = 'a moment'; }
+    };
+    const iv = setInterval(tick, 500); tick();
+    cp.timers.push(() => clearInterval(iv));
+  }
+
+  // a phone gets a bottom sheet on the page itself: the screen's entrance transform would trap a fixed panel
+  (matchMedia('(max-width: 1099px)').matches ? cpSheetHost(run) : run.els.checkpoints).append(panel);
+  document.body.classList.add('checkin-open');
+  cpLight(run, cp.cited, true);
+  setBriefH();
+  requestAnimationFrame(() => panel.focus({ preventScroll: true }));
+}
+
+function setBriefH() {
+  const b = document.querySelector('.brief-bar');
+  document.documentElement.style.setProperty('--brief-h', b && !b.hidden && b.offsetParent ? `${b.offsetHeight}px` : '0px');
+}
+
+// Answer it on screen: mark the pick, say so, then fold the panel into one line under the agents' heading.
+function settle(run, cp, answer, how) {
+  if (cp.done) return;
+  cp.done = true;
+  cp.timers.forEach((f) => f());
+  const { panel } = cp;
+  const btn = answer && (cp.optBtns.find((b) => b.dataset.opt.trim() === answer.trim()) || cp.optBtns.find((b) => answer.startsWith(b.dataset.opt.trim())));
+  const label = btn ? btn.dataset.opt : (answer || 'Answered in the recording');
+  panel.dataset.state = 'answered';
+  cp.optBtns.forEach((b) => { b.disabled = true; b.setAttribute('aria-disabled', 'true'); });
+  if (btn) { btn.classList.remove('choosing'); btn.classList.add('picked'); btn.setAttribute('aria-pressed', 'true'); }
+  const said = how === 'you' ? 'You chose' : how === 'default' ? 'No answer, so I went with' : 'Answered';
+  const foot = panel.querySelector('.cp-foot');
+  foot.replaceChildren(h('span', { class: 'cp-said', role: 'status' }, h('span', { class: 'cp-tick', 'aria-hidden': 'true' }, '✓'), `${said}: `, h('b', {}, unmask(label))));
+  panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });   // a short sheet: keep the answer in view
+  const fold = () => {
+    if (!panel.isConnected) return;
+    if (run.els.decided) {                // folds into one line, pinned at the top of "Thinking out loud"
+      run.els.thinkFeed.hidden = false;
+      run.els.decided.append(h('li', { class: 'think-item fresh decided' }, h('span', { class: 'think-tag' }, cp.isGist ? 'Your call' : (cpWho(cp.a) || 'Your call')),
+        h('span', { class: 'think-text' }, h('b', {}, `${said}: ${unmask(label)}`)), h('span', { class: 'think-q' }, unmask(cp.d.question))));
+    }
+    panel.classList.add('leaving');
+    setTimeout(() => { panel.remove(); cpClosed(run, cp); }, 260);
+  };
+  setTimeout(fold, how === 'you' ? 900 : CP_HOLD);
+}
+
+function cpClosed(run, cp) {
+  if (!cpAll(run, '.checkpoint[data-state=open]').length) {
+    if (!cpAll(run, '.checkpoint').length) document.body.classList.remove('checkin-open');
+    cpLight(run, cp.cited, false);
+  }
+}
+
+// Mark a check-in answered (recorded replies, timeouts). In a replay the pick waits until the question has been on
+// screen long enough to read, then the chosen option fills in, so it looks chosen rather than flashed.
 function answerCheckpoint(run, source, answer) {
-  run.els.checkpoints.querySelectorAll(`[data-source="${CSS.escape(source)}"]`).forEach((card) => {
-    if (card.dataset.state === 'answered') return;
-    card.dataset.state = 'answered';
-    const btns = [...card.querySelectorAll('button')];
-    btns.forEach((b) => { b.disabled = true; });
-    // answer null: a recording moved on without one; just mark it answered.
-    const pick = answer && (btns.find((b) => b.textContent.trim() === answer.trim()) || btns.find((b) => answer.startsWith(b.textContent.trim())));
-    if (pick) pick.classList.add('picked');
-    else card.querySelector('.cp-opts')?.replaceChildren(h('span', { class: 'cp-opt picked' }, answer || 'Answered in the recording'));
-    setTimeout(() => card.remove(), 1500);
+  cpAll(run, `.checkpoint[data-source="${CSS.escape(source)}"]`).forEach((panel) => {
+    const cp = panel._cp;
+    if (!cp || cp.done || cp.pending) return;
+    const timedOut = !run.recorded && !cp.replay;
+    const answerNow = () => {
+      if (!cp.replay) return settle(run, cp, answer, timedOut ? 'default' : 'recorded');
+      const btn = answer && cp.optBtns.find((b) => answer.startsWith(b.dataset.opt.trim()));
+      if (btn) { btn.classList.add('choosing'); panel.dataset.state = 'choosing'; }
+      setTimeout(() => settle(run, cp, answer, 'recorded'), btn ? 900 : 0);
+    };
+    cp.pending = true;
+    const left = cp.replay ? CP_REPLAY_MIN_OPEN - (Date.now() - cp.opened) : 0;
+    if (left > 0) setTimeout(answerNow, left); else answerNow();
   });
 }
 
 function clearCheckpoint(run, source) {
-  run.els.checkpoints.querySelectorAll(`[data-source="${CSS.escape(source)}"]`).forEach((c) => c.remove());
+  cpAll(run, `.checkpoint[data-source="${CSS.escape(source)}"]`).forEach((c) => {
+    if (c._cp && (c._cp.pending || c._cp.done)) return;   // answered: it folds itself away
+    if (c._cp) c._cp.timers.forEach((f) => f());
+    c.remove(); if (c._cp) cpClosed(run, c._cp);
+  });
 }
+
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+  const panel = state.run && state.run.els.checkpoints && cpAll(state.run, '.checkpoint[data-state=open]')[0];
+  const cp = panel && panel._cp;
+  if (!cp || cp.replay) return;
+  const o = cp.opts[Number(e.key) - 1];
+  if (o) { e.preventDefault(); cp.pick(o); }
+});
 
 const SHIELD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 

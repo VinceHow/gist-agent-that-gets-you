@@ -19,12 +19,17 @@ Only flag a real conflict: their hard limits or deal-breakers cannot all be met 
 Small gaps, missing data or things that are merely less than ideal are NOT conflicts.
 If there is a conflict, ask ONE short, plain question (under 25 words) that names the clash with a real number or
 name from the findings, and give 2 or 3 concrete options (each under 10 words) they can tap, e.g. relax one limit,
-relax the other, or keep looking. Otherwise set conflict to false."""
+relax the other, or keep looking. Otherwise set conflict to false.
+Also give, for each option in the same order, one short consequence (under 12 words) saying what happens next if they
+pick it, e.g. "We stop looking there". And give evidence: the one finding that shows the clash, with the site it came
+from, e.g. "Google Maps: Macclesfield to Piccadilly, 45 min"."""
 
 SCHEMA = {"type": "object", "properties": {
     "conflict": {"type": "boolean"},
     "question": {"type": "string"},
-    "options": {"type": "array", "items": {"type": "string"}}},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "consequences": {"type": "array", "items": {"type": "string"}},
+    "evidence": {"type": "string"}},
     "required": ["conflict", "question", "options"]}
 
 
@@ -82,7 +87,7 @@ def _values_for(row: dict, dim) -> list[float]:
 
 
 def _keyed_values(row: dict, dim) -> list[tuple[str, float]]:
-    """Facts whose keys are candidate names and whose values carry the unit: [(name, value)]."""
+    """Facts whose keys are candidate names and whose values carry the unit: [(name, value, text)]."""
     facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
     out = []
     for k, v in facts.items():
@@ -91,7 +96,7 @@ def _keyed_values(row: dict, dim) -> list[tuple[str, float]]:
             continue                          # field names (price, minutes) are not candidate names
         vals = _values_for({"summary": str(v)}, dim)
         if vals:
-            out.append((str(k).strip(), max(vals)))
+            out.append((str(k).strip(), max(vals), f"{str(k).strip()}: {v}"))
     return out
 
 
@@ -110,27 +115,42 @@ def limit_conflict(pack, intent: Intent, findings) -> dict | None:
         lim = intent.values.get(dim.id)
         if dim.kind != "number" or not dim.unit or not isinstance(lim, (int, float)) or isinstance(lim, bool):
             continue
-        seen = []
+        seen = []                             # (candidate, value, text, row)
         for r in rows:
             keyed = _keyed_values(r, dim)
             if keyed:                         # facts like {"<candidate>": "45 min - Train"}
-                seen += keyed
+                seen += [(c, v, t, r) for c, v, t in keyed]
                 continue
             vals = _values_for(r, dim)
             if vals:
-                seen.append((str(r.get("subject") or r.get("title") or r.get("name")).strip(), max(vals)))
-        over = [(c, v) for c, v in seen if v > lim]
+                seen.append((str(r.get("subject") or r.get("title") or r.get("name")).strip(), max(vals),
+                             str(r.get("summary") or r.get("text") or ""), r))
+        over = [s for s in seen if s[1] > lim]
         if not over or (not dim.unit.isalpha() and len(over) < len(seen)):
             continue
-        cand, v = max(over, key=lambda cv: cv[1])
+        cand, v, text, row = max(over, key=lambda s: s[1])
         n, l = _fmtn(v, dim.unit), _fmtn(lim, dim.unit)
         return {"question": f"{cand} is {n}, over your {l} limit. Drop it, or stretch?",
-                "options": [f"Drop {cand}", f"Stretch to {n}", "Keep it but rank it lower"]}
+                "options": [f"Drop {cand}", f"Stretch to {n}", "Keep it but rank it lower"],
+                "consequences": [f"We stop looking at {cand}.", f"We keep {cand} and widen your limit to {n}.",
+                                 f"{cand} stays in, but it won't top your shortlist."],
+                "clash": {"label": dim.label, "limit": l, "found": n, "candidate": cand},
+                "evidence": _evidence(row, text if cand.lower() in text.lower() else f"{cand}: {text}")}
     return None
 
 
+def _evidence(row: dict, text: str) -> dict:
+    """Where a finding came from: the agent (source id), its site or lens, the line itself and a link if any."""
+    ev = {"source": str(row.get("_source") or ""), "site": str(row.get("_site") or row.get("_lens") or ""),
+          "lens": str(row.get("_lens") or ""), "text": " ".join(str(text).split())[:140],
+          "url": str(row.get("url") or "")}
+    return {k: v for k, v in ev.items() if v}
+
+
 async def find_conflict(pack, intent: Intent, findings) -> dict | None:
-    """findings: whatever the agents returned so far (list or dict of JSON). Returns {question, options} or None.
+    """findings: whatever the agents returned so far (list or dict of JSON). Returns {question, options} or None,
+    plus, when known, consequences (one per option), evidence {source, site, lens, text, url} and
+    clash {label, limit, found, candidate}. Options are ordered most sensible first.
     A found number over a hard limit always asks (no model needed); softer clashes go to the model."""
     try:
         hard = limit_conflict(pack, intent, findings)
@@ -152,4 +172,11 @@ async def find_conflict(pack, intent: Intent, findings) -> dict | None:
     opts = list(dict.fromkeys(opts))[:3]
     if len(q) < 10 or len(opts) < 2:
         return None
-    return {"question": q, "options": opts}
+    out_ = {"question": q, "options": opts}
+    raw = [str(c).strip() for c in out.get("consequences") or []]
+    if len(raw) >= len(opts) and all(raw[:len(opts)]) and len(out.get("options") or []) == len(opts):
+        out_["consequences"] = [c[:120] for c in raw[:len(opts)]]
+    ev = " ".join(str(out.get("evidence") or "").split())
+    if ev:
+        out_["evidence"] = {"text": ev[:140]}
+    return out_

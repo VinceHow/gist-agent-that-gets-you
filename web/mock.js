@@ -144,7 +144,11 @@ export function createMock(qs) {
       { id: 'book-3', kind: 'book', title: 'Ask for a test drive: 2019 Volkswagen Golf Estate', detail: '£15,800 · Bradford' },
     ],
     failSource: 'reliability', sites: 4,
-    ask: { question: 'The only seven-seater in budget has 92k miles. Stretch the mileage or the budget?', options: ['Stretch the mileage', 'Stretch the budget to £20k', 'Drop seven seats'] },
+    ask: { question: 'The only seven-seater in budget has 92k miles. Stretch the mileage or the budget?', options: ['Stretch the mileage', 'Stretch the budget to £20k', 'Drop seven seats'],
+      recommended: 0, wait: 90,
+      consequences: ['We keep it and allow up to 92k miles.', 'We look at seven-seaters up to £20k.', 'We stop looking for seven seats.'],
+      clash: { label: 'Mileage', limit: '80k miles', found: '92k miles', candidate: 'the seven-seater' },
+      evidence: { source: 'listings', site: 'AutoTrader', lens: 'Cars for sale', text: '2018 Skoda Kodiaq 7-seat, £17,400, 92,000 miles' } },
     to: (id) => (id === 'book-1' ? 'Harrogate Motors' : 'Wakefield Car Centre'),
     message: 'Hello, we are interested in this car and would like to arrange a test drive. We are free on Tue 1 Dec at 18:00 or Thu 3 Dec at 18:30. Could you confirm one of those times? Thanks.',
     confirmation: 'Thanks, the dealer will be in touch within one working day.',
@@ -218,7 +222,7 @@ export function createMock(qs) {
     for (const stage of [...new Set(D.plan.map((p) => p.stage))]) {
       await sleep(T(700));
       if (stage === D.plan[D.plan.length - 1].stage) {
-        e('agent.ask', { source: 'gist', ...D.ask });
+        e('agent.ask', { source: 'gist', ...D.ask, wait: qs.has('noask') ? 0 : D.ask.wait });
         const picked = await new Promise((r) => { waiters[runId + 'gist'] = r; setTimeout(() => r(null), qs.has('noask') ? 300 : 90000); });
         if (!picked) { e('agent.step', { source: 'gist', text: 'No answer, going with: ' + D.ask.options[0] }); await sleep(1700); }
         e('agent.answer', { source: 'gist', data: {} });

@@ -297,78 +297,81 @@ def normalize(pack, intent: Intent) -> Intent:
     raw = intent.values.setdefault(RAW_KEY, {})
     extra, nice, flex = {}, [], {}
     for d in pack.dimensions:
-        v = intent.values.get(d.id)
-        if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
-            raw[d.id] = v
-        v = raw.get(d.id, v)
-        if isinstance(v, list) and v and all(isinstance(x, dict) and "verdict" in x for x in v):   # swipe
-            v = {str(x.get("title") or x.get("label") or ""): str(x.get("verdict")) for x in v}
-        if d.hint == "tradeoff" and v is None:                     # left in the middle, never touched
-            intent.values[d.id] = "no preference"
-            continue
-        if d.hint == "flex" or (isinstance(v, dict) and v and all(str(x).lower() in FLEX_STATES for x in v.values())):
-            _norm_flex(pack, intent, d, v, flex, extra)
-            continue
-        if not isinstance(v, dict):
-            continue
-        keys = {str(k).lower() for k in v}
-        if {"left", "right", "lean"} <= keys:                                                 # tradeoff
-            a, b, lean = str(v["left"]), str(v["right"]), _lean(v["lean"])
-            intent.values[d.id] = (a if lean < 0 else b) if lean else BALANCED
-            intent.values[f"{d.id}_lean"] = {"left": a, "right": b, "lean": lean}
-            extra[d.id] = f"{d.label}: {lean_words(a, b, lean)}"
-            continue
-        if keys and keys <= {"must", "nice", "no"} and all(isinstance(x, list) for x in v.values()):
-            v = {o: k for k in ("must", "nice", "no") for o in v.get(k) or []}               # tristate by group
+        try:
+            v = intent.values.get(d.id)
+            if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
+                raw[d.id] = v
+            v = raw.get(d.id, v)
+            if isinstance(v, list) and v and all(isinstance(x, dict) and "verdict" in x for x in v):   # swipe
+                v = {str(x.get("title") or x.get("label") or ""): str(x.get("verdict")) for x in v}
+            if d.hint == "tradeoff" and v is None:                     # left in the middle, never touched
+                intent.values[d.id] = "no preference"
+                continue
+            if d.hint == "flex" or (isinstance(v, dict) and v and all(str(x).lower() in FLEX_STATES for x in v.values())):
+                _norm_flex(pack, intent, d, v, flex, extra)
+                continue
+            if not isinstance(v, dict):
+                continue
             keys = {str(k).lower() for k in v}
-        if "minutes" in keys and ("label" in keys or "place" in keys):                       # map_radius
-            v = {"place": v.get("place") or v.get("label") or "", "minutes": v["minutes"]}
-            keys = {"place", "minutes"}
-        if "choice" in keys and keys <= {"choice", "date"}:                                   # when
-            choice, date = str(v.get("choice") or "").strip(), str(v.get("date") or "").strip()
-            nice = _day(date)
-            if choice.lower() == "by a date" or not choice:
-                intent.values[d.id] = f"by {nice}" if date else "no fixed date"
-            else:
-                intent.values[d.id] = f"{choice[:1].lower() + choice[1:]} (by {nice})" if date else choice
-            if date:
-                intent.values[f"{d.id}_date"] = date
-            extra[d.id] = f"{d.label}: {intent.values[d.id]}"
+            if {"left", "right", "lean"} <= keys:                                                 # tradeoff
+                a, b, lean = str(v["left"]), str(v["right"]), _lean(v["lean"])
+                intent.values[d.id] = (a if lean < 0 else b) if lean else BALANCED
+                intent.values[f"{d.id}_lean"] = {"left": a, "right": b, "lean": lean}
+                extra[d.id] = f"{d.label}: {lean_words(a, b, lean)}"
+                continue
+            if keys and keys <= {"must", "nice", "no"} and all(isinstance(x, list) for x in v.values()):
+                v = {o: k for k in ("must", "nice", "no") for o in v.get(k) or []}               # tristate by group
+                keys = {str(k).lower() for k in v}
+            if "minutes" in keys and ("label" in keys or "place" in keys):                       # map_radius
+                v = {"place": v.get("place") or v.get("label") or "", "minutes": v["minutes"]}
+                keys = {"place", "minutes"}
+            if "choice" in keys and keys <= {"choice", "date"}:                                   # when
+                choice, date = str(v.get("choice") or "").strip(), str(v.get("date") or "").strip()
+                day = _day(date)                   # never "nice": that name holds the likes list
+                if choice.lower() == "by a date" or not choice:
+                    intent.values[d.id] = f"by {day}" if date else "no fixed date"
+                else:
+                    intent.values[d.id] = f"{choice[:1].lower() + choice[1:]} (by {day})" if date else choice
+                if date:
+                    intent.values[f"{d.id}_date"] = date
+                extra[d.id] = f"{d.label}: {intent.values[d.id]}"
+                continue
+            if {"comfort", "comfortable", "stretch"} & keys:
+                comfort = v.get("comfortable", v.get("comfort"))
+                stretch = v.get("stretch", comfort)
+                intent.values[d.id] = stretch
+                if comfort is not None and comfort != stretch:
+                    intent.values[f"{d.id}_comfort"] = comfort
+                    extra[d.id] = (f"{d.label}: comfortable at {_fmt(comfort, d.unit)}, could stretch to "
+                                   f"{_fmt(stretch, d.unit)}")
+            elif {"min", "max"} <= keys:
+                intent.values[d.id] = v["max"]
+                intent.values[f"{d.id}_min"] = v["min"]
+                extra[d.id] = f"{d.label}: between {_fmt(v['min'], d.unit)} and {_fmt(v['max'], d.unit)}"
+            elif {"place", "minutes"} <= keys:
+                intent.values[d.id] = v["place"]
+                intent.values[f"{d.id}_minutes"] = v["minutes"]
+                extra[d.id] = f"{d.label}: within {v['minutes']} min of {_fmt(v['place'])}"
+            elif v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v.values()):
+                ranked = [k for k, n in sorted(v.items(), key=lambda kv: -kv[1]) if n > 0]   # points
+                intent.values[d.id] = ranked
+                intent.values[f"{d.id}_weights"] = {k: v[k] for k in ranked}
+                extra[d.id] = f"{d.label}, by weight: " + ", ".join(f"{k} {v[k]}" for k in ranked)
+            elif v and all(str(x).lower() in ("must", "nice", "no") for x in v.values()):
+                intent.values[d.id] = [k for k, x in v.items() if str(x).lower() == "no"]       # tristate
+                musts = [k for k, x in v.items() if str(x).lower() == "must"]
+                nice += [k for k, x in v.items() if str(x).lower() == "nice"]
+                if musts:
+                    intent.values[f"{d.id}_musts"] = musts
+            elif v and all(str(x).lower() in ("yes", "no", "maybe") for x in v.values()):
+                likes = [k for k, x in v.items() if str(x).lower() == "yes"]                    # swipe
+                nos = [k for k, x in v.items() if str(x).lower() == "no"]
+                intent.values[d.id] = likes
+                bits = ([f"likes {', '.join(likes)}"] if likes else []) + ([f"not keen on {', '.join(nos)}"] if nos else [])
+                if bits:
+                    extra[d.id] = f"{d.label}: " + "; ".join(bits)
+        except Exception:       # an answer it can't read never fails the brief: skip that row
             continue
-        if {"comfort", "comfortable", "stretch"} & keys:
-            comfort = v.get("comfortable", v.get("comfort"))
-            stretch = v.get("stretch", comfort)
-            intent.values[d.id] = stretch
-            if comfort is not None and comfort != stretch:
-                intent.values[f"{d.id}_comfort"] = comfort
-                extra[d.id] = (f"{d.label}: comfortable at {_fmt(comfort, d.unit)}, could stretch to "
-                               f"{_fmt(stretch, d.unit)}")
-        elif {"min", "max"} <= keys:
-            intent.values[d.id] = v["max"]
-            intent.values[f"{d.id}_min"] = v["min"]
-            extra[d.id] = f"{d.label}: between {_fmt(v['min'], d.unit)} and {_fmt(v['max'], d.unit)}"
-        elif {"place", "minutes"} <= keys:
-            intent.values[d.id] = v["place"]
-            intent.values[f"{d.id}_minutes"] = v["minutes"]
-            extra[d.id] = f"{d.label}: within {v['minutes']} min of {_fmt(v['place'])}"
-        elif v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v.values()):
-            ranked = [k for k, n in sorted(v.items(), key=lambda kv: -kv[1]) if n > 0]   # points
-            intent.values[d.id] = ranked
-            intent.values[f"{d.id}_weights"] = {k: v[k] for k in ranked}
-            extra[d.id] = f"{d.label}, by weight: " + ", ".join(f"{k} {v[k]}" for k in ranked)
-        elif v and all(str(x).lower() in ("must", "nice", "no") for x in v.values()):
-            intent.values[d.id] = [k for k, x in v.items() if str(x).lower() == "no"]       # tristate
-            musts = [k for k, x in v.items() if str(x).lower() == "must"]
-            nice += [k for k, x in v.items() if str(x).lower() == "nice"]
-            if musts:
-                intent.values[f"{d.id}_musts"] = musts
-        elif v and all(str(x).lower() in ("yes", "no", "maybe") for x in v.values()):
-            likes = [k for k, x in v.items() if str(x).lower() == "yes"]                    # swipe
-            nos = [k for k, x in v.items() if str(x).lower() == "no"]
-            intent.values[d.id] = likes
-            bits = ([f"likes {', '.join(likes)}"] if likes else []) + ([f"not keen on {', '.join(nos)}"] if nos else [])
-            if bits:
-                extra[d.id] = f"{d.label}: " + "; ".join(bits)
     intent.values[FLEX_KEY] = flex
     intent.values[EXTRA_KEY] = list(extra.values())
     if NICE_FIELD not in (intent.values.get(EDITED_KEY) or []):      # likes they rewrote on the brief stay theirs
@@ -450,46 +453,52 @@ def derive(pack, intent: Intent) -> Intent:
     pri, breakers, trades = [], [], []
     said = set(given(pack))
     for d in pack.dimensions:
-        if d.id not in intent.values:
+        try:
+            if d.id not in intent.values:
+                continue
+            v = intent.values[d.id]
+            bend = flex.get(d.id) == "flexible"
+            if d.hint == "flex":
+                continue
+            if d.kind == "rank" and isinstance(v, list):
+                weights = intent.values.get(f"{d.id}_weights")
+                if d.hint == "points" and (not weights or len({w for w in weights.values()}) <= 1):
+                    continue        # no points spent (or an even split): not their priorities, so none are claimed
+                pri = [_fmt(x) for x in v]
+            elif d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
+                items = v if isinstance(v, list) else [v] if v else []
+                if bend:                                      # they said these can bend: avoid, never drop
+                    trades += [f"Rather not: {_fmt(x)} (not a deal-breaker)" for x in items if _fmt(x) != "none"]
+                else:
+                    breakers += [f"No: {_fmt(x)}" for x in items]
+                breakers += [f"Must have: {_fmt(x)}" for x in intent.values.get(f"{d.id}_musts") or []]
+            elif isinstance(intent.values.get(f"{d.id}_lean"), dict):           # the trade-off dial
+                t = intent.values[f"{d.id}_lean"]
+                trades.append(f"{d.label}: {lean_words(t['left'], t['right'], t['lean'])}")
+            elif d.kind == "number" and isinstance(v, (int, float)) and not isinstance(v, bool) and bend:
+                if number_role(d) == "max":                                      # a ceiling that can stretch
+                    trades.append(f"{d.label}: about {_fmt(v, d.unit)}, can go a little over for the right one")
+                else:                                                            # a size or a count that can give
+                    trades.append(f"{d.label}: {_fmt(v, d.unit)}, but can bend")
+            elif d.id in flex and d.kind != "number":                            # timing, a place, a choice
+                told = _said(d, intent)
+                if told and told not in ("no preference", "none"):
+                    (trades if bend else breakers).append(f"{d.label}: {told}" + (", but can bend" if bend else " (fixed)"))
+            elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
+                other = d.options[1 - d.options.index(v)]
+                trades.append(f"{d.label}: {v} over {other}")
+            elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)) and not isinstance(v, bool):
+                role = number_role(d)
+                if role == "max":
+                    breakers.append(f"{d.label}: no more than {_fmt(v, d.unit)}")
+                elif role == "min":
+                    breakers.append(f"{d.label}: at least {_fmt(v, d.unit)}")
+                elif d.id not in said:                # an exact need (a size): played back as it is, never a ceiling
+                    breakers.append(f"{d.label}: {_fmt(v, d.unit)}")
+            elif d.kind == "choice" and d.id not in said and (d.label, v) in requirements(pack, intent):
+                breakers.append(f"{d.label}: {v}")    # a choice among several (a width, a fit) is what it must be
+        except Exception:       # an answer it can't read never fails the brief: skip that row
             continue
-        v = intent.values[d.id]
-        bend = flex.get(d.id) == "flexible"
-        if d.hint == "flex":
-            continue
-        if d.kind == "rank" and isinstance(v, list):
-            weights = intent.values.get(f"{d.id}_weights")
-            if d.hint == "points" and (not weights or len({w for w in weights.values()}) <= 1):
-                continue        # no points spent (or an even split): not their priorities, so none are claimed
-            pri = [_fmt(x) for x in v]
-        elif d.id == "deal_breakers" or (d.hint in ("toggle_set", "tristate") and d.kind == "text"):
-            items = v if isinstance(v, list) else [v] if v else []
-            if bend:                                      # they said these can bend: avoid, never drop
-                trades += [f"Rather not: {_fmt(x)} (not a deal-breaker)" for x in items if _fmt(x) != "none"]
-            else:
-                breakers += [f"No: {_fmt(x)}" for x in items]
-            breakers += [f"Must have: {_fmt(x)}" for x in intent.values.get(f"{d.id}_musts") or []]
-        elif isinstance(intent.values.get(f"{d.id}_lean"), dict):           # the trade-off dial
-            t = intent.values[f"{d.id}_lean"]
-            trades.append(f"{d.label}: {lean_words(t['left'], t['right'], t['lean'])}")
-        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)) and bend:
-            trades.append(f"{d.label}: about {_fmt(v, d.unit)}, can go a little over for the right one")
-        elif d.id in flex and d.kind != "number":                            # timing, a place, a choice
-            said = _said(d, intent)
-            if said and said not in ("no preference", "none"):
-                (trades if bend else breakers).append(f"{d.label}: {said}" + (", but can bend" if bend else " (fixed)"))
-        elif d.kind == "choice" and len(d.options) == 2 and v in d.options:
-            other = d.options[1 - d.options.index(v)]
-            trades.append(f"{d.label}: {v} over {other}")
-        elif d.kind == "number" and d.min is not None and isinstance(v, (int, float)) and not isinstance(v, bool):
-            role = number_role(d)
-            if role == "max":
-                breakers.append(f"{d.label}: no more than {_fmt(v, d.unit)}")
-            elif role == "min":
-                breakers.append(f"{d.label}: at least {_fmt(v, d.unit)}")
-            elif d.id not in said:                # an exact need (a size): played back as it is, never a ceiling
-                breakers.append(f"{d.label}: {_fmt(v, d.unit)}")
-        elif d.kind == "choice" and d.id not in said and (d.label, v) in requirements(pack, intent):
-            breakers.append(f"{d.label}: {v}")    # a choice among several (a width, a fit) is what it must be
     if "priorities" not in edited:
         intent.priorities = pri
     if "deal_breakers" not in edited:
@@ -524,10 +533,15 @@ def _must_ask_first(pack, intent: Intent) -> list[str]:
     out = [r[len("Never: "):][0].upper() + r[len("Never: ") + 1:].rstrip(".") for r in rules_for(pack)
            if r.startswith("Never: ")]
     out.append("Pay, sign, or submit your personal details anywhere")
-    limits = [f"{d.label} ({_fmt(intent.values[d.id], d.unit)})" for d in pack.dimensions
-              if d.kind == "number" and d.id in intent.values and isinstance(intent.values[d.id], (int, float))]
+    flex = intent.values.get(FLEX_KEY) or {}
+    nums = [d for d in pack.dimensions if d.kind == "number" and d.id in intent.values and number_role(d) == "max"
+            and isinstance(intent.values[d.id], (int, float)) and not isinstance(intent.values[d.id], bool)]
+    limits = [f"{d.label} ({_fmt(intent.values[d.id], d.unit)})" for d in nums if flex.get(d.id) != "flexible"]
+    bends = [f"{d.label} ({_fmt(intent.values[d.id], d.unit)})" for d in nums if flex.get(d.id) == "flexible"]
     if limits:
         out.append("Going past your limits: " + "; ".join(limits))
+    if bends:                       # they said these can bend a little: ask only before going further
+        out.append(f"Going more than about {int(FLEX_STRETCH * 100)}% past: " + "; ".join(bends))
     return out
 
 
@@ -852,8 +866,16 @@ async def playback(pack, intent: Intent, scout: dict | None = None, memory: list
     res, _ = await asyncio.gather(_playback_text(pack, intent), _ensure_focus(pack, intent, scout),
                                   return_exceptions=True)
     if isinstance(res, BaseException):
-        res = fallback_playback(pack, intent)
-    focus = _focus_brief(pack, intent)
+        try:
+            res = fallback_playback(pack, intent)
+        except Exception:                 # never fail "Play it back": a bare brief they can still correct
+            res = {"headline": pack.title, "summary": pack.goal, "priorities": list(intent.priorities),
+                   "deal_breakers": list(intent.deal_breakers), "trade_offs": list(intent.trade_offs),
+                   "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
+    try:
+        focus = _focus_brief(pack, intent)
+    except Exception:
+        focus = None
     if focus:
         res["focus"] = focus
     return res
@@ -967,6 +989,8 @@ def _prefill(q: dict, memory: list[str]) -> dict:
     opts = list(q.get("options") or [])
     if not memory or not opts:
         return q
+    if q.get("widget") in ("tradeoff", "flex"):
+        return _prefill_card(q, opts, memory)
     for fact in memory:
         low = fact.lower()
         hits = [o for o in opts if o.lower() in low]
@@ -990,6 +1014,42 @@ def _prefill(q: dict, memory: list[str]) -> dict:
             q["default"] = hits[0]
         return q
     return q
+
+
+def _prefill_card(q: dict, opts: list[str], memory: list[str]) -> dict:
+    """The trade-off dial and fixed-or-flexible card read back the brief lines they wrote last time, so a remembered
+    answer is set on the card (and carried if they just press Next), not only named in the why."""
+    if q.get("widget") == "tradeoff" and len(opts) == 2:
+        a, b = opts
+        for fact in memory:
+            low = fact.lower()
+            if a.lower() not in low or b.lower() not in low:
+                continue
+            if "matter as much" in low:
+                lean = 0
+            elif f"{a.lower()} over {b.lower()}" in low:                         # "X over Y": X wins
+                lean = -2 if "clearly" in low else -1
+            elif f"{b.lower()} over {a.lower()}" in low:
+                lean = 2 if "clearly" in low else 1
+            else:
+                continue
+            return dict(q, default=lean, remembered=fact, why=f"Remembered from last time: {fact}")
+        return q
+    state, used = {}, None
+    for o in opts:                                   # flex: how each answer read on the last brief
+        for fact in memory:
+            low, ol = fact.lower(), o.lower()
+            if ol not in low:
+                continue
+            if f"{ol}: about" in low and "a little over" in low or f"{ol}:" in low and "can bend" in low:
+                state[o], used = "flexible", used or fact
+            elif f"{ol}: no more than" in low or f"{ol}:" in low and "(fixed)" in low:
+                state[o], used = "fixed", used or fact
+            if o in state:
+                break
+    if not state:
+        return q
+    return dict(q, default=state, remembered=used, why=f"Remembered from last time: {used}")
 
 
 def _preferred(pack, q: dict) -> dict:

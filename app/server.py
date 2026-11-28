@@ -209,7 +209,20 @@ async def answers(sid: str, body: AnswersIn):
         if not isinstance(a, dict) or "invitation_id" not in a or "dimension" not in a:
             raise HTTPException(422, "each answer needs invitation_id and dimension")
     sessions.apply_answers(s, body.answers)
-    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s), s.memory)
+    try:
+        s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s), s.memory)
+    except Exception as e:     # never fail "Play it back": a bare brief they can still correct and go from
+        # Only the error's type and where it came from: answers can carry personal details.
+        tb = e.__traceback__
+        while tb and tb.tb_next:
+            tb = tb.tb_next
+        where = f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else "?"
+        print(f"[gist] warning: playback failed ({type(e).__name__} at {where}); showing a bare brief", flush=True)
+        try:
+            s.brief = sessions._fb_playback(s.pack, s.intent)
+        except Exception:
+            s.brief = {"headline": s.pack.title, "summary": s.pack.goal, "priorities": [], "deal_breakers": [],
+                       "trade_offs": [], "may_do_alone": [], "must_ask_first": []}
     return s.brief
 
 

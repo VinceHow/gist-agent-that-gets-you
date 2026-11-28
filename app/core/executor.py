@@ -647,10 +647,24 @@ def _rows_for_check(found: list[dict]) -> list[dict]:
         facts = f.get("facts")
         if isinstance(facts, dict) and len(facts) > 1 and all(isinstance(v, (str, int, float)) for v in facts.values()):
             for k, v in facts.items():
-                rows.append({"subject": str(k), "summary": f"{f.get('subject', '')}: {v}", "_lens": f.get("_lens", "")})
+                rows.append({"subject": str(k), "summary": f"{f.get('subject', '')}: {v}", "_lens": f.get("_lens", ""),
+                             **{m: f[m] for m in ("_source", "_site", "url") if f.get(m)}})
         else:
             rows.append(f)
     return rows
+
+
+def _ask_extras(c: dict, opts: list[str]) -> dict:
+    """The check-in as the screen shows it: question, options (first is recommended), and when known what each
+    option does, the finding behind it and the limit against what was found."""
+    out = {"question": c["question"], "options": opts, "recommended": 0}
+    cons = c.get("consequences") or []
+    if len(cons) >= len(opts):
+        out["consequences"] = cons[:len(opts)]
+    for k in ("evidence", "clash"):
+        if isinstance(c.get(k), dict) and c[k]:
+            out[k] = c[k]
+    return out
 
 
 class _Waiter:
@@ -689,9 +703,10 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage, wait: float 
     opts = [o for o in out.get("options") or [] if o][:3] or ["Carry on as planned"]
     w = _Waiter()
     _live[(run_id, "gist")] = w
-    log_event(run_id, "agent.ask", {"source": "gist", "question": out["question"], "options": opts})
+    limit = CHECKIN_WAIT if wait is None else wait
+    log_event(run_id, "agent.ask", {"source": "gist", **_ask_extras(out, opts), "wait": round(limit)})
     try:
-        ans = await asyncio.wait_for(w.q.get(), CHECKIN_WAIT if wait is None else wait)
+        ans = await asyncio.wait_for(w.q.get(), limit)
     except asyncio.TimeoutError:
         ans = opts[0]
         log_event(run_id, "agent.step", {"source": "gist", "text": f"No answer, going with: {ans}"[:90]})
@@ -858,7 +873,7 @@ async def recompute_checkins(pack, intent, recorded: list[dict], reply: str | No
         t = last["t"]
         run = last.get("run")
         ins = [{"t": t + 0.5, "run": run, "type": "agent.ask",
-                "data": {"source": "gist", "question": c["question"], "options": opts, "recomputed": True}},
+                "data": {"source": "gist", **_ask_extras(c, opts), "recomputed": True}},
                {"t": t + 6.0, "run": run, "type": "agent.step",
                 "data": {"source": "gist", "text": f"You answered: {ans}"[:90], "recomputed": True}}]
         nxt = next((i for i in range(last_i + 1, len(evs)) if evs[i]["type"] in ("stage.started", "synthesis")), len(evs))
