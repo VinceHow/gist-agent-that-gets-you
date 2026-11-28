@@ -209,3 +209,35 @@ def test_areas_are_the_compared_candidates_not_finding_headings():
     assert {a["name"] for a in out["areas"]} == {"Stockport", "Altrincham", "Macclesfield"}
     macc = next(a for a in out["areas"] if a["name"] == "Macclesfield")
     assert "45 min" in macc["summary"]                                    # keyed commute fact lands on its place
+
+
+def test_real_padel_listing_shapes():
+    # three listing answers seen on a real run: a status-suffixed title, a heading-only title, a failed search
+    from app.core import planner
+    f = [{"source": "listings-1", "stage": "listing", "site": "Shop", "url": "https://shop.example/en/",
+          "candidate": "Shoe Evo", "data": {"findings": [
+              {"subject": "Shoe Evo Search on Shop", "url": "https://shop.example/en/",
+               "summary": "Searched for 'Shoe Evo'. The specific product was not located in the visible results."}]}},
+         {"source": "listings-2", "stage": "listing", "site": "Shop", "url": "https://shop.example/en/",
+          "candidate": "Shoe Hack 26V", "data": {"findings": [
+              {"subject": "Shoe Hack 26V - Found in stock", "url": "https://shop.example/hack-26v-p",
+               "summary": "In stock at 89,95€ (was 179,95€). Well under the £110 budget."},
+              {"subject": "Price and availability", "summary": "Shoe Hack 26V: 89,95€ (approx. £77), in stock."}]}}]
+    pack = planner.generic_plan("shoes")
+    out = asyncio.run(P.propose(pack, Intent(pack=pack.name, values={"budget": 110}), f))
+    assert [(t["title"], t["price"], t["url"]) for t in out["top"]] == \
+        [("Shoe Hack 26V", "€89.95", "https://shop.example/hack-26v-p")]
+    assert any("priced in €" in c for c in out["caveats"])
+    assert "£110" not in out["headline"]
+    assert P._price("89,95€") == (89.95, False) and P._price("£1,250") == (1250, False)
+
+
+def test_research_findings_never_become_picks_when_a_listing_was_planned():
+    # a real run: the listing stage never ran, and a per-candidate research agent's finding became a pick
+    from app.core import planner
+    pack = planner.generic_plan("x")
+    f = [{"source": "reviews-Model A", "lens": "Reviews", "site": "Web", "url": "https://w.example/",
+          "data": {"findings": [{"subject": "Travel Time: Dealer A to the centre", "summary": "25 min", "url": "https://w.example/a"}]}}]
+    assert P._stage_of(pack, P._items(f)[0]) == "area"
+    out = asyncio.run(P.propose(pack, Intent(pack=pack.name, values={}), f))
+    assert out["top"] == []

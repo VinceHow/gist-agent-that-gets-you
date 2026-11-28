@@ -21,8 +21,9 @@ SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
 MAX_PER_RUN = int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6"))      # agents one run may start, fan-outs included
 MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "6"))           # wall clock for a run's agents
+FIRST_SHARE = float(os.environ.get("GIST_FIRST_STAGE_SHARE", "0.55"))   # the first stage is cut at this share
 SYNTH_RESERVE = 45 if os.environ.get("GIST_FAKE") != "1" else 0       # seconds kept back for the final ranking
-FORCE_GRACE = 60.0
+FORCE_GRACE = 35.0
 
 
 def _min_left() -> float:
@@ -555,8 +556,10 @@ async def run_plan(run_id: str, pack, intent) -> None:
     end = t0 + MAX_MINUTES * 60
     checks = [s for s in pack.sources if s.get("stage") != "scout" and s["id"] not in budget["drop"]
               and _fan(s, (_stage_order(pack) or ["area"])[0]) == "check"] if budget["check"] else []
-    check_reserve = min(90.0, MAX_MINUTES * 60 * 0.3) if checks else 0.0
-    deadline = end - SYNTH_RESERVE - check_reserve   # research shares this; ranking, then checks on the picks, after
+    check_reserve = min(45.0, MAX_MINUTES * 60 * 0.1) if checks else 0.0   # checks also use whatever is left
+    deadline = end - SYNTH_RESERVE - check_reserve   # all research ends here; ranking, then checks on the picks
+    first_cut = min(deadline, t0 + MAX_MINUTES * 60 * FIRST_SHARE)   # the first stage hands in by here, so the
+                                                                     # next stage (e.g. the listings) always runs
     seeds = budget["cands"]
     ctx["candidates"] = ", ".join(seeds) or ctx.get("candidates", "")
     plan = _plan(pack, seeds, budget)
@@ -574,11 +577,18 @@ async def run_plan(run_id: str, pack, intent) -> None:
     by_stage = {st: [s for s in pack.sources if s.get("stage") == st and s["id"] not in budget["drop"]]
                 for st in stages}
 
+    later_planned = sum(1 for p in plan if p["stage"] != first and p["stage"] not in
+                        {c.get("stage") for c in checks})
+
     for stage in stages:
         srcs = by_stage.get(stage) or []
         if not srcs:
             continue
-        if deadline - time.monotonic() < _min_left():
+        is_first = stage == first
+        stage_end = first_cut if is_first and len(stages) > 1 else deadline
+        if not is_first:      # a later stage is never skipped while the run has any time before the ranking
+            stage_end = max(stage_end, min(end - SYNTH_RESERVE, time.monotonic() + 2 * _min_left()))
+        if stage_end - time.monotonic() < (_min_left() if is_first else _min_left() / 5):
             log_event(run_id, "agent.step", {"source": "gist", "text": f"Out of time, skipping the {stage} stage"})
             continue
         jobs = []
@@ -594,19 +604,25 @@ async def run_plan(run_id: str, pack, intent) -> None:
         jobs = jobs[:max(0, MAX_PER_RUN - stats["agents"])]
         if not jobs:
             continue
+        # keep the later stages' agent slots: a first-stage fallback never takes them
+        stats["limit"] = MAX_PER_RUN - (later_planned if is_first else 0)
         log_event(run_id, "stage.started", {"stage": stage})
         await asyncio.gather(*[_run_with_fallback(run_id, pack, sid, s, task, url, sem, stats, results,
-                                                  deadline=deadline)
+                                                  deadline=stage_end)
                                for sid, s, task, url in jobs])
+        stats["limit"] = MAX_PER_RUN
         ids = [j[0] for j in jobs]
         if stage == first:
-            areas = await _score_areas(pack, ctx["intent"], results, ids, seeds)
+            try:          # short: the next stage is waiting
+                areas = await asyncio.wait_for(_score_areas(pack, ctx["intent"], results, ids, seeds), 15)
+            except asyncio.TimeoutError:
+                areas = []
             ctx["areas"] = ", ".join(a["name"] for a in areas[:3]) or ctx["candidates"]
         elif any(_fan(s, first) != "check" for s in srcs):
             listings = _listings(results, ids) or listings
-        if stage != stages[-1] and deadline - time.monotonic() > _min_left():
-            await _check_in(run_id, pack, intent, ctx, results, ids, stage,
-                            wait=min(CHECKIN_WAIT, max(5.0, deadline - time.monotonic())))
+        if stage != stages[-1] and deadline - time.monotonic() > 2 * _min_left():
+            await _check_in(run_id, pack, intent, ctx, results, ids, stage,      # a question may not eat the
+                            wait=min(CHECKIN_WAIT, max(5.0, (deadline - time.monotonic()) * 0.25)))   # next stage
 
     log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
     synth = _add_glance(pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)

@@ -224,7 +224,7 @@ def test_glance_free_text_area_fact():
 def test_a_place_they_travel_to_needs_a_travel_lens():
     d = _draft()
     d["persona"]["city"] = "Bath"
-    d["dimensions"].append({"id": "club", "label": "Your club", "kind": "place", "hint": "map_pin",
+    d["dimensions"].append({"id": "club", "label": "Your club", "kind": "place", "hint": "map_pin", "role": "destination",
                             "prompt": "Where do you play?", "why": "Travel matters.", "default": "Bath Padel Club"})
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert pack is None and any("travel time" in e and "{club}" in e for e in errs)
@@ -240,3 +240,12 @@ def test_a_place_they_travel_to_needs_a_travel_lens():
 def test_no_place_no_travel_lens_needed():
     pack, errs = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == []
+
+
+def test_a_search_area_gets_no_travel_lens():
+    d = _draft()
+    d["persona"]["city"] = "Bath"
+    d["dimensions"].append({"id": "near", "label": "Search near", "kind": "place", "hint": "map_radius",
+                            "role": "search_area", "prompt": "Where should we look?", "why": "Local shops."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and not any("{near}" in s["task"] for s in pack.sources if s["stage"] == "area")

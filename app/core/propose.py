@@ -101,8 +101,11 @@ ABBR = {"avenue": "ave", "road": "rd", "street": "st", "crescent": "cres", "clos
 def _amounts(x) -> list[float]:
     out = []
     for m in re.finditer(r"(\d[\d,]*\.?\d*)\s*([kKmM](?![a-zA-Z]))?", str(x or "")):
+        raw = m.group(1)
+        if re.fullmatch(r"\d{1,3},\d{2}", raw):          # "89,95": a decimal comma (euro style)
+            raw = raw.replace(",", ".")
         try:
-            v = float(m.group(1).replace(",", ""))
+            v = float(raw.replace(",", ""))
         except ValueError:
             continue
         suf = (m.group(2) or "").lower()
@@ -120,7 +123,12 @@ def _price(x) -> tuple[float | None, bool]:
 
 
 def _text_price(text: str) -> str:
+    """The first price the text states, in the currency it states it ("89,95€" stays euros)."""
     m = re.search(r"([£$€]\s?\d[\d,]*(?:\.\d+)?\s*[kKmM]?(?![a-zA-Z]))", text)
+    t = re.search(r"(\d[\d.,]*)\s?(€|EUR\b|USD\b)", text)    # symbol after the number: "89,95€", "89.95 EUR"
+    if t and (not m or t.start() < m.start()):
+        sym = {"EUR": "€", "USD": "$"}.get(t.group(2), t.group(2))
+        return f"{sym}{t.group(1).replace(',', '.') if re.fullmatch(r'\d{1,3},\d{2}', t.group(1)) else t.group(1)}"
     if not m:
         return ""
     around = text[max(0, m.start() - 25):m.end() + 25]
@@ -206,7 +214,11 @@ def _rule_check(c: dict, limits: list[dict], words: list[str], model_vals: dict 
     for lim in limits:
         v, at_least = model_vals.get(lim["id"]), False
         if _is_currency(lim["unit"]):
-            pv, at_least = _price(c.get("price") or (c.get("facts") or {}).get("price"))
+            shown = str(c.get("price") or (c.get("facts") or {}).get("price") or "")
+            other = re.search(r"[£$€]", shown)
+            if other and other.group(0) != lim["unit"]:
+                continue                               # a price in another currency: not comparable as is
+            pv, at_least = _price(shown)
             if pv is not None:
                 v = max(v or 0, pv)
         if v is None:
@@ -320,17 +332,50 @@ def _cand(it: dict) -> dict:
             "url": it["url"], "facts": it["facts"]}
 
 
+NOT_FOUND = re.compile(r"\b(not found|not located|no results|could ?n[o']?t (find|locate)|unable to (find|locate|"
+                       r"complete)|wasn'?t found|no listings?|nothing found|not available|unavailable)\b", re.I)
+
+
+def _as_pick(it: dict) -> dict:
+    """Name a listing finding after what it is. A heading ("Price and availability") or a status suffix
+    ("X - Found in stock") gives way to the candidate the agent was searching for."""
+    c = it.get("candidate") or ""
+    subj = it["subject"]
+    if c and subj.lower().startswith(c.lower()):        # "X - Found in stock", "X Search on Shop": it is X
+        it["subject"] = c
+    elif c and not re.search(r"\d|,", subj):           # a heading, not a named item (addresses have commas/digits)
+        it["subject"] = c
+    if c and it["subject"].lower() == c.lower():        # the candidate itself is what's on offer: one pick for it
+        it["key"] = (c.lower(), None)
+    else:
+        it["key"] = (_norm_addr(it["facts"].get("address") or it["subject"]), it["key"][1])
+    return it
+
+
 def _candidates(pack, items: list[dict]) -> list[dict]:
     """What can be proposed: named findings from the candidate stages. Verification (check) findings are
-    evidence, not new candidates."""
-    named = [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout", "check")]
+    evidence, not new candidates; a search that found nothing is not a pick."""
+    for it in items:
+        if _stage_of(pack, it) == "listing":
+            _as_pick(it)
+    named = [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout", "check")
+             and not (NOT_FOUND.search(it["summary"]) and not it["facts"].get("price"))]
+    if any(s.get("stage") == "listing" for s in pack.sources):
+        # the plan searches a marketplace: only what that search found can be a pick, never a research finding
+        named = [it for it in named if _stage_of(pack, it) == "listing"]
+        named.sort(key=lambda it: not (it["url"] and it["url"] != it["page"]))
+        return named
+    named.sort(key=lambda it: not (it["url"] and it["url"] != it["page"]))   # the item's own page first
     return named or [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout")]
 
 
 def _stage_of(pack, item) -> str:
     if item.get("stage"):
         return item["stage"]
-    s = next((s for s in pack.sources if s.get("id") == item["source"]), None)
+    src = str(item.get("source") or "")
+    s = next((s for s in pack.sources if s.get("id") == src), None) or next(   # fan-outs: "<id>-<candidate>"
+        (s for s in sorted(pack.sources, key=lambda s: -len(str(s.get("id") or "")))
+         if s.get("id") and src.startswith(f"{s['id']}-")), None)
     return (s or {}).get("stage", "")
 
 
@@ -617,13 +662,21 @@ def _caveats(pack, items: list[dict], res: dict, hints: list[str]) -> list[str]:
         _, at_least = _price(c.get("price"))
         if at_least:
             out.append(f"{_short(c['title'])} is {c['price']}: the final price could be higher.")
+    money = [d.unit for d in pack.dimensions if d.kind == "number" and d.unit and len(d.unit) == 1
+             and not d.unit.isalpha()]
+    for c in res.get("top") or []:
+        sym = re.search(r"[£$€]", str(c.get("price") or ""))
+        if money and sym and sym.group(0) not in money:
+            out.append(f"{_short(c['title'])} is priced in {sym.group(0)} ({c['price']}): check the cost in "
+                       f"{money[0]}, delivery and returns.")
     for c in res.get("top") or []:
         unknown = (c.get("facts") or {}).get("unknown")
         if unknown:
             out.append(f"{_short(c['title'])}: {unknown} not stated in the listing, so check before viewing.")
     lenses = list(dict.fromkeys(it["lens"] for it in items if it["lens"] and _stage_of(pack, it) == "area"))
     if lenses and res.get("top"):
-        out.append(f"{', '.join(lenses[:3])} were checked for each area, not each address. Confirm for each pick.")
+        noun = str((pack.candidates or {}).get("label") or "option")
+        out.append(f"{', '.join(lenses[:3])} describe each {noun} in general, not this exact one. Confirm for each pick.")
     on_list = {_short(c["title"]).lower() for c in res.get("top") or []}
     others = {_short(it["subject"]).lower() for it in items if it["subject"]} - on_list
     for h in hints:
@@ -649,7 +702,9 @@ def _claims(pack, intent: Intent, top: list[dict]) -> list[str]:
     for lim in _limits(pack, intent):
         if _is_currency(lim["unit"]):
             vals = [_price(c.get("price")) for c in top]
-            if all(v is not None and not al and v <= lim["value"] for v, al in vals):
+            same = all(not re.search(r"[£$€]", str(c.get("price") or "")) or lim["unit"] in str(c.get("price"))
+                       for c in top)
+            if same and all(v is not None and not al and v <= lim["value"] for v, al in vals):
                 claims.append(f"all at or under {_fmt(lim['value'], lim['unit'])}")
     pri = list(intent.priorities)
     for p in pri:
@@ -675,7 +730,7 @@ async def _headline(pack, intent: Intent, top: list[dict]) -> str:
         return "Nothing found fits every one of your hard limits yet."
     claims = _claims(pack, intent, top)
     count = {1: "One pick", 2: "Two picks", 3: "Three picks"}.get(n, f"{n} picks")
-    plain = f"{count} that pass every hard limit you set" + (f", {claims[0]}." if claims else ".")
+    plain = f"{count} that {'passes' if n == 1 else 'pass'} every hard limit you set" + (f", {claims[0]}." if claims else ".")
     try:
         out = await asyncio.wait_for(call_model(
             HEADLINE_SYSTEM, f"Number of picks: {n}\nVerified claims: {json.dumps(claims)}\n"

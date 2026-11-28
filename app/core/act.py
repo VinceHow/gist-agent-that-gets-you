@@ -594,7 +594,7 @@ def _record_purchase(entry: dict) -> None:
     p = purchases_file()
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "a") as f:
-        f.write(events.scrub(json.dumps(entry, default=str), name_parts=True) + "\n")
+        f.write(json.dumps(events.scrub_obj(entry, name_parts=True), default=str) + "\n")
 
 
 class FakeActRun:

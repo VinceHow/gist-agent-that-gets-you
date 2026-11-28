@@ -337,7 +337,7 @@ class HoloRun:
                 # ask for whatever it has so far before giving up
                 try:
                     await self._handle.force_answer()
-                    ans = await asyncio.wait_for(self._final_answer(), 45)
+                    ans = await asyncio.wait_for(self._final_answer(), 30)
                     if ans is not None:
                         await self._q.put({"kind": "answer", "data": parse_answer(ans)})
                         got_answer = True

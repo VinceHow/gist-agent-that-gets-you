@@ -37,7 +37,7 @@ const COMPONENTS = {
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
   place: 'widget-map-pin', textarea: 'widget-text',
-  'plan-card': 'plan-card', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
+  'plan-card': 'plan-card', 'memory-card': 'memory-card', 'remembered-tag': 'remembered-tag', 'pb-remembered': 'brief-remembered', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
   'rc-why': 'why-line', 'act-all': 'approve-all', 'act-choose': 'choose-individually', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
@@ -277,8 +277,10 @@ function screenScout(scoutRun) {
     setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1600 : 400, readFor));
   };
   const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
+  const memSlot = h('div', { class: 'memory-slot', 'data-slot': 'memory' });
   let planShownAt = 0;
   const el = h('section', { class: 'screen scout' },
+    memSlot,
     planSlot,
     h('div', { class: 'scout-head' },
       h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
@@ -297,6 +299,11 @@ function screenScout(scoutRun) {
   let stop = null;
   setTimeout(() => {
     stop = streamRun(scoutRun, (ev) => {
+      if (ev.type === 'memory.recalled') {
+        const facts = ((ev.data || {}).facts || []).map(String).filter(Boolean);
+        if (facts.length) memSlot.replaceChildren(memoryCard(facts));
+        return;
+      }
       if (ev.type === 'plan.ready') {
         const pd = ev.data || {};
         planSlot.replaceChildren(planCard(pd)); planShownAt = Date.now();
@@ -320,6 +327,14 @@ function screenScout(scoutRun) {
       if (r.status === 'ready' && r.survey) { surveyReady = r.survey; if (scoutDone || Date.now() - run.t0 > 4000) advance(); }
     } catch (e) { /* keep polling */ }
   }, 1000);
+}
+
+// "Remembered": what memory brought back about this person, shown before anything is asked.
+function memoryCard(facts) {
+  return h('article', { class: 'memory-card', role: 'status' },
+    h('div', { class: 'eyebrow' }, 'Gist remembers you'),
+    h('ul', {}, facts.map((f) => h('li', {}, unmask(f)))),
+    h('p', { class: 'memory-note' }, 'You can change or remove any of this on the brief.'));
 }
 
 // "Here's how I'll tackle this": the plan the agent wrote for this goal.
@@ -659,6 +674,7 @@ function screenSurvey(survey) {
     const reply = h('p', { class: 'reply', 'aria-live': 'polite' });
     const card = h('article', { class: 'qcard', 'data-id': inv.id, hidden: i !== 0 },
       h('div', { class: 'qmain' },
+        inv.remembered && h('span', { class: 'remembered-tag', title: unmask(inv.remembered) }, 'Remembered'),
         h('h2', {}, inv.prompt),
         inv.widget === 'slider'
           ? h('p', { class: 'why' }, h('b', {}, 'Not sure exactly? '), 'Double-click the handle to make it fuzzy.')
@@ -803,6 +819,7 @@ async function goPlayback(given) {
         state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
       pb.summary && h('p', { class: 'summary' }, pb.summary),
       focusLine(pb.focus),
+      rememberedLines(pb.remembered),
       h('div', { class: 'pb-grid' }, sections),
       h('div', { class: 'pb-foot' },
         h('span', { class: 'note' }, 'Anything not quite right? Click any line to change it.'),
@@ -823,6 +840,23 @@ function focusLine(f) {
     f.why && h('p', { class: 'focus-why' }, f.why));
 }
 
+// Lines memory brought back; each can be removed. Kept lines go back on Go as edits.remembered.
+function rememberedLines(lines) {
+  if (!Array.isArray(lines) || !lines.length) return null;
+  const list = h('ul', { class: 'remembered-lines' }, lines.map((t) => {
+    const shown = unmask(t).replace(/^remembered from last time:\s*/i, '');   // the heading already says it
+    const li = h('li', { 'data-line': t }, h('span', {}, shown.charAt(0).toUpperCase() + shown.slice(1)),
+      h('button', { class: 'rm-remove', title: 'Don’t use this', 'aria-label': 'Remove', onclick: () => {
+        li.classList.toggle('removed');
+        li.querySelector('.rm-remove').textContent = li.classList.contains('removed') ? 'Undo' : '×';
+      } }, '×'));
+    return li;
+  }));
+  return h('div', { class: 'pb-remembered', 'data-slot': 'remembered' },
+    h('h3', {}, h('i'), 'Remembered from last time'), list,
+    h('p', { class: 'memory-note' }, 'Remove anything that’s no longer true; it won’t be used.'));
+}
+
 function collectEdits() {
   const edits = {};
   document.querySelectorAll('[data-field]').forEach((list) => {
@@ -836,6 +870,8 @@ function collectEdits() {
 
 async function sendGo() {
   const edits = collectEdits();
+  const rem = document.querySelector('.remembered-lines');
+  if (rem) edits.remembered = [...rem.querySelectorAll('li:not(.removed)')].map((li) => li.dataset.line);
   try {
     const goBody = Object.keys(edits).length ? { edits } : {};
     if (RESEARCH_MODE === 'replay') Object.assign(goBody, { mode: 'replay', speed: SPEED });
