@@ -1,0 +1,53 @@
+# A format example for the planner only (not a demo journey, never run): how a finished plan looks.
+title: Find a wedding venue
+goal: Choose a wedding venue for 80 guests near Bath that fits the day you picture.
+role: a couple planning their wedding
+persona:
+  situation: You're getting married next summer, about 80 guests, near Bath, around £12k for the venue.
+  opening: "We need a wedding venue near Bath for about 80 people."
+  city: Bath
+dimensions:
+  - {id: budget, label: Venue budget, kind: number, hint: budget_band, unit: "£", min: 4000, max: 30000, default: 12000,
+     prompt: "What's comfortable for the venue, and how far could you stretch?", why: "We search under it and flag anything worth the stretch."}
+  - {id: guests, label: Guests, kind: number, hint: stepper, min: 40, max: 150, default: 80,
+     prompt: "Roughly how many guests?", why: "Rules out rooms that are too small or feel empty."}
+  - {id: travel, label: Travel from Bath, kind: place, hint: map_radius,
+     prompt: "How far from Bath could guests reasonably travel?", why: "Every venue is checked against this drive."}
+  - {id: style, label: Style, kind: choice, hint: swipe, options: [Country house, Barn, Hotel, Garden marquee],
+     prompt: "Swipe through these: which feel like your day?", why: "We read reviews for the feel of each place."}
+  - {id: priorities, label: What matters most, kind: rank, hint: points,
+     options: [Food, Setting and views, Accommodation on site, Exclusive use, Easy parking],
+     prompt: "Share 100 points across what matters most.", why: "The weights break ties between venues."}
+  - {id: deal_breakers, label: Must, nice or no, kind: text, hint: tristate,
+     options: [Licensed for ceremonies, Outdoor ceremony option, Late licence after midnight, Step-free access, Fixed caterer only],
+     prompt: "Must have, nice to have, or a no?", why: "Hard nos are filtered out before you see a venue."}
+candidates:
+  label: venue
+  seed: [The Pump Room, Kelston Park, Priston Mill, Combe Hay Estate, Orchardleigh, Homewood]
+sources:
+  - {id: scout, stage: scout, lens: Where couples look, name: Web search, url: "https://www.bing.com/",
+     task: "In under a minute: 6-8 wedding venues near {city} that suit about this many guests, with typical prices. Goal: {goal}"}
+  - {id: reviews, stage: area, lens: Couples' reviews, name: Hitched, url: "https://www.hitched.co.uk/", per_candidate: true,
+     task: "For {candidate}, read the reviews: overall rating, what couples loved, any complaint that repeats."}
+  - {id: drive, stage: area, lens: Travel, name: Google Maps, url: "https://www.google.com/maps",
+     task: "For each of {candidates}, the drive time from {city} centre on a Saturday afternoon."}
+  - {id: listings, stage: listing, lens: Dates and prices, name: Bridebook, url: "https://bridebook.com/uk",
+     task: "For {areas}, find the venue pages with capacity, price for about {guests} guests, and the page link."}
+  - {id: check, stage: check, lens: Check, name: The venue page, url: "{listing_url}",
+     task: "Open the venue page and confirm capacity, what the price includes, and whether ceremonies are licensed."}
+synthesis: "Rank venues against the brief: hard nos first, then the weighted priorities."
+guardrails: [book a venue or pay a deposit, sign a contract, submit an enquiry with personal details]
+glance:
+  - {key: price, label: Price for your guests, from: listing, kind: money}
+  - {key: capacity, label: Capacity, from: listing, kind: count, words: [guests, capacity]}
+  - {key: ceremony, label: Ceremony licence, from: listing, kind: yesno, words: [licensed, ceremony]}
+  - {key: rating, label: Couples' rating, from: area, lens: "Couples' reviews", kind: text}
+  - {key: drive, label: Drive from Bath, from: area, lens: Travel, kind: minutes}
+act:
+  kind: request
+  calendar: true
+  action_title: "Request availability: {title}"
+  action_task: >-
+    Open the venue page and fill its enquiry form with {contact_name}, {contact_email}, {contact_phone} and the message
+    "{message}". STOP before the final send and ask for approval.
+  message: "Hello, we're planning a wedding for about {guests} guests and would love to know your availability {slots}."

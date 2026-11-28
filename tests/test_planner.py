@@ -72,7 +72,34 @@ def test_plan_journey_retries_then_falls_back(monkeypatch):
     monkeypatch.setattr(planner, "call_model", bad)
     p = asyncio.run(planner.plan_journey("We need our first family car, around £15k"))
     assert len(calls) == 2 and "problems" in calls[1]
-    assert p.name == "car"                                                     # nearest example pack
+    assert p.name == "car" and p.planned is False                              # offline only: nearest example
+
+
+def test_real_failure_never_borrows_another_journey(monkeypatch):
+    async def bad(system, user, schema, **k):
+        return {"dimensions": []}
+    monkeypatch.setattr(planner, "call_model", bad)
+    monkeypatch.delenv("GIST_FAKE", raising=False)
+    p = asyncio.run(planner.plan_journey("We need our first family car, around £15k"))
+    assert p.name.startswith("plan_generic") and p.planned is False
+
+
+def test_examples_are_neutral():
+    ex = planner._examples()
+    assert "format example (venue" in ex
+    for p in ("packs/house", "packs/car"):
+        assert p not in ex
+
+
+def test_checkout_act_for_shopping():
+    d = _draft()
+    d["dimensions"].append({"id": "shoe_size", "label": "Size", "kind": "choice", "hint": "choice",
+                            "options": ["UK 8", "UK 9", "UK 10"], "prompt": "Your size?", "why": "To buy the right pair."})
+    d["act"] = {"kind": "checkout", "calendar": False, "action_title": "Buy {title}", "action_task": "",
+                "message": "", "variant": [{"label": "Size", "dimension": "shoe_size"}]}
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.act["actions"] == [{"id": "buy", "kind": "checkout", "per_pick": True,
+                                                   "title": "Buy {title}", "variant": {"Size": "{shoe_size}"}}]
 
 
 def test_plan_journey_uses_model_and_scout(monkeypatch):
@@ -80,7 +107,7 @@ def test_plan_journey_uses_model_and_scout(monkeypatch):
         return _draft()
     monkeypatch.setattr(planner, "call_model", good)
     p = asyncio.run(planner.plan_journey("I need running shoes", scout={"candidates": ["X1", "X2"]}))
-    assert p.title == "Find running shoes" and p.candidates["seed"] == ["X1", "X2"]
+    assert p.title == "Find running shoes" and p.candidates["seed"] == ["X1", "X2"] and p.planned is True
 
 
 def test_fakes_fall_back_to_generic_for_unknown_goal():
