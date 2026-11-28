@@ -201,3 +201,30 @@ def test_errors_are_plain_and_the_spend_cap_still_alerts(client, card, monkeypat
     assert act.plain_act_error("the shop needs an account", a).endswith("nothing was bought.")
     assert incidents.alert_for({"run": run, "type": "act.error", "data": {
         "id": "x", "error": act.plain_act_error("boom", a)}})["kind"] == "action_failed"
+
+
+@pytest.mark.parametrize("reason,shown", [
+    ("Size 9 isn't offered here, only 5.5 and 6.", "Stopped: size 9 isn't offered here, only 5.5 and 6. Nothing was bought."),
+    ("Out of stock for Zed Sentinelson at ZZ9 9ZZ", None),            # personal details never reach the card
+    ("TimeoutError: 504 from https://x.example/api", None),           # a technical cause: the plain generic line
+])
+def test_a_stopped_checkout_says_why_in_plain_words(client, buyer, monkeypatch, reason, shown):  # noqa: F811
+    async def stops(self):
+        yield {"kind": "step", "text": "Choosing the size"}
+        yield {"kind": "answer", "data": {"paid": False, "stopped_because": reason}}
+    monkeypatch.setattr(act.FakeActRun, "_checkout_events", stops)
+    run = _shop_run()
+    client.post(f"/api/run/{run}/act/buy-1/approve")
+    err = _wait(client, run, "act.error", "buy-1")[0]["data"]["error"]
+    if shown:
+        assert err == shown
+    else:
+        assert "nothing was bought" in err.lower() and "504" not in err and "http" not in err
+    assert "Zed" not in err and "ZZ9" not in err
+
+
+def test_a_stopped_request_says_nothing_was_sent():
+    a = act.Action("book-1", "book", "Ask", pick={"url": "https://x.example/1"})
+    assert act.stopped_line("The contact form needs a booking reference", a) == \
+        "Stopped: the contact form needs a booking reference. Nothing was sent."
+    assert act.stopped_line("", a) is None and act.stopped_line("Error: null", a) is None

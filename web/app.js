@@ -1920,7 +1920,7 @@ function actState(run, id, state, err) {
     if (state === 'declined') { c.btns.replaceChildren(h('span', { class: 'act-note' }, c.kind === 'checkout' ? 'Not bought' : 'Not sent')); c.stepEl.textContent = ''; }
     if (state === 'done') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Done ✓'));
     if (state === 'error') {
-      const calm = /^stopped before/i.test(err || '');      // a guard that worked (e.g. over the spend limit) is not a failure
+      const calm = /^(stopped\b|nothing was bought: stopped)/i.test(err || '');   // a guard or an honest stop, not a failure
       c.btns.replaceChildren(h('span', { class: 'act-note' + (calm ? ' act-calm' : ' act-error') }, calm ? capFirst(err) : (err || 'Something went wrong')));
       c.stepEl.textContent = '';
     }

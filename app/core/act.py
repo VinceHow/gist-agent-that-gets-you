@@ -24,12 +24,18 @@ SEND_NOW = ("Approved by the person. Press the final send/submit button now, onc
             "text you see.")
 DONT_SEND = "Not approved. Do NOT press send or submit. Stop now and report that nothing was sent."
 GATE_NOTE = ("\nWhen the form is completely filled, call request_send with a one-line summary instead of pressing "
-             "the final send/submit button, and wait for its answer. Press send only if it says approved.")
-RESULT_SCHEMA = {"type": "object", "properties": {"sent": {"type": "boolean"}, "confirmation": {"type": "string"}},
-                 "required": ["sent"]}
+             "the final send/submit button, and wait for its answer. Press send only if it says approved. If you "
+             "can't get that far, answer sent false with stopped_because: one plain sentence on what you saw.")
+RESULT_SCHEMA = {"type": "object", "properties": {"sent": {"type": "boolean"}, "confirmation": {"type": "string"},
+                                                "stopped_because": {"type": "string"}}, "required": ["sent"]}
 
 
 TERMINAL = {"done", "sent", "declined", "error"}
+
+
+class AgentStopped(RuntimeError):
+    """The act agent stopped on its own and said why (an option not offered, an item out of stock...)."""
+
 
 
 @dataclass
@@ -296,7 +302,10 @@ async def _run_action(run_id: str, st: ActState, a: Action) -> None:
         a.status = "error"
         raw = events.scrub(str(exc), name_parts=True)[:300]
         _log.warning("action %s in run %s stopped: %s", a.id, run_id, raw)   # the detail for us, not the page
-        log_event(run_id, "act.error", {"id": a.id, "error": plain_act_error(raw, a)})
+        line = plain_act_error(raw, a)
+        if isinstance(exc, AgentStopped) and "needs an account" not in raw.lower():
+            line = stopped_line(raw, a) or line
+        log_event(run_id, "act.error", {"id": a.id, "error": line})
     _maybe_close(run_id, st)
 
 
@@ -304,6 +313,24 @@ def _site(a: "Action") -> str:
     from urllib.parse import urlsplit
     host = urlsplit(str(a.pick.get("url") or "")).hostname or ""
     return host.removeprefix("www.") or "the site"
+
+
+TECHNICAL = re.compile(r"traceback|exception|\berror\b|https?://|[{}<>]|\b[45]\d\d\b|\bnull\b|\bundefined\b", re.I)
+
+
+def stopped_line(reason: str, a: "Action") -> str | None:
+    """The agent's own reason for stopping, in plain words: "Stopped: size 9 isn't available here (only 5.5 and 6).
+    Nothing was bought." None when the reason is empty or reads like a technical error (then the generic line)."""
+    r = " ".join(str(events.scrub(reason or "", name_parts=True)).split()).strip().rstrip(".!;:,")
+    if not r or len(r) < 4 or TECHNICAL.search(r):
+        return None
+    if len(r) > 160:
+        r = r[:160].rsplit(" ", 1)[0] + "…"
+    if r[:1].isupper() and not r[1:2].isupper():
+        r = r[:1].lower() + r[1:]
+    r = re.sub(r"^(i |the agent )?(stopped|stopping)( because| as)?:?\s*", "", r, flags=re.I) or r
+    end = "Nothing was bought." if a.kind == "checkout" else "Nothing was sent."
+    return f"Stopped: {r}. {end}"
 
 
 def plain_act_error(raw: str, a: "Action") -> str:
@@ -467,6 +494,8 @@ async def _book(run_id: str, st: ActState, a: Action) -> None:
         elif ev["kind"] == "answer":
             data = ev.get("data") or {}
             if not approved:
+                if str(data.get("stopped_because") or "").strip():
+                    raise AgentStopped(str(data["stopped_because"]))
                 raise RuntimeError("the agent finished without pausing before send")
             conf = str(data.get("confirmation") or data.get("note") or "")[:300]
             record({**entry, "confirmed": bool(data.get("sent", True)), "confirmation": conf})
@@ -497,6 +526,8 @@ CHECKOUT_RESULT = {"type": "object", "properties": {
     "stopped_because": {"type": "string"}}, "required": ["paid"]}
 CHECKOUT_TASK = """Open this product page: {url}
 Choose exactly this option: {variant}. Add one to the basket and go to checkout.
+If that option isn't offered or anything else stops you, answer paid false with stopped_because: one plain
+sentence on what you saw (e.g. "size 9 isn't offered, only 5.5 and 6").
 Check out as a GUEST. If the shop forces you to create an account or sign in, stop and answer paid false with
 stopped_because "the shop needs an account".
 Delivery: name {delivery_name}, address {delivery_address}, postcode {delivery_postcode}, email {contact_email},
@@ -645,7 +676,9 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
         elif ev["kind"] == "answer":
             d = ev.get("data") or {}
             if not approved:
-                raise RuntimeError(str(d.get("stopped_because") or "the agent stopped before the payment step"))
+                if str(d.get("stopped_because") or "").strip():
+                    raise AgentStopped(str(d["stopped_because"]))
+                raise RuntimeError("the agent stopped before the payment step")
             conf, order = str(d.get("confirmation") or "")[:300], str(d.get("order") or "")[:60]
             _record_purchase({**entry, "paid": bool(d.get("paid")), "order": order, "confirmation": conf})
             a.status = "sent"
