@@ -200,3 +200,23 @@ def test_packs_list_default_first(client, monkeypatch):
     for first in ("house", "car"):
         monkeypatch.setenv("GIST_DEFAULT_PACK", first)
         assert client.get("/api/packs").json()[0]["name"] == first
+
+
+def test_env_file_fills_an_empty_value(tmp_path, monkeypatch):
+    from app.server import load_env_file
+    f = tmp_path / ".env.local"
+    f.write_text("GIST_T_E=from-file\n")
+    monkeypatch.setenv("GIST_T_E", "")
+    assert load_env_file(f) == ["GIST_T_E"] and os.environ["GIST_T_E"] == "from-file"
+
+
+def test_agent_sdk_sees_key_from_env_file(tmp_path, monkeypatch):
+    """The agent SDK reads HAI_API_KEY from the environment, so a key in .env.local reaches it with no proxy."""
+    hai = pytest.importorskip("hai_agents")
+    from app.server import load_env_file
+    monkeypatch.delenv("HAI_API_KEY", raising=False)
+    (tmp_path / ".env.local").write_text("HAI_API_KEY=hai-test-from-file-123456\n")
+    load_env_file(tmp_path / ".env.local")
+    c = hai.AsyncClient()
+    w = getattr(c, "_client_wrapper", None)
+    assert w is not None and w.get_headers()["Authorization"] == "Bearer hai-test-from-file-123456"

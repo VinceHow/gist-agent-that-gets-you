@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_env_file(path: Path) -> list[str]:
-    """Read KEY=VALUE lines into the environment (existing values win). Returns the names set, never values."""
+    """Read KEY=VALUE lines into the environment (non-empty existing values win). Returns the names set, never values."""
     names = []
     if not path.is_file():
         return names
@@ -26,7 +26,7 @@ def load_env_file(path: Path) -> list[str]:
             continue
         k, v = line.removeprefix("export ").split("=", 1)
         k, v = k.strip(), v.strip().strip('"').strip("'")
-        if k and v and k not in os.environ:
+        if k and v and not os.environ.get(k):  # an empty shell value does not hide the file's
             os.environ[k] = v
             names.append(k)
     return names
