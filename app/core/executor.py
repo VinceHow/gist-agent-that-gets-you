@@ -15,6 +15,7 @@ from app.core.model import call_model
 MAX_AGENTS = int(os.environ.get("GIST_MAX_AGENTS", "3"))   # the H account runs this many agents at once
 AGENT_SECONDS = int(os.environ.get("GIST_AGENT_SECONDS", "300"))
 CHECK_TOP = 2
+MAX_CANDIDATES = 3
 SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
 CHECKIN_WAIT = 0.2 if os.environ.get("GIST_FAKE") == "1" else float(os.environ.get("GIST_CHECKIN_WAIT", "90"))
@@ -92,18 +93,23 @@ def _candidate_list(pack, intent) -> list[str]:
     """What the first stage compares: the person's picks, else the scout's finds, else the pack's seed."""
     for d in pack.dimensions:
         if getattr(d, "from_scout", False) and isinstance(intent.values.get(d.id), list) and intent.values[d.id]:
-            return [str(x) for x in intent.values[d.id]][:6]
+            return [str(x) for x in intent.values[d.id]][:MAX_CANDIDATES]
     sc = (_last_scout.get(pack.name) or {}).get("candidates") or []
-    return list(sc)[:6] or list((pack.candidates or {}).get("seed", []))
+    return (list(sc) or list((pack.candidates or {}).get("seed", [])))[:MAX_CANDIDATES]
 
 
-def _plan(pack) -> list[dict]:
+def _plan(pack, cands: list[str]) -> list[dict]:
     plan = []
     for s in pack.sources:
         if s.get("stage") == "scout":
             continue
         base = {"lens": s.get("lens", ""), "name": s.get("name", ""), "stage": s.get("stage", "area")}
-        if "{listing_url}" in s.get("url", ""):
+        if s.get("indicative"):
+            base["indicative"] = True
+        if s.get("per_candidate"):
+            for c in cands:
+                plan.append({**base, "source": f"{s['id']}-{c}", "url": s.get("url"), "candidate": c})
+        elif "{listing_url}" in s.get("url", ""):
             for i in range(CHECK_TOP):
                 plan.append({**base, "source": f"{s['id']}-{i + 1}", "url": None})
         else:
@@ -128,7 +134,8 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
         if url:
             stats["sites"].add(urlparse(url).netloc.removeprefix("www."))
         log_event(run_id, "agent.started", {"source": src_id, "view_url": run.view_url, "url": url,
-                                             "lens": src.get("lens", ""), "name": src.get("name", "")})
+                                             "lens": src.get("lens", ""), "name": src.get("name", ""),
+                                             **({"indicative": True} if src.get("indicative") else {})})
         t0 = time.monotonic()
         try:
             async for ev in run.events():
@@ -140,7 +147,13 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                     log_event(run_id, "agent.ask", {"source": src_id, "question": ev.get("question", ""),
                                                     "options": ev.get("options", [])})
                 elif k == "answer":
-                    results[src_id] = ev.get("data") or {}
+                    data = ev.get("data") or {}
+                    shots = list(getattr(run, "shots", []) or [])[-3:]
+                    if shots:
+                        for f in data.get("findings") or []:
+                            if isinstance(f, dict):
+                                f.setdefault("shots", shots)
+                    results[src_id] = data
                     log_event(run_id, "agent.answer", {"source": src_id, "data": results[src_id],
                                                        "seconds": round(time.monotonic() - t0)})
                 elif k == "error":
@@ -300,14 +313,22 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
     if not found:
         return
     try:
-        out = await call_model(
-            "You check agents' findings against a person's brief. Only flag a real clash with a deal-breaker or a "
-            "hard limit (for example nothing meets two limits together). If there is one, write one short question "
-            "with two or three concrete options, the most sensible first. Otherwise conflict is false.",
-            f"Brief:\n{ctx['intent']}\n\nFindings after the {stage} stage:\n" + json.dumps(found, default=str)[:12000],
-            CHECKIN_SCHEMA, timeout=20)
-    except Exception:
-        return
+        from app.core.checkin import find_conflict
+    except ImportError:
+        find_conflict = None
+    if find_conflict is not None:
+        c = await find_conflict(pack, intent, [{k: v for k, v in f.items() if k != "shots"} for f in found])
+        out = {"conflict": bool(c), **(c or {})}
+    else:
+        try:
+            out = await call_model(
+                "You check agents' findings against a person's brief. Only flag a real clash with a deal-breaker or "
+                "a hard limit (for example nothing meets two limits together). If there is one, write one short "
+                "question with two or three concrete options, the most sensible first. Otherwise conflict is false.",
+                f"Brief:\n{ctx['intent']}\n\nFindings after the {stage} stage:\n"
+                + json.dumps(found, default=str)[:12000], CHECKIN_SCHEMA, timeout=20)
+        except Exception:
+            return
     if not out.get("conflict") or not out.get("question"):
         return
     opts = [o for o in out.get("options") or [] if o][:3] or ["Carry on as planned"]
@@ -325,9 +346,15 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
     ctx["intent"] = intent_words(pack, intent)
 
 
-def _jobs(pack, srcs, ctx, template=None):
+def _jobs(pack, srcs, ctx, template=None, cands=None):
     jobs = []
     for s in srcs:
+        if s.get("per_candidate") and cands:
+            for c in cands:
+                c2 = {**ctx, "candidate": c}
+                sid, src, task, url = _jobs(pack, [{**s, "per_candidate": False}], c2, template)[0]
+                jobs.append((f"{s['id']}-{c}", s, task, url))
+            continue
         url = _fill(s.get("url", ""), ctx)
         task = _fill(template or pack.task_template, {**ctx, "task": _fill(s.get("task", ""), ctx), "url": url})
         jobs.append((s["id"], s, task, url))
@@ -337,7 +364,8 @@ def _jobs(pack, srcs, ctx, template=None):
 async def run_plan(run_id: str, pack, intent) -> None:
     t0 = time.monotonic()
     ctx = _context(pack, intent)
-    plan = _plan(pack)
+    seeds = _candidate_list(pack, intent)
+    plan = _plan(pack, seeds)
     _meta.update({p["source"]: {"lens": p["lens"], "name": p["name"]} for p in plan})
     log_event(run_id, "run.started", {"plan": plan})
     sem = _slots()
@@ -346,7 +374,6 @@ async def run_plan(run_id: str, pack, intent) -> None:
     areas: list[dict] = []
     listings: list[dict] = []
     by_stage = {st: [s for s in pack.sources if s.get("stage") == st] for st in STAGES}
-    seeds = _candidate_list(pack, intent)
 
     for n, stage in enumerate(STAGES):
         srcs = by_stage.get(stage) or []
@@ -362,7 +389,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
                     sid, src, task, url = _jobs(pack, [s], {**ctx, "listing_url": l["url"]})[0]
                     jobs.append((f"{sid}-{i + 1}", src, task, url))
         else:
-            jobs = _jobs(pack, srcs, ctx)
+            jobs = _jobs(pack, srcs, ctx, cands=seeds)
         log_event(run_id, "stage.started", {"stage": stage})
         await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, sem, stats, results)
                                for sid, s, task, url in jobs])
