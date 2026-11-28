@@ -18,11 +18,11 @@ dimensions:
      options: [Over 60,000 miles, Manual gearbox, No ISOFIX]}
 
 scripted:
-  - {id: q-fuel, widget: this_or_that, dimension: fuel, prompt: Which way are you leaning?,
+  - {id: q-fuel, widget: this_or_that, dimension: fuel, prompt: "Which way are you leaning?",
      why: Sets the running-cost check., options: [Electric or hybrid, Petrol or diesel]}
-  - {id: q-budget, widget: slider, dimension: budget, prompt: Where does the budget top out?,
+  - {id: q-budget, widget: slider, dimension: budget, prompt: "Where does the budget top out?",
      why: We search a little under it., min: 5000, max: 40000, step: 500, unit: "£", default: 15000}
-  - {id: q-breakers, widget: toggle_set, dimension: deal_breakers, prompt: Any hard nos?,
+  - {id: q-breakers, widget: toggle_set, dimension: deal_breakers, prompt: "Any hard nos?",
      why: Filtered before you see a car., options: [Over 60,000 miles, Manual gearbox, No ISOFIX]}
 
 candidates:
