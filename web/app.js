@@ -33,7 +33,7 @@ const COMPONENTS = {
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
   acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
-  'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent', 'act-fields': 'act-fields',
+  'act-needs': 'act-needs-you', 'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent', 'act-fields': 'act-fields',
   safe: 'safety-note', timer: 'run-timer',
 };
 function h(tag, attrs = {}, ...kids) {
@@ -685,6 +685,7 @@ function onEvent(run, ev) {
     case 'synthesis': renderResults(run, d); break;
     case 'act.proposed': renderActs(run, d.actions || []); break;
     case 'calendar.slots': actSlots(run, d); break;
+    case 'calendar.needs_you': actNeedsYou(run, d); break;
     case 'act.approved': actState(run, d.id, 'working'); break;
     case 'act.declined': actState(run, d.id, 'declined'); break;
     case 'act.ready': actReady(run, d); break;
@@ -949,8 +950,21 @@ function showSlots(c, d) {
     d.note && h('div', { class: 'act-note' }, d.note)));
 }
 
+const PHONE = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>';
+
+// The calendar agent is waiting for the owner to approve a sign-in on their phone. Cleared by calendar.slots.
+function actNeedsYou(run, d) {
+  const c = run.acts && (run.acts.get(d.id || 'calendar') || [...run.acts.values()].find((x) => x.kind === 'calendar'));
+  if (!c) return;
+  c.body.querySelector('.act-needs')?.remove();
+  c.card.dataset.needsYou = '1';
+  c.body.prepend(h('div', { class: 'act-needs', role: 'alert' },
+    h('span', { class: 'act-needs-icon', html: PHONE }), h('span', { class: 'act-needs-text' }, d.message || 'Check your phone')));
+}
+
 function actSlots(run, d) {
   run.slots = d;
+  if (run.acts) run.acts.forEach((c) => { c.body.querySelector('.act-needs')?.remove(); delete c.card.dataset.needsYou; });
   if (run.acts) run.acts.forEach((c) => { if (c.kind === 'calendar') showSlots(c, d); });
 }
 
