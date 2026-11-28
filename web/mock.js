@@ -72,10 +72,14 @@ export function createMock(qs) {
       e('act.approved', { id: a.id });
       if (a.kind === 'calendar') { await sleep(T(600)); e('act.done', { id: a.id }); return; }
       e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
-      for (const t of ['Opened the listing', 'Found the contact form', 'Filled in your name and the times', 'Stopped before Send']) {
-        await sleep(T(700)); e('agent.step', { source: a.id, text: t });
+      for (const t of ['Opened the listing', 'Found the contact form']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
+      if (a.id === 'book-1') {
+        e('agent.ask', { source: a.id, question: 'The form asks for a preferred contact method. Which one?', options: ['Email', 'Phone'] });
+        await new Promise((r) => { waiters[runId + a.id] = r; setTimeout(r, qs.has('noask') ? 300 : 90000); });
+        e('agent.step', { source: a.id, text: 'Got it, carrying on' });
       }
-      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.' });
+      for (const t of ['Filled in your name and the times', 'Stopped before Send']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
+      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message', fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
       const v2 = await wait(a.id);
       if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
       await sleep(T(900));

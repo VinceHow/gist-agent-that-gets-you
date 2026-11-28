@@ -103,3 +103,6 @@ The stream stays open past `run.done` until `act.closed` when the run proposed a
 | `act-step` | | book cards: latest live step (`agent.step` with `source` = action id), `.flash` on update |
 | `act-shot` / `act-summary` | | at `act.ready`: the filled form (re-fetched every 3 s while waiting) and the summary |
 | `act-sent` | | "Sent ✓" + `.act-confirmation` after `act.sent`; `.act-note` holds "Not sent" / "Done ✓" / the error |
+| `act-fields` | | at `act.ready`: `dl.act-fields` of `fields` (field → value, personal details as "[you]"). The Send button reads `Send (Holo will press "<button>")` when `button` is given |
+
+A booking agent may ask a question before its form is ready (`agent.ask` with `source` = action id): it shows as a normal `checkin-card` (answer → `POST /api/run/{run}/reply`) and the card's `act-step` reads "Waiting for you: …".
