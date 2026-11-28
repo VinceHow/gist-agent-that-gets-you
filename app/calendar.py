@@ -7,6 +7,7 @@ GIST_FAKE):
 - profile: a Holo agent in a cloud browser that loads the account's default browser profile, already signed in to
   the calendar (one-off login: scripts/holo_login.sh). Read only.
 - holotab: the same agent task, run by Holo inside the user's own browser (HoloTab extension).
+- workstation: the same task on an H Company workstation whose Chrome keeps the sign-in (app/workstation.py).
 - fallback: fixed slots from GIST_FALLBACK_SLOTS ("Tue 1 Dec 18:00; Thu 3 Dec 18:30"; the date wins over the weekday). Used whenever an agent fails,
   times out or finds the calendar signed out. Then the iCal link (GIST_ICAL_URL) if set, then the rules alone.
 - fake: no busy times (tests, offline).
@@ -166,6 +167,45 @@ async def busy_from_agent(start: datetime, days: int, mode: str = "profile", on_
     return out
 
 
+async def busy_from_workstation(start: datetime, days: int, on_step=None) -> list[tuple[datetime, datetime]]:
+    """Busy blocks read on the kept workstation session. Raises NotSignedIn, workstation.Busy or TimeoutError."""
+    from app import workstation
+    from app.core.guardrails import is_irreversible
+    from app.core.holo import _action_text, _step_text
+    guard = SimpleNamespace(guardrails=READ_ONLY_STOPS)
+    task = (f"Open {workstation.CALENDAR_URL} in Chrome (you should already be signed in). "
+            + AGENT_TASK.format(days=days, start=start.strftime("%A %d %B %Y")))
+
+    def on_event(e: dict):
+        d = e.get("data") or {}
+        if e.get("type") == "AgentEvent" and d.get("kind") == "policy_event":
+            act = _action_text(d)
+            if act and is_irreversible(act, guard):
+                return False     # read only: an editing click ends the read
+            txt = _step_text("policy_event", d)
+            if txt and on_step:
+                try:
+                    on_step(txt, False)
+                except Exception:
+                    pass
+        return True
+    raw = await workstation.read(task, AGENT_SCHEMA, on_event, SIGNIN_WAIT)
+    if raw is None:
+        raise RuntimeError("no answer")
+    from app.core.holo import parse_answer
+    data = raw if isinstance(raw, dict) else parse_answer(raw)
+    if data.get("signed_in") is False:
+        raise NotSignedIn("calendar not signed in")
+    out = []
+    for b in data.get("busy") or []:
+        try:
+            s_, e_ = (datetime.fromisoformat(str(b[k]).replace("Z", "+00:00")) for k in ("start", "end"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append((_aware(s_), _aware(e_)))
+    return out
+
+
 # ---------- slots ----------
 def _hm(s: str) -> time:
     h, m = s.split(":")
@@ -232,6 +272,20 @@ async def free_slots(rules: dict, now: datetime | None = None, on_step=None) -> 
     if src == "fake":
         LAST_SOURCE = "fake"
         return slots_from(rules, [], now)
+    if src == "workstation":
+        from app import workstation
+        try:
+            busy = await busy_from_workstation(now, days, on_step)
+            LAST_SOURCE = src
+            return slots_from(rules, busy, now)
+        except NotSignedIn:
+            LAST_NOTE = "The calendar computer is signed out; using your saved free times"
+        except workstation.Busy:
+            LAST_NOTE = "The calendar computer is busy; using your saved free times"
+        except asyncio.TimeoutError:
+            LAST_NOTE = "Reading the calendar timed out; using your saved free times"
+        except Exception:
+            LAST_NOTE = "couldn't read the calendar; using your saved free times"
     if src in ("signin", "profile", "holotab"):
         try:
             busy = await busy_from_agent(now, days, src, on_step)
