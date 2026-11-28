@@ -4,7 +4,7 @@ Writes the events in the contract as it goes (run.started, stage.started, agent.
 Domain-free: every word, site and task comes from the pack.
 """
 from __future__ import annotations
-import asyncio, json, logging, os, re, time
+import asyncio, json, logging, os, re, time, weakref
 from urllib.parse import urlparse
 
 from app.core import holo
@@ -30,16 +30,18 @@ def _min_left() -> float:
     """Below this many seconds left, don't start another stage or agent (a tenth of the cap, at most 25 s)."""
     return min(25.0, MAX_MINUTES * 60 * 0.1)       # after the deadline, how long an agent may take to hand in what it has
 CHECKIN_WAIT = 0.2 if os.environ.get("GIST_FAKE") == "1" else float(os.environ.get("GIST_CHECKIN_WAIT", "90"))
-_sems: dict[int, asyncio.Semaphore] = {}
+_sems: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _last_scout: dict[str, dict] = {}              # pack name -> latest scout.done, for {candidates}
 
 
 def _slots() -> asyncio.Semaphore:
-    """One account-wide limit on live agents, shared by every run in this process (per event loop)."""
-    loop = id(asyncio.get_running_loop())
-    if loop not in _sems:
-        _sems[loop] = asyncio.Semaphore(MAX_AGENTS)
-    return _sems[loop]
+    """One account-wide limit on live agents, shared by every run in this process (per event loop). Keyed by the
+    loop itself, weakly: a new loop never inherits a dead loop's semaphore (and its held slots) through id reuse."""
+    loop = asyncio.get_running_loop()
+    sem = _sems.get(loop)
+    if sem is None:
+        sem = _sems[loop] = asyncio.Semaphore(MAX_AGENTS)
+    return sem
 
 _live: dict[tuple[str, str], object] = {}      # (run_id, source) -> AgentRun, for replies
 
