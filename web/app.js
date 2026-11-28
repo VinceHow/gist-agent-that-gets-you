@@ -8,6 +8,7 @@ const RESEARCH_MODE = (qs.has('replay') || qs.get('research') === 'replay') ? 'r
 const SCOUT_MODE = (qs.has('replay') || qs.get('scout') === 'replay') ? 'replay' : 'live';
 const SPEED = Number(qs.get('speed')) || 8;
 const MOCK = qs.has('mock');
+const FAST = qs.has('fast');
 let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
@@ -27,7 +28,7 @@ const COMPONENTS = {
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
   place: 'widget-map-pin', textarea: 'widget-text',
-  'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
+  'plan-card': 'plan-card', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
   'rc-why': 'why-line', 'act-all': 'approve-all', 'act-choose': 'choose-individually', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
@@ -135,14 +136,21 @@ function streamRun(runId, onEvent) {
 async function screenStart() {
   setDots('start');
   $app.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Getting ready…'));
+  // Example goals come from the server; older servers only list packs, whose openings serve instead.
+  state.examples = [];
   try {
-    state.packs = await api('GET', '/api/packs');
-  } catch (e) {
-    $app.replaceChildren(h('div', { class: 'loading' }, 'Could not reach the server. Press ', h('kbd', {}, 'R'), ' for the recorded run.'));
-    return;
-  }
+    const ex = await api('GET', '/api/examples');
+    state.examples = (Array.isArray(ex) ? ex : ex.examples || []).map((x) => (typeof x === 'string' ? x : x.text || x.goal || '')).filter(Boolean).slice(0, 3);
+  } catch (e) { /* fall back below */ }
+  state.packs = [];
   const want = qs.get('pack');
-  state.pack = state.packs.find((p) => p.name === want) || null;
+  if (!state.examples.length || want) {
+    try { state.packs = await api('GET', '/api/packs'); } catch (e) {
+      if (!state.examples.length) { $app.replaceChildren(h('div', { class: 'loading' }, 'Could not reach the server. Press ', h('kbd', {}, 'R'), ' for the recorded run.')); return; }
+    }
+  }
+  if (!state.examples.length) state.examples = state.packs.map((p) => p.persona?.opening).filter(Boolean).slice(0, 3);
+  state.pack = (want && state.packs.find((p) => p.name === want)) || null;      // ?pack= still works, but isn't needed
   renderStart();
 }
 
@@ -161,7 +169,7 @@ function renderStart() {
     startSession(goal);
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); submit(); } });
-  const examples = state.packs.filter((p) => p.persona?.opening);
+  const examples = state.examples || [];
   const el = h('section', { class: 'screen center' },
     h('div', { class: 'start' },
       h('div', { class: 'eyebrow' }, 'Say what you really want'),
@@ -170,11 +178,10 @@ function renderStart() {
       h('div', { class: 'goal-wrap' }, ta, go),
       examples.length > 0 && h('div', { class: 'examples' },
         h('span', { class: 'ex-label' }, 'For example'),
-        examples.map((p) => h('button', {
-          class: 'example' + (chosen && chosen.name === p.name ? ' on' : ''),
-          title: p.persona.situation || '',
-          onclick: () => { state.pack = p; ta.value = p.persona.opening; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x.textContent.includes(p.persona.opening))); },
-        }, h('b', {}, p.persona.name ? p.persona.name + ': ' : ''), `“${p.persona.opening}”`))),
+        examples.map((text) => h('button', {
+          class: 'example',
+          onclick: (e) => { ta.value = text; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); },
+        }, `“${text}”`))),
       h('div', { class: 'hint' }, 'Press ', h('kbd', {}, 'R'), ' to watch the run recorded earlier today'),
     ));
   show(el, 'start');
@@ -209,9 +216,13 @@ function screenScout(scoutRun) {
     advanced = true;
     status.replaceChildren('Your questions are ready');
     status.classList.add('ok');
-    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, scoutDone ? 1600 : 400);
+    const readFor = planShownAt ? Math.max(0, planShownAt + (FAST ? 800 : 4500) - Date.now()) : 0;   // let the plan be read
+    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, Math.max(scoutDone ? 1600 : 400, readFor));
   };
+  const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
+  let planShownAt = 0;
   const el = h('section', { class: 'screen scout' },
+    planSlot,
     h('div', { class: 'scout-head' },
       h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
       h('h1', {}, 'Doing a little homework first…'),
@@ -229,6 +240,7 @@ function screenScout(scoutRun) {
   let stop = null;
   setTimeout(() => {
     stop = streamRun(scoutRun, (ev) => {
+      if (ev.type === 'plan.ready') { planSlot.replaceChildren(planCard(ev.data || {})); planShownAt = Date.now(); return; }
       if (ev.type === 'scout.done') { scoutDone = true; addFacts(ev.data?.facts || []); setTimeout(advance, (ev.data?.facts || []).length * 260 + 400); return; }
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
       onEvent(run, ev);
@@ -240,6 +252,23 @@ function screenScout(scoutRun) {
       if (r.status === 'ready' && r.survey) { surveyReady = r.survey; if (scoutDone || Date.now() - run.t0 > 4000) advance(); }
     } catch (e) { /* keep polling */ }
   }, 1000);
+}
+
+// "Here's how I'll tackle this": the plan the agent wrote for this goal.
+function planCard(p) {
+  const lenses = Array.isArray(p.lenses) ? p.lenses : [];
+  const nq = Array.isArray(p.questions) ? p.questions.length : Number(p.questions) || 0;
+  const acts = (Array.isArray(p.actions) ? p.actions : []).map((a) => (typeof a === 'string' ? a : a.title || a.name || '')).filter(Boolean);
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  return h('article', { class: 'plan-card', role: 'status' },
+    h('div', { class: 'eyebrow' }, 'Here’s how I’ll tackle this'),
+    p.title && h('h2', {}, p.title),
+    lenses.length > 0 && h('ol', { class: 'plan-lenses' }, lenses.map((l) => h('li', {},
+      h('b', {}, l.lens || ''), (l.name || l.url) && h('span', { class: 'plan-site' }, l.url
+        ? h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name || host(l.url)) : l.name)))),
+    nq > 0 && h('p', { class: 'plan-q' }, `Then I’ll ask you ${nq} quick question${nq === 1 ? '' : 's'}.`),
+    acts.length > 0 && h('div', { class: 'plan-acts' }, h('span', {}, 'And when you’re happy, I can:'),
+      h('ul', {}, acts.map((a) => h('li', {}, a)))));
 }
 
 function factItem(f) {
@@ -1191,7 +1220,7 @@ function renderActs(run, actions) {
   const panel = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
     h('div', { class: 'act-hero' },
       h('div', { class: 'eyebrow' }, 'Next steps'),
-      h('h2', {}, books.length ? `${prefix} for ${books.length === 1 ? 'this one' : `all ${books.length}`}?` : 'Want us to take it from here?'),
+      h('h2', {}, books.length ? `${prefix} for ${books.length === 1 ? 'this one' : books.length === 2 ? 'both' : `all ${books.length}`}?` : 'Want us to take it from here?'),
       h('p', { class: 'sub' }, 'We fill in each form for you and stop before sending. Nothing goes out until you press Send.'),
       h('div', { class: 'act-hero-buttons' }, allBtn, chooseBtn)),
     list, doneLine);
