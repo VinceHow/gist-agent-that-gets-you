@@ -71,6 +71,8 @@ From their goal, write the whole journey as JSON:
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
   the candidates: picking which ones to research is the agents' job.
 - candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
+  Every seed name is one of that label: if the seeds are places, the label is the kind of place, not the
+  thing the listing stage finds there.
 - sources (the sites): 1 scout source (quick web search for candidates and typical prices/ranges, stage scout);
   2-3 research lenses (stage area) that judge each candidate on what matters to them, each on a REAL public site
   that works without logging in (prefer UK sites for UK goals), per_candidate true when the lens checks one

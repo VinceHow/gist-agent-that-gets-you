@@ -33,63 +33,34 @@ Gist is general on purpose. Nothing in it knows about any particular kind of job
 questions, the sources, the ranking, the key facts and the possible actions at runtime. Finding a flat to rent,
 choosing a family car or buying the right pair of shoes for wide feet all run on the same engine.
 
-## What it does
-1. **You say the goal**, typed or spoken: "I'm moving to London and want to rent a flat."
-2. **Gist looks around first.** Two quick agents scout the real world (prices, areas, models) so the questions are
-   grounded in facts, not guesses.
-3. **The agent plans the whole journey on the spot**: the questions to ask you, the sites to research, how to rank,
-   which key facts to show, and the actions it could take afterwards. Nothing in the code knows about houses, cars or
-   shoes. The same engine plans a London rental, a family car or padel shoes for wide feet.
-4. **A short survey, not an essay**: budget bands, a pin on a map, chips for "when", points to share out, must / nice /
-   no. Then your intent is played back on one screen in plain words. Change any line, then Go.
-5. **A team of agents works the web live**, site by site: commute times, school ratings, reviews, listings. You can
-   watch each one. If the world doesn't match what you asked for, Gist comes back with one sharp question.
-6. **A shortlist that explains itself**: photos, the key facts *you* care about, and every reason backed by a finding
-   from a named site.
-7. **Then it acts, only with your OK.** It checks your calendar for free times, fills each viewing request or basket
-   for you, and stops. Nothing is sent or paid until you press that item's own Send or Pay.
-
 ## How it works
 
 ```mermaid
-flowchart TB
-    U([You: a goal, typed or spoken]) --> V[Voice<br/>ElevenLabs speech to text]
-    V --> S
-    U --> S
-
-    subgraph server["Gist server · FastAPI"]
-        S[Scout<br/>2 quick agents look around] --> P
-        M[(Memory · Cognee<br/>your preferences +<br/>past journey recipes)] -. recall .-> P
-        P[Planner · Claude<br/>writes the journey: questions, sites,<br/>ranking, key facts, actions] --> Q[Survey<br/>widgets chosen by the agent]
-        Q --> B[Brief<br/>your intent in plain words, editable]
-        B --> E[Executor<br/>stages run in order,<br/>agents in parallel, time-boxed]
-        E --> C{Check-in<br/>does the world fit<br/>the brief?}
-        C -- no --> AskU[One sharp question to you] --> E
-        C -- yes --> R[Rank + evidence<br/>shortlist that explains itself]
-        R --> A[Act stage<br/>calendar read, then per-item<br/>Approve → fill → Send / Pay]
-        B -. remember .-> M
-        E -. recipe .-> M
-        G[[Guardrails + privacy filter<br/>on every agent step and every event]]
-    end
-
-    E <==> H[(H Company Holo agents<br/>real browsers on real sites:<br/>Rightmove, Google Maps, Ofsted,<br/>Autotrader, What Car?, shops…)]
-    A <==> H
-    A --> Cal[(Your calendar<br/>read only)]
-    E -. alerts .-> I[incident.io<br/>when Gist needs a person]
-    R --> UI([Live UI: agent cards, shortlist, next steps])
+flowchart LR
+    A["🗣️ <b>You say it</b><br/>a goal in your own words,<br/>typed or spoken"]
+    B["❓ <b>Gist asks</b><br/>a few questions built for<br/>this goal, grounded in<br/>what it found first"]
+    C["🪞 <b>You see yourself</b><br/>your intent in plain words:<br/>priorities, trade-offs,<br/>deal-breakers. Fix any line"]
+    D["🌐 <b>Agents do the legwork</b><br/>a team works real websites<br/>live, and checks back<br/>only when it must"]
+    E["✅ <b>You choose</b><br/>a shortlist with photos,<br/>your key facts and the<br/>evidence for every pick"]
+    F["✋ <b>It acts with your OK</b><br/>calendar checked, forms filled;<br/>nothing sent or paid<br/>until you press Send"]
+    G["🧠 <b>It remembers you</b><br/>the next goal starts closer<br/>to what you mean"]
+    A --> B --> C --> D --> E --> F
+    F -.-> G -.-> B
 ```
 
-- **Planner** (`app/core/planner.py`): Claude turns the goal plus the scout's findings into a complete journey (a
-  *pack*) at runtime, validated before it runs: every question has a default, a travel-time check exists for places
-  you go to regularly, a listing search always runs for anything you'd buy or rent.
-- **Executor** (`app/core/executor.py`): runs the plan's stages in order (research, then listings, then checks), fans
-  agents out per candidate, keeps the run inside a time and agent budget, and always leaves time for the listing search.
-- **Guardrails** (`app/core/guardrails.py`): research agents can never send, book, pay or type personal details. Only
-  the act stage can, and only after you approve that one action and press its Send.
-- **Privacy**: your contact details, card and calendar never appear in logs, events or the browser. Booking and
-  checkout screenshots are blurred on the server.
-- **Memory** (`app/memory.py`, Cognee): Gist remembers your preferences between journeys (you can remove any line),
-  and the shape of past journeys, so a similar goal starts from what worked.
+| Step | What you experience | The idea behind it |
+|---|---|---|
+| You say it | Speak or type a messy, half-formed goal. | Start where people are, not with a form or a prompt-writing lesson. |
+| Gist asks | A short, tailored survey: a budget with a comfort zone and a stretch, a pin on a map, points to share between things that compete, must / nice / no. | Complex intent is easier to *show* than to *write*. The agent invites it out of you. |
+| You see yourself | One screen that says what you want back to you. You edit a line, then Go. | Alignment starts with a shared, visible understanding of the goal. |
+| Agents do the legwork | Agent cards working real sites side by side. A rare, sharp question if the world doesn't fit. | The agent stays aligned while it works, instead of guessing. |
+| You choose | Three options, each reason tied to a finding from a named site. | Trust comes from evidence you can check. |
+| It acts with your OK | Free times from your calendar, viewing requests or a basket filled in, each waiting for your Send. | Nothing irreversible happens in your name without you. |
+| It remembers you | Next time, the questions you've answered before are already filled in. | Each journey makes the next one more aligned. |
+
+Under the hood: H Company's computer-use agents do the browsing, Claude plans each journey and writes the questions,
+Cognee holds the memory, ElevenLabs handles voice, and incident.io pages a person if Gist gets stuck. Nothing in the
+code is specific to one kind of job: the agent plans every journey at runtime.
 
 ## From real runs today
 | Goal | Agents | Sites | Time | Result |
