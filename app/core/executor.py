@@ -283,7 +283,36 @@ def _real_evidence(item: dict, pool: list[dict]) -> list[dict]:
     return keep[:5]
 
 
-async def _synthesise(pack, intent_txt, results, areas, listings) -> dict:
+async def _propose(pack, intent, results) -> dict | None:
+    """The shared synthesis helper, when present: evidence-checked picks with reasons tied to the brief."""
+    try:
+        from app.core.propose import propose
+    except ImportError:
+        return None
+    found = []
+    for sid, data in results.items():
+        m = _meta.get(sid, {})
+        shots = [x for f in (data.get("findings") or []) if isinstance(f, dict) for x in (f.get("shots") or [])]
+        found.append({"source": sid, "lens": m.get("lens", ""), "site": m.get("name", ""), "url": m.get("url") or "",
+                      "stage": m.get("stage", ""), "shots": list(dict.fromkeys(shots))[:3], "data": data})
+    try:
+        out = await propose(pack, intent, found)
+    except Exception:
+        return None
+    return out if isinstance(out, dict) and out.get("top") else None
+
+
+async def _synthesise(pack, intent_txt, results, areas, listings, intent=None) -> dict:
+    if intent is not None:
+        out = await _propose(pack, intent, results)
+        if out is not None:
+            if not out.get("areas"):
+                out["areas"] = areas
+            for t in out["top"]:   # flatten evidence for readers that expect it on the pick itself
+                if "evidence" not in t:
+                    t["evidence"] = [e for r in t.get("reasons") or [] if isinstance(r, dict)
+                                     for e in r.get("evidence") or []][:5]
+            return out
     pool = _evidence_pool(results)
     try:
         out = await call_model(
@@ -381,7 +410,8 @@ async def run_plan(run_id: str, pack, intent) -> None:
     ctx = _context(pack, intent)
     seeds = _candidate_list(pack, intent)
     plan = _plan(pack, seeds)
-    _meta.update({p["source"]: {"lens": p["lens"], "name": p["name"]} for p in plan})
+    _meta.update({p["source"]: {"lens": p["lens"], "name": p["name"], "stage": p["stage"], "url": p.get("url")}
+                  for p in plan})
     log_event(run_id, "run.started", {"plan": plan})
     sem = _slots()
     stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
@@ -421,7 +451,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
         if stage != STAGES[-1]:
             await _check_in(run_id, pack, intent, ctx, results, ids, stage)
 
-    synth = await _synthesise(pack, ctx["intent"], results, areas, listings)
+    synth = await _synthesise(pack, ctx["intent"], results, areas, listings, intent)
     log_event(run_id, "synthesis", synth)
     log_event(run_id, "run.done", {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                                              "steps": stats["holo_steps"] or stats["steps"],
