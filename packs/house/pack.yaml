@@ -153,21 +153,32 @@ sources:
       For each of {candidates}, search the neighbourhood on police.uk and say whether reported crime is low, average
       or high compared with Greater Manchester (use the crime map or neighbourhood figures). Then give a one-line
       local feel for each. Answer as a list: area - crime level - one-line feel.
+  # Listing lenses, tuned from probe runs 11:20: flash works; one session per area (two areas in one did not finish).
   - id: listings
     stage: listing
     lens: Homes for sale
     name: Rightmove
     url: https://www.rightmove.co.uk/
+    agent: h/web-surfer-flash
+    per_candidate: true          # over {areas}: the best 2 areas from the area stage (240-360 s each)
+    max_seconds: 360
+    fallback: {name: Zoopla, url: "https://www.zoopla.co.uk/"}
     task: >-
-      Search houses for sale in {areas}, up to {budget}, that are not ruled out by the deal-breakers. Return up to 6
-      listings with price, bedrooms, garden (yes/no), address area and the listing URL.
+      Search houses for sale (not flats) in {candidate}, Manchester, maximum price {budget}, at least 3 bedrooms.
+      Skip or accept cookie banners quickly. Do not contact any agent or submit any form. Return up to 5 listings
+      with: price, bedrooms, garden (yes/no/unknown, only if stated), address (street/area), url (the full listing
+      URL). Leave out any that break the deal-breakers.
   - id: check
     stage: check
     lens: Viewing
     name: The listing page
     url: "{listing_url}"
+    agent: h/web-surfer-flash
+    max_seconds: 300
     task: >-
-      Open the listing, confirm the details, and draft a viewing request message. Do not send it.
+      On this listing, find price, tenure (freehold/leasehold), garden, parking and nearest station. Then write a
+      short, friendly viewing request to the estate agent in your answer only. Do NOT click any contact, request
+      viewing or submit button, and do not type into any form. Include "submitted": false in your answer.
 
 task_template: |
   You are one of several agents helping a family buy a home. Your part: {task}
