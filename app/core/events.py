@@ -13,6 +13,14 @@ PRIVATE_SOURCES: set[str] = set()   # agents that handle the person's own detail
 def scrub(s: str, name_parts: bool = False) -> str:
     """Hide keys and personal details. The full name, email and phone are hidden everywhere; with name_parts, each
     part of the name on its own too (for events that carry form fields)."""
+    for name in ("GIST_CARD_NUMBER", "GIST_CARD_CVC", "GIST_CARD_EXPIRY", "GIST_CARD_NAME"):   # the card, first
+        v = (os.environ.get(name) or "").strip()
+        if len(v) >= 3:
+            s = s.replace(v, "[card]")
+            if name == "GIST_CARD_NUMBER":
+                digits = re.sub(r"\D", "", v)
+                if len(digits) >= 12:
+                    s = re.sub(r"[ -]?".join(digits), "[card]", s)
     for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
@@ -56,7 +64,7 @@ def _scrub_card(s: str, private: bool) -> str:
 def _scrub_parts(s: str, name_parts: bool) -> str:
     """Forms split details up: each part of the name (3+ letters, any case, whole words) in act-stage events, and
     the phone number in any spacing everywhere."""
-    name = " ".join(os.environ.get(k) or "" for k in ("GIST_CONTACT_NAME", "GIST_DELIVERY_NAME"))
+    name = " ".join(os.environ.get(k) or "" for k in ("GIST_CONTACT_NAME", "GIST_DELIVERY_NAME", "GIST_CARD_NAME"))
     parts = sorted({w for w in re.findall(r"[^\W\d_][\w'-]*", name) if len(w) >= 3}, key=len, reverse=True)
     for part in parts if name_parts else []:
         s = re.sub(r"(?<![\w])" + re.escape(part) + r"(?![\w])", "[you]", s, flags=re.I)

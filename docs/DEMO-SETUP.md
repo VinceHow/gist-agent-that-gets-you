@@ -48,13 +48,12 @@ python scripts/cancel_bookings.py --go     # sends a polite cancellation for eac
 Fill in `GIST_DELIVERY_NAME`, `GIST_DELIVERY_ADDRESS`, `GIST_DELIVERY_POSTCODE` and set `GIST_MAX_SPEND` (in £) in
 `.env.local`. The agent fills the basket and delivery as a guest, picks the cheapest standard delivery and **stops at
 the payment page**, showing the total, delivery date and returns. Over `GIST_MAX_SPEND` it stops before that.
-- Without a card vault you tap **Pay on <shop>** and finish on the shop's own site.
-- To let Holo pay after your **Pay** tap, use a single-use or spend-limited virtual card:
-  ```bash
-  python scripts/card_vault.py --shop-url https://www.the-shop.co.uk   # hidden prompts; prints GIST_PAYMENT_VAULT=...
-  ```
-  Holo fills the card fields from H Company's vault and never sees or types the digits. If your bank asks, the card
-  says **"Approve the payment in your banking app"**. Delete the vault on the H Company platform afterwards.
+- Without a card set you tap **Pay on <shop>** and finish on the shop's own site.
+- To let Holo pay after your **Pay** tap, **use a single-use virtual card with a spend limit** and put it in
+  `.env.local`: `GIST_CARD_NAME`, `GIST_CARD_NUMBER`, `GIST_CARD_EXPIRY` (MM/YY), `GIST_CARD_CVC`. The agent never
+  sees the card before you tap Pay; then it gets it once, for that one payment, and presses the pay button once.
+  The card is hidden in every log and never saved. If your bank asks, the card says **"Approve the payment in your
+  banking app"**. Cancel the virtual card afterwards.
 
 ## 4. Claude, logged in
 The app calls the `claude` command for the questions and the brief.

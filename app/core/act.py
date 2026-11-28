@@ -426,13 +426,12 @@ order total shown, the delivery date, the returns policy in a few words, the sho
 then wait for its answer. Press that button once only if it says approved.
 If after paying the bank asks for approval (3-D Secure, "approve in your banking app"), call ask_user with
 "Approve the payment in your banking app" and keep checking the page every 5 seconds for up to 2 minutes.
-Then report the order number and the confirmation text you see. Never type card numbers, expiry dates or security
-codes yourself, and never save a card."""
-WITH_VAULT = ("Payment: fill the card fields ONLY with fill_secret_at from the saved payment item: card number = "
-              "password, expiry = email, security code = api_key, name on card = username. Never type card digits.")
-NO_VAULT = ("Payment: do not fill any card fields. Call request_checkout as soon as the payment step shows; the "
-            "person will pay themselves.")
-PAY_NOW = "Approved by the person. Press \"{button}\" once, then report the order number and confirmation text."
+Then report the order number and the confirmation text you see. Type card details only if the approval message
+gives them, only into the card fields, and never save a card or create an account."""
+PAYMENT_NOTE = ("Payment: do NOT click into or fill any card field. Call request_checkout as soon as the payment "
+                "step shows; you will get the card details only if the person approves.")
+PAY_NOW = ("Approved by the person. Enter the card now: name on card {name}, card number {number}, expiry {expiry}, "
+           "security code {cvc}. Then press \"{button}\" once, and report the order number and confirmation text.")
 DONT_PAY = "Not approved. Do NOT pay or place the order. Stop now and report that nothing was bought."
 BANK_WAIT = ("The person is approving it in their banking app. Keep checking the page every 5 seconds for up to "
              "2 minutes, then report what you see.")
@@ -444,6 +443,12 @@ def delivery() -> dict:
             "delivery_postcode": os.environ.get("GIST_DELIVERY_POSTCODE", "").strip(),
             "contact_email": os.environ.get("GIST_CONTACT_EMAIL", "").strip(),
             "contact_phone": os.environ.get("GIST_CONTACT_PHONE", "").strip()}
+
+
+def card() -> dict | None:
+    """The person's card from .env.local (a single-use virtual card), or None. Only ever sent after the Pay tap."""
+    c = {k: os.environ.get(f"GIST_CARD_{k.upper()}", "").strip() for k in ("name", "number", "expiry", "cvc")}
+    return c if all(c.values()) else None
 
 
 def max_spend() -> float:
@@ -476,18 +481,17 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
     if not all(who.values()):
         raise RuntimeError("delivery details are not set (GIST_DELIVERY_NAME, _ADDRESS, _POSTCODE and contact "
                            "email/phone in .env.local)")
-    vault = os.environ.get("GIST_PAYMENT_VAULT", "").strip()
+    can_pay = card() is not None
     cap = max_spend()
-    ctx = {**a.pick, **who, "variant": _variant(a, st), "payment": WITH_VAULT if vault else NO_VAULT}
+    ctx = {**a.pick, **who, "variant": _variant(a, st), "payment": PAYMENT_NOTE}
     task = _fill(a.spec.get("task") or CHECKOUT_TASK, ctx)
     guard = SimpleNamespace(guardrails=CHECKOUT_STOPS)
     if os.environ.get("GIST_FAKE") == "1":
         run = FakeActRun(a.id, task, checkout=True)
     else:
-        overrides = {"agent.environments[kind=web].vault_id": vault} if vault else {}
         run = await holo.start(a.id, a.spec.get("agent", "h/web-surfer-pro"), task, CHECKOUT_RESULT,
                                max_seconds=int(a.spec.get("max_seconds", 480)) + int(SEND_WAIT),
-                               start_url=a.pick.get("url"), pack=guard, overrides=overrides, send_gate="checkout")
+                               start_url=a.pick.get("url"), pack=guard, send_gate="checkout")
     a.run, a.decision = run, asyncio.Queue()
     if hasattr(run, "ask_wait"):
         run.ask_wait = SEND_WAIT + 30
@@ -501,10 +505,10 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
         elif ev["kind"] == "ask" and ev.get("send") and not approved:
             co = ev.get("checkout") or {}
             total = money(co.get("total"))
-            card = {"id": a.id, "kind": "checkout", "shot": f"/api/run/{run_id}/act/{a.id}/shot",
+            info = {"id": a.id, "kind": "checkout", "shot": f"/api/run/{run_id}/act/{a.id}/shot",
                     **{k: str(co.get(k) or "")[:200] for k in ("item", "variant", "total", "delivery_date",
                                                                "returns", "shop")},
-                    "button": ev.get("button", ""), "pay": bool(vault), "handoff_url": a.pick.get("url", ""),
+                    "button": ev.get("button", ""), "pay": can_pay, "handoff_url": a.pick.get("url", ""),
                     "max_spend": cap}
             if total is None or total > cap:
                 await run.reply(DONT_PAY)
@@ -513,12 +517,12 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
                        else "the shop did not show a total")
                 raise RuntimeError(f"stopped before paying: {why}")
             a.status = "ready"
-            log_event(run_id, "act.ready", card)
-            if not vault:   # nothing to pay with here: the person pays on the shop's own site
+            log_event(run_id, "act.ready", info)
+            if not can_pay:   # no card here: the person pays on the shop's own site
                 await run.reply(DONT_PAY)
                 await run.cancel()
                 a.status = "done"
-                log_event(run_id, "act.done", {"id": a.id, "handoff_url": card["handoff_url"]})
+                log_event(run_id, "act.done", {"id": a.id, "handoff_url": info["handoff_url"]})
                 return
             try:
                 choice = await asyncio.wait_for(a.decision.get(), SEND_WAIT)
@@ -532,10 +536,11 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
                     log_event(run_id, "act.declined", {"id": a.id})
                 return
             approved = True
-            run.allow_irreversible = True   # exactly one click on the approved button (the one-shot gate)
+            run.allow_irreversible = True     # exactly one click on the approved button (the one-shot gate)
+            run.block_card_digits = False     # the card digits may be typed now, and only now
             _record_purchase({**entry, "total": co.get("total"), "shop": co.get("shop"),
                               "approved_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "paid": False})
-            await run.reply(_fill(PAY_NOW, {"button": ev.get("button") or "the pay button"}))
+            await run.reply(PAY_NOW.format(button=ev.get("button") or "the pay button", **card()))
         elif ev["kind"] == "ask" and approved:
             # after paying, the bank may want its own approval: only the person can give it, on their phone
             log_event(run_id, "act.needs_you", {"id": a.id, "message": "Approve the payment in your banking app"})
@@ -583,6 +588,7 @@ class FakeActRun:
         self.checkout = checkout
         self.total = "£89.99"
         self.bank_check = "{bank}" in task
+        self.pay_message = ""
 
     async def events(self):
         if self.checkout:
@@ -613,9 +619,11 @@ class FakeActRun:
                                                  "delivery_date": "Tue 1 Dec", "returns": "30 days free",
                                                  "shop": "Example Sports"}}
         reply = await self._replies.get()
+        self.pay_message = reply
         if self.cancelled or not reply.startswith("Approved"):
             return
         self.sent = self.allow_irreversible
+        yield {"kind": "step", "text": f"Got the answer: {reply}"}   # like the real agent's echo
         if self.bank_check:
             yield {"kind": "ask", "question": "Approve the payment in your banking app", "options": []}
             await self._replies.get()
