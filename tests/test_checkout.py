@@ -138,3 +138,30 @@ def test_typing_card_digits_by_hand_is_caught_and_luhn_keeps_ids():
     assert not _types_card_digits({"tool_reqs": [{"tool_name": "type_web", "args": {"text": "SW1A 1AA"}}]})
     assert events.scrub("order 1234567890123 / t=1732800000000 / id 91991991") == \
         "order 1234567890123 / t=1732800000000 / id 91991991"
+
+
+def test_vault_option_wins_and_never_sends_the_card(client, card, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GIST_PAYMENT_VAULT", "vault-test")
+    run = _shop_run()
+    client.post(f"/api/run/{run}/act/buy-1/approve")
+    ready = _wait(client, run, "act.ready", "buy-1")[0]["data"]
+    a = act.ACTS[run].actions["buy-1"]
+    assert ready["pay"] is True and "fill_secret_at" in a.run.task
+    client.post(f"/api/run/{run}/act/buy-1/send")
+    _wait(client, run, "act.sent", "buy-1")
+    assert "4000" not in a.run.pay_message and "737" not in a.run.pay_message   # the vault fills it, not us
+
+
+def test_after_pay_only_that_card_may_be_typed(client, card):  # noqa: F811
+    from app.core.holo import _types_card_digits
+    run = _shop_run()
+    client.post(f"/api/run/{run}/act/buy-1/approve")
+    _wait(client, run, "act.ready", "buy-1")
+    client.post(f"/api/run/{run}/act/buy-1/send")
+    _wait(client, run, "act.sent", "buy-1")
+    ok = act.ACTS[run].actions["buy-1"].run.card_digits_ok
+    assert ok == "4000056655665556"
+    typing = lambda t: {"tool_reqs": [{"tool_name": "type_web", "args": {"text": t}}]}  # noqa: E731
+    assert not _types_card_digits(typing("4000 0566 5566 5556"), ok)
+    assert _types_card_digits(typing("4111 1111 1111 1111"), ok)
+    assert _types_card_digits(typing("4000 0566 5566 5556"), "")

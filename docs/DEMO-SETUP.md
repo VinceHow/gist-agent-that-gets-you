@@ -54,6 +54,8 @@ the payment page**, showing the total, delivery date and returns. Over `GIST_MAX
   sees the card before you tap Pay; then it gets it once, for that one payment, and presses the pay button once.
   The card is hidden in every log and never saved. If your bank asks, the card says **"Approve the payment in your
   banking app"**. Cancel the virtual card afterwards.
+- Alternatively, store the card in an H Company vault (`python scripts/card_vault.py --shop-url <shop>`, hidden
+  prompts) and set `GIST_PAYMENT_VAULT`: then the agent fills the card from the vault and never sees the digits.
 
 ## 4. Claude, logged in
 The app calls the `claude` command for the questions and the brief.
