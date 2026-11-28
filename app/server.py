@@ -246,6 +246,15 @@ def _act_call(fn, run: str, act_id: str):
     return fn(run, act_id)
 
 
+@app.post("/api/run/{run}/act/approve_all")
+async def act_approve_all(run: str):
+    """Approve the calendar and every request at once; each request still needs its own Send."""
+    try:
+        return act.approve_all(run)
+    except KeyError:
+        raise HTTPException(404, "no such run")
+
+
 @app.post("/api/run/{run}/act/{act_id}/approve")
 async def act_approve(run: str, act_id: str):
     return _act_call(act.approve, run, act_id)
@@ -263,14 +272,22 @@ async def act_send(run: str, act_id: str):
 
 @app.get("/api/run/{run}/act/{act_id}/shot")
 async def act_shot(run: str, act_id: str):
-    """The latest screenshot of an act agent, live only: never cached on disk, never in a recording."""
-    u = act.latest_shot(run, act_id)
-    body, ctype = shots.PLACEHOLDER, "image/png"
-    if u and shots.allowed(u) and os.environ.get("GIST_FAKE") != "1":
-        got = await shots._fetch(u)
-        if got:
-            body, ctype = got
-    return Response(body, media_type=ctype, headers={"Cache-Control": "no-store"})
+    """The latest screenshot of an act agent, live only: never cached on disk, never in a recording. Only real image
+    bytes are passed on; anything else (an error page, JSON) falls back to an older shot, then the placeholder."""
+    body, ctype, why = shots.PLACEHOLDER, "image/png", "no screenshot yet"
+    if os.environ.get("GIST_FAKE") != "1":
+        for u in reversed(act.shots_of(run, act_id)):
+            if not shots.allowed(u):
+                why = "screenshot address not allowed"
+                continue
+            got = await shots._fetch(u)
+            if got and shots.is_image(got[0]):
+                body, ctype, why = got[0], shots.image_type(got[0]), ""
+                break
+            why = "screenshot fetch failed" if not got else "screenshot was not an image"
+    if why and os.environ.get("GIST_FAKE") != "1":
+        print(f"act shot {run}/{act_id}: {why}; serving the placeholder", flush=True)
+    return Response(body, media_type=ctype, headers={"Cache-Control": "no-store", "X-Gist-Shot": why or "real"})
 
 
 @app.get("/api/photo")
