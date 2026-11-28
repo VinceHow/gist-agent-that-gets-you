@@ -116,13 +116,18 @@ def test_survey_fallback_shape(name):
     assert [q["dimension"] for q in s["questions"]] == [q["dimension"] for q in pack.scripted]
 
 
-def test_survey_ranges_clamped_to_pack():
+def test_survey_ranges_only_widen_and_default_is_the_packs():
     pack = load_pack("house")
     s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
     b = next(q for q in s["questions"] if q["dimension"] == "budget")
-    assert (b["min"], b["max"], b["default"]) == (250000, 600000, 380000)
+    scripted = next(q for q in pack.scripted if q["dimension"] == "budget")
+    assert b["default"] == scripted["default"]                       # never the scout's typical price
+    assert (b["min"], b["max"]) == (100000, 900000)                  # widened to the real range
     c = next(q for q in s["questions"] if q["dimension"] == "commute_max")
-    assert (c["min"], c["max"]) == (20, 75)
+    assert (c["min"], c["max"]) == (10, 75)                          # a narrower real range never narrows it
+    narrow = dict(SCOUT, ranges={"budget": {"min": 300000, "max": 450000, "typical": 290000}})
+    b = next(q for q in asyncio.run(engine.make_survey(pack, "x", narrow))["questions"] if q["dimension"] == "budget")
+    assert (b["min"], b["max"], b["default"]) == (250000, 600000, scripted["default"])
 
 
 def test_survey_model_grounds_and_keeps_all(monkeypatch):
@@ -136,27 +141,40 @@ def test_survey_model_grounds_and_keeps_all(monkeypatch):
     pack = load_pack("house")
     s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
     assert s["questions"][0]["dimension"] == "budget" and "380k" in s["questions"][0]["why"]
-    assert s["questions"][0]["max"] == 600000
+    assert s["questions"][0]["max"] == 900000
     assert len(s["questions"]) == len(load_pack("house").scripted) and s["grounded_in"][0]["url"] == "https://example.org/p"
 
 
-def test_from_scout_options():
+def test_agent_picks_places_not_the_user(monkeypatch):
     pack = load_pack("house")
-    dim = next((d for d in pack.dimensions if getattr(d, "from_scout", False)), None)
-    if not dim:
-        pytest.skip("no from_scout dimension in the pack")
+    dim = engine._focus_dim(pack)
+    assert dim is not None and dim.id not in {q["dimension"] for q in pack.scripted}   # no question asks it
+    s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
+    assert dim.id not in [q["dimension"] for q in s["questions"]]
+    # fakes: the pick falls back to the scout's first three, and shows on the brief
+    i = Intent(pack="house", values={"budget": 400000, "commute_max": 35})
+    pb = asyncio.run(engine.playback(pack, i, SCOUT))
+    assert i.values[dim.id] == ["Alpha", "Beta", "Gamma"]
+    assert pb["focus"]["items"] == ["Alpha", "Beta", "Gamma"] and pb["focus"]["line"].startswith("Areas we'll")
+    # the user can change it on the brief
+    engine.apply_edits(i, {"focus": ["Beta", "Delta"]})
+    assert i.values[dim.id] == ["Beta", "Delta"]
+    assert asyncio.run(engine.playback(pack, i, SCOUT))["focus"]["items"] == ["Beta", "Delta"]
+
+
+def test_pick_candidates_model_and_validation(monkeypatch):
+    pack = load_pack("house")
+    scout = dict(SCOUT, candidates=["Alpha", "Beta", "Gamma", "Delta", "Epsilon"])
 
     async def good(system, user, schema, **k):
-        return {"title": "Your move, grounded", "intro": "We looked at prices and areas first.", "questions": []}
+        assert "35 min" in user
+        return {"chosen": ["Delta", "Beta", "Alpha"], "why": "A quick search suggests these fit the commute."}
 
-    fb = asyncio.run(engine.make_survey(pack, "help me", SCOUT))      # fakes: fallback keeps the pack's options
-    scripted = next(q for q in pack.scripted if q["dimension"] == dim.id)
-    assert next(q for q in fb["questions"] if q["dimension"] == dim.id)["options"] == scripted["options"]
-    import app.core.engine as e
-    orig = e.call_model
-    e.call_model = good
-    try:
-        s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
-    finally:
-        e.call_model = orig
-    assert next(q for q in s["questions"] if q["dimension"] == dim.id)["options"] == SCOUT["candidates"]
+    async def bad(system, user, schema, **k):
+        return {"chosen": ["Delta", "Nowhere"], "why": "too few"}
+    i = Intent(pack="house", values={"commute_max": 35})
+    monkeypatch.setattr(engine, "call_model", good)
+    assert asyncio.run(engine.pick_candidates(pack, i, scout))["chosen"] == ["Delta", "Beta", "Alpha"]
+    monkeypatch.setattr(engine, "call_model", bad)
+    assert asyncio.run(engine.pick_candidates(pack, i, scout)) == {"chosen": ["Alpha", "Beta", "Gamma"], "why": ""}
+
