@@ -428,6 +428,10 @@ If after paying the bank asks for approval (3-D Secure, "approve in your banking
 "Approve the payment in your banking app" and keep checking the page every 5 seconds for up to 2 minutes.
 Then report the order number and the confirmation text you see. Type card details only if the approval message
 gives them, only into the card fields, and never save a card or create an account."""
+WITH_VAULT = ("Payment: fill the card fields ONLY with fill_secret_at from the saved payment item: card number = "
+              "password, expiry = email, security code = api_key, name on card = username. Never type card digits. "
+              "Fill them, then call request_checkout.")
+PAY_NOW_VAULT = "Approved by the person. Press \"{button}\" once, then report the order number and confirmation text."
 PAYMENT_NOTE = ("Payment: do NOT click into or fill any card field. Call request_checkout as soon as the payment "
                 "step shows; you will get the card details only if the person approves.")
 PAY_NOW = ("Approved by the person. Enter the card now: name on card {name}, card number {number}, expiry {expiry}, "
@@ -481,17 +485,20 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
     if not all(who.values()):
         raise RuntimeError("delivery details are not set (GIST_DELIVERY_NAME, _ADDRESS, _POSTCODE and contact "
                            "email/phone in .env.local)")
-    can_pay = card() is not None
+    vault = os.environ.get("GIST_PAYMENT_VAULT", "").strip()      # an H Company card vault, if set, wins
+    own = None if vault else card()                                  # else the card in .env.local, sent after Pay
+    can_pay = bool(vault or own)
     cap = max_spend()
-    ctx = {**a.pick, **who, "variant": _variant(a, st), "payment": PAYMENT_NOTE}
+    ctx = {**a.pick, **who, "variant": _variant(a, st), "payment": WITH_VAULT if vault else PAYMENT_NOTE}
     task = _fill(a.spec.get("task") or CHECKOUT_TASK, ctx)
     guard = SimpleNamespace(guardrails=CHECKOUT_STOPS)
     if os.environ.get("GIST_FAKE") == "1":
         run = FakeActRun(a.id, task, checkout=True)
     else:
+        overrides = {"agent.environments[kind=web].vault_id": vault} if vault else {}
         run = await holo.start(a.id, a.spec.get("agent", "h/web-surfer-pro"), task, CHECKOUT_RESULT,
                                max_seconds=int(a.spec.get("max_seconds", 480)) + int(SEND_WAIT),
-                               start_url=a.pick.get("url"), pack=guard, send_gate="checkout")
+                               start_url=a.pick.get("url"), pack=guard, overrides=overrides, send_gate="checkout")
     a.run, a.decision = run, asyncio.Queue()
     if hasattr(run, "ask_wait"):
         run.ask_wait = SEND_WAIT + 30
@@ -537,10 +544,14 @@ async def _checkout(run_id: str, st: ActState, a: Action) -> None:
                 return
             approved = True
             run.allow_irreversible = True     # exactly one click on the approved button (the one-shot gate)
-            run.block_card_digits = False     # the card digits may be typed now, and only now
             _record_purchase({**entry, "total": co.get("total"), "shop": co.get("shop"),
                               "approved_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "paid": False})
-            await run.reply(PAY_NOW.format(button=ev.get("button") or "the pay button", **card()))
+            button = ev.get("button") or "the pay button"
+            if own:   # now, and only now: this one card number may be typed, into this one payment
+                run.card_digits_ok = re.sub(r"\D", "", own["number"])
+                await run.reply(PAY_NOW.format(button=button, **own))
+            else:
+                await run.reply(PAY_NOW_VAULT.format(button=button))
         elif ev["kind"] == "ask" and approved:
             # after paying, the bank may want its own approval: only the person can give it, on their phone
             log_event(run_id, "act.needs_you", {"id": a.id, "message": "Approve the payment in your banking app"})
