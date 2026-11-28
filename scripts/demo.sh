@@ -30,12 +30,13 @@ except Exception:
     print("NOT READY: the server did not answer"); sys.exit(0)
 print(json.dumps(h, indent=2))
 checks = [("Claude CLI found", h.get("claude_cli")), ("H Company key present", h.get("holo_key_present")),
+          ("your contact details for viewing requests (GIST_CONTACT_* in .env.local)", h.get("contact_present")),
           ("a recorded run for backup (docs/recorded/)", h.get("recordings", 0) > 0),
           ("packs loaded", bool(h.get("packs")))]
 for name, ok in checks:
     print(f"  {'ok ' if ok else 'NO '} {name}")
 print(f"  ..  {h.get('recorded_shots', 0)} screenshots saved for offline replay")
 bad = [n for n, ok in checks if not ok]
-print(("READY" if not bad else "NOT READY: " + "; ".join(bad)) + f"  ->  http://localhost:{sys.argv[2]}")
+print(("READY" if not bad else "NOT READY: " + "; ".join(bad)) + f"  ->  http://127.0.0.1:{sys.argv[2]}/?pack=house&replay=1")
 PY
 wait $PID

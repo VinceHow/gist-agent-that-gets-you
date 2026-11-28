@@ -56,10 +56,14 @@ bash scripts/smoke.sh              # must end with PASS
 ```bash
 bash scripts/demo.sh
 ```
-Wait for `READY`. If it says `NOT READY`, the line tells you what's missing (key, Claude, or a recorded run).
+Wait for `READY`. If it says `NOT READY`, the line tells you what's missing (key, Claude, your contact details, or
+a recorded run).
 
-Open **http://127.0.0.1:8000/?pack=house** in the browser.
-- Press **R** to watch the run recorded earlier, without network or cost.
+Open **http://127.0.0.1:8000/?pack=house&replay=1** in the browser. This is the stage path: the research recorded
+earlier plays back about 8× faster (`&speed=12` to change it), then everything after the shortlist is live. Your
+calendar is read for real, and each viewing request is filled for real and sent only when you press its Send.
+- **http://127.0.0.1:8000/?pack=house** without `replay=1` runs the research live (about 11 minutes).
+- Press **R** to watch the recorded run alone, with no actions afterwards.
 
 ## Reset
 Press `Ctrl-C` in the Terminal, run `bash scripts/demo.sh` again, and reload the page.

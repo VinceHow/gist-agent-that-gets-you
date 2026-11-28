@@ -94,6 +94,7 @@ def index():
 def health():
     return {"claude_cli": shutil.which("claude") is not None,
             "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
+            "contact_present": all(os.environ.get(f"GIST_CONTACT_{k}", "").strip() for k in ("NAME", "EMAIL", "PHONE")),
             "packs": list_packs(),
             "recordings": len(list(sessions.RECORDED.glob("*.jsonl"))),
             "recorded_shots": len(list(shots.DISK.glob("*.png"))) if shots.DISK.is_dir() else 0}
