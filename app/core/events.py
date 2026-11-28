@@ -15,8 +15,8 @@ def scrub(s: str, name_parts: bool = False) -> str:
     part of the name on its own too (for events that carry form fields)."""
     for name in ("GIST_CARD_NUMBER", "GIST_CARD_CVC", "GIST_CARD_EXPIRY", "GIST_CARD_NAME"):   # the card, first
         v = (os.environ.get(name) or "").strip()
-        if len(v) >= 3:
-            s = s.replace(v, "[card]")
+        if len(v) >= 3:   # a short value (the security code) only as a whole number, never inside a longer one
+            s = re.sub(r"(?<!\d)" + re.escape(v) + r"(?!\d)", "[card]", s) if v.isdigit() else s.replace(v, "[card]")
             if name == "GIST_CARD_NUMBER":
                 digits = re.sub(r"\D", "", v)
                 if len(digits) >= 12:
@@ -83,6 +83,20 @@ def _scrub_parts(s: str, name_parts: bool) -> str:
     return s
 
 
+def scrub_obj(o, name_parts: bool = False):
+    """scrub() every string inside a dict/list (keys included), leaving numbers alone, so the result stays valid
+    JSON whatever the secrets look like."""
+    if isinstance(o, str):
+        return scrub(o, name_parts)
+    if isinstance(o, dict):
+        return {scrub(str(k), name_parts): scrub_obj(v, name_parts) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [scrub_obj(v, name_parts) for v in o]
+    if isinstance(o, (int, float, bool)) or o is None:
+        return o
+    return scrub(str(o), name_parts)
+
+
 def new_run() -> str:
     return time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
@@ -96,7 +110,8 @@ def log_event(run: str, type: str, data: dict | None = None) -> dict:
     d = ev["data"] if isinstance(ev["data"], dict) else {}
     private = (type.startswith(("act.", "calendar.")) or d.get("source") in PRIVATE_SOURCES
                or "fields" in d or "details" in d)
-    line = scrub(json.dumps(ev, default=str), name_parts=private)
+    ev = scrub_obj(ev, name_parts=private)   # strings only: numbers and the JSON itself are never rewritten
+    line = json.dumps(ev, default=str)
     with open(RUNS / f"{run}.jsonl", "a") as f:
         f.write(line + "\n")
     ev = json.loads(line)
