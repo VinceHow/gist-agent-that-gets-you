@@ -488,15 +488,29 @@ def test_act_shot_only_passes_real_images(client, me, monkeypatch):  # noqa: F81
     a = act.ACTS[run].actions["book-1"]
     old, new = "https://agp.hcompany.ai/api/v1/trajectories/t/old.png", "https://agp.hcompany.ai/api/v1/trajectories/t/new.png"
     a.run.shots = [old, new]
-    png = b"\x89PNG\r\n\x1a\n" + b"real"
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (1200, 800), (250, 250, 250)).save(buf, "PNG")
+    png = buf.getvalue()
     bodies = {new: (b'{"url": "https://s3.example/x"}', "application/json"), old: (png, "image/png")}
 
     async def fetch(u):
         return bodies.get(u)
     monkeypatch.setattr(shots, "_fetch", fetch)
     monkeypatch.setenv("GIST_FAKE", "0")
-    r = client.get(f"/api/run/{run}/act/book-1/shot")
+    r = client.get(f"/api/run/{run}/act/book-1/shot")      # privacy on by default: blurred and small
+    assert r.headers["content-type"] == "image/jpeg" and r.headers["x-gist-shot"] == "blurred"
+    assert Image.open(io.BytesIO(r.content)).width == 480
+    monkeypatch.setenv("GIST_PRIVACY", "0")
+    r = client.get(f"/api/run/{run}/act/book-1/shot", params={"blur": 0})
     assert r.content == png and r.headers["content-type"] == "image/png" and r.headers["x-gist-shot"] == "real"
+    monkeypatch.setenv("GIST_PRIVACY", "1")
+    r = client.get(f"/api/run/{run}/act/book-1/shot", params={"blur": 0})   # can't be turned off per request
+    assert r.headers["x-gist-shot"] == "blurred"
+    # the general screenshot route refuses this act agent's screens
+    r = client.get("/api/shot", params={"u": new})
+    assert r.headers["x-gist-shot"] == "private" and r.content == shots.PLACEHOLDER
     bodies[old] = (b"<html>error</html>", "image/png")             # mislabelled: still not an image
     r = client.get(f"/api/run/{run}/act/book-1/shot")
     assert r.content == shots.PLACEHOLDER and r.headers["x-gist-shot"] == "screenshot was not an image"
