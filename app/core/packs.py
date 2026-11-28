@@ -29,7 +29,7 @@ class Pack:
     dimensions: list[Dimension]
     scripted: list[dict]            # fallback invitations, in order (same shape as the engine's output)
     sources: list[dict]             # the old-world sites, one agent each: {id, name, url, lens, stage, task}
-                                    #   stage "area": judge places against the intent (schools, commute, green, vibe)
+                                    #   stage "area": judge places against the intent (each lens the pack defines)
                                     #   stage "listing": find candidates in the best places; "check": verify shortlist
     task_template: str              # wraps every source task; {intent} {task} {guardrails} {result_schema}
     synthesis: str                  # how to rank candidates across all lenses against the intent
