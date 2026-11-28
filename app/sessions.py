@@ -152,6 +152,8 @@ async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
             await _fb_run_scout(run_id, pack, goal)
     except Exception as exc:
         events.log_event(run_id, "agent.error", {"source": "scout", "error": events.scrub(str(exc))[:300]})
+    if not any(e["type"] == "scout.done" for e in events.read_events(run_id)):
+        events.log_event(run_id, "scout.done", {"facts": [], "candidates": [], "ranges": {}})  # never leave it open
 
 
 async def make_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
