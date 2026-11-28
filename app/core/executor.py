@@ -20,7 +20,7 @@ LATER_TOP = 2
 SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
 MAX_PER_RUN = int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6"))      # agents one run may start, fan-outs included
-MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "4"))           # wall clock for a run's agents
+MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "6"))           # wall clock for a run's agents
 SYNTH_RESERVE = 45 if os.environ.get("GIST_FAKE") != "1" else 0       # seconds kept back for the final ranking
 FORCE_GRACE = 60.0
 

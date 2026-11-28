@@ -392,7 +392,7 @@ PLAN_TIMEOUT = float(os.environ.get("GIST_PLAN_TIMEOUT", "90"))
 
 def budget() -> dict:
     return {"max_agents": int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6")),
-            "max_minutes": float(os.environ.get("GIST_MAX_MINUTES", "4"))}
+            "max_minutes": float(os.environ.get("GIST_MAX_MINUTES", "6"))}
 
 
 def scout_pack(goal: str) -> Pack:
