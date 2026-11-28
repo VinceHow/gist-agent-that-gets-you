@@ -57,9 +57,12 @@ def _key(title: str) -> str:
 
 def _listing_rows(pick: dict, findings: list[dict]) -> list[tuple[dict, dict]]:
     url, key = (pick.get("url") or "").split("#")[0], _key(pick.get("title", ""))
-    own, named = [], []
+    own, named, checked = [], [], []
     for f in findings:
         if f.get("stage") not in ("listing", "check"):
+            continue
+        if f.get("stage") == "check" and url and str(f.get("url") or "").split("#")[0] == url:
+            checked += [(f, r) for r in _rows(f)]      # an agent that opened this very page
             continue
         for r in _rows(f):
             ru = str(r.get("url") or "").split("#")[0]
@@ -67,7 +70,7 @@ def _listing_rows(pick: dict, findings: list[dict]) -> list[tuple[dict, dict]]:
                 own.append((f, r))
             elif key and len(key) > 3 and key in _text(r).lower():
                 (own if f.get("stage") == "listing" and not own else named).append((f, r))
-    return own[:1] + named
+    return checked + own[:1] + named
 
 
 def _place(pick: dict, findings: list[dict]) -> list[str]:

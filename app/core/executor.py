@@ -20,7 +20,7 @@ LATER_TOP = 2
 SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
 MAX_PER_RUN = int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6"))      # agents one run may start, fan-outs included
-MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "4"))           # wall clock for a run's agents
+MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "6"))           # wall clock for a run's agents
 SYNTH_RESERVE = 45 if os.environ.get("GIST_FAKE") != "1" else 0       # seconds kept back for the final ranking
 FORCE_GRACE = 60.0
 
@@ -400,19 +400,18 @@ def _found(results: dict) -> list[dict]:
 
 
 def _add_glance(pack, synth: dict, results: dict) -> dict:
-    """Key facts per pick, read from the findings; unknown facts stay None. Never fails the run."""
-    if not getattr(pack, "glance", None):
-        return synth
+    """Key facts (when the pack lists any) and the photo an agent saw, per pick. Never fails the run."""
     try:
         from app.core.glance import glance, photo
         found = _found(results)
         for t in synth.get("top") or []:
-            if isinstance(t, dict):
+            if not isinstance(t, dict):
+                continue
+            if getattr(pack, "glance", None):
                 t["glance"] = glance(pack, t, found)
-                if not t.get("photo"):
-                    p = photo(t, found)
-                    if p:
-                        t["photo"] = p
+            p = photo(t, found)
+            if p:
+                t["photo"] = p
     except Exception:
         pass
     return synth
@@ -551,9 +550,13 @@ def _jobs(pack, srcs, ctx, template=None, cands=None, numbered=False):
 
 async def run_plan(run_id: str, pack, intent) -> None:
     t0 = time.monotonic()
-    deadline = t0 + MAX_MINUTES * 60 - SYNTH_RESERVE      # stages share it; the final ranking always runs after
     ctx = _context(pack, intent)
     budget = fit_budget(pack, _candidate_list(pack, intent))
+    end = t0 + MAX_MINUTES * 60
+    checks = [s for s in pack.sources if s.get("stage") != "scout" and s["id"] not in budget["drop"]
+              and _fan(s, (_stage_order(pack) or ["area"])[0]) == "check"] if budget["check"] else []
+    check_reserve = min(90.0, MAX_MINUTES * 60 * 0.3) if checks else 0.0
+    deadline = end - SYNTH_RESERVE - check_reserve   # research shares this; ranking, then checks on the picks, after
     seeds = budget["cands"]
     ctx["candidates"] = ", ".join(seeds) or ctx.get("candidates", "")
     plan = _plan(pack, seeds, budget)
@@ -582,10 +585,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
         for s in srcs:
             f = _fan(s, first)
             if f == "check":
-                targets = [l for l in listings if (l.get("url") or "").startswith("http")][:budget["check"]]
-                for i, l in enumerate(targets):
-                    sid, src, task, url = _jobs(pack, [s], {**ctx, "listing_url": l["url"]})[0]
-                    jobs.append((f"{sid}-{i + 1}", src, task, url))
+                continue                  # checks run on the final picks, after the ranking
             elif f == "later":
                 best = ([a["name"] for a in areas] or seeds)[:budget["later"]]
                 jobs += _jobs(pack, [s], ctx, cands=best, numbered=True)
@@ -611,6 +611,21 @@ async def run_plan(run_id: str, pack, intent) -> None:
     log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
     synth = _add_glance(pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)
     log_event(run_id, "synthesis", synth)
+    picks = [t for t in synth.get("top") or [] if isinstance(t, dict) and str(t.get("url", "")).startswith("http")]
+    picks = picks[:min(budget["check"], max(0, MAX_PER_RUN - stats["agents"]))]
+    if checks and picks and end - time.monotonic() > _min_left():
+        jobs = []
+        for i, t in enumerate(picks):
+            sid, src, task, url = _jobs(pack, [checks[0]], {**ctx, "listing_url": t["url"], "title": t.get("title", "")})[0]
+            jobs.append((f"{sid}-{i + 1}", src, task, url))
+            _meta.setdefault(f"{sid}-{i + 1}", {}).update(url=t["url"], stage=checks[0].get("stage", "check"))
+        log_event(run_id, "stage.started", {"stage": checks[0].get("stage", "check")})
+        await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, sem, stats, results, deadline=end)
+                               for sid, s, task, url in jobs])
+        if any(j[0] in results for j in jobs):     # the same picks, now with what their own pages say
+            synth = _add_glance(pack, synth, results)
+            synth["checked"] = [j[0] for j in jobs if j[0] in results]
+            log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                       "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
     log_event(run_id, "run.done", done)

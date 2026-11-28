@@ -1,6 +1,8 @@
 // Gist web client. Domain-free: everything shown comes from the API.
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
+import { WIDGETS } from '/web/widgets.js';
+
 const qs = new URLSearchParams(location.search);
 // Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
 // ?scout=replay does the same for the scout. Everything else, including the actions, stays live.
@@ -8,6 +10,7 @@ const RESEARCH_MODE = (qs.has('replay') || qs.get('research') === 'replay') ? 'r
 const SCOUT_MODE = (qs.has('replay') || qs.get('scout') === 'replay') ? 'replay' : 'live';
 const SPEED = Number(qs.get('speed')) || 8;
 const MOCK = qs.has('mock');
+const FAST = qs.has('fast');
 let mock = null;
 const $app = document.getElementById('app');
 const $dots = document.getElementById('dots');
@@ -27,11 +30,11 @@ const COMPONENTS = {
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
   place: 'widget-map-pin', textarea: 'widget-text',
-  'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
+  'plan-card': 'plan-card', 'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
   'rc-why': 'why-line', 'act-all': 'approve-all', 'act-choose': 'choose-individually', 'cal-row': 'calendar-row', 'ac-mail': 'message-preview',
-  'ac-shotbox': 'form-shot', 'act-done': 'act-summary-line', zoom: 'zoom', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
+  'ac-shotbox': 'form-shot', 'co-summary': 'order-summary', 'act-handoff': 'pay-on-shop', 'rc-checked': 'checked-badge', 'act-done': 'act-summary-line', zoom: 'zoom', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
   'ruled-out': 'ruled-out', 'by-priority': 'priority-table', 'more-detail': 'detail-toggle', 'run-summary': 'run-summary',
   step: 'run-step', 'step-back': 'back-link', 'step-next': 'next-button',
@@ -101,14 +104,16 @@ async function api(method, path, body) {
   return res.json();
 }
 
-function streamRun(runId, onEvent) {
+function streamRun(runId, onEvent, opts = {}) {
   if (MOCK) return mock.stream(runId, onEvent);
+  const until = opts.until || null;     // e.g. 'plan.ready': only that event ends the run
   // A run ends at run.done, unless it proposed actions (act.proposed): then it ends at act.closed.
   let seen = 0, finished = false, ended = false, acting = false, es, poll;
   const stop = () => { finished = true; es && es.close(); clearInterval(poll); };
   const handle = (ev) => {
     seen++; onEvent(ev);
-    if (ev.type === 'run.done' || ev.type === 'scout.done') ended = true;
+    if (until ? ev.type === until : (ev.type === 'run.done' || ev.type === 'scout.done')) ended = true;
+    if (until && ev.type === until) stop();
     if (ev.type === 'act.proposed') acting = true;
     if (ev.type === 'act.closed') stop();
   };
@@ -135,14 +140,21 @@ function streamRun(runId, onEvent) {
 async function screenStart() {
   setDots('start');
   $app.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Getting ready…'));
+  // Example goals come from the server; older servers only list packs, whose openings serve instead.
+  state.examples = [];
   try {
-    state.packs = await api('GET', '/api/packs');
-  } catch (e) {
-    $app.replaceChildren(h('div', { class: 'loading' }, 'Could not reach the server. Press ', h('kbd', {}, 'R'), ' for the recorded run.'));
-    return;
-  }
+    const ex = await api('GET', '/api/examples');
+    state.examples = (Array.isArray(ex) ? ex : ex.examples || []).map((x) => (typeof x === 'string' ? x : x.text || x.goal || '')).filter(Boolean).slice(0, 3);
+  } catch (e) { /* fall back below */ }
+  state.packs = [];
   const want = qs.get('pack');
-  state.pack = state.packs.find((p) => p.name === want) || null;
+  if (!state.examples.length || want) {
+    try { state.packs = await api('GET', '/api/packs'); } catch (e) {
+      if (!state.examples.length) { $app.replaceChildren(h('div', { class: 'loading' }, 'Could not reach the server. Press ', h('kbd', {}, 'R'), ' for the recorded run.')); return; }
+    }
+  }
+  if (!state.examples.length) state.examples = state.packs.map((p) => p.persona?.opening).filter(Boolean).slice(0, 3);
+  state.pack = (want && state.packs.find((p) => p.name === want)) || null;      // ?pack= still works, but isn't needed
   renderStart();
 }
 
@@ -161,7 +173,7 @@ function renderStart() {
     startSession(goal);
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); submit(); } });
-  const examples = state.packs.filter((p) => p.persona?.opening);
+  const examples = state.examples || [];
   const el = h('section', { class: 'screen center' },
     h('div', { class: 'start' },
       h('div', { class: 'eyebrow' }, 'Say what you really want'),
@@ -170,11 +182,10 @@ function renderStart() {
       h('div', { class: 'goal-wrap' }, ta, go),
       examples.length > 0 && h('div', { class: 'examples' },
         h('span', { class: 'ex-label' }, 'For example'),
-        examples.map((p) => h('button', {
-          class: 'example' + (chosen && chosen.name === p.name ? ' on' : ''),
-          title: p.persona.situation || '',
-          onclick: () => { state.pack = p; ta.value = p.persona.opening; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x.textContent.includes(p.persona.opening))); },
-        }, h('b', {}, p.persona.name ? p.persona.name + ': ' : ''), `“${p.persona.opening}”`))),
+        examples.map((text) => h('button', {
+          class: 'example',
+          onclick: (e) => { ta.value = text; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); },
+        }, `“${text}”`))),
       h('div', { class: 'hint' }, 'Press ', h('kbd', {}, 'R'), ' to watch the run recorded earlier today'),
     ));
   show(el, 'start');
@@ -190,6 +201,7 @@ async function startSession(goal) {
     const s = await api('POST', '/api/session', body);
     state.session = s.id;
     state.goal = goal;
+    state.planning = !!s.planning;
     if (s.pack) state.pack = { ...(state.pack || {}), ...s.pack };
     screenScout(s.scout_run);
   } catch (e) { toast('Could not start: ' + e.message); renderStart(); }
@@ -206,12 +218,17 @@ function screenScout(scoutRun) {
   let scoutDone = false, surveyReady = null, advanced = false;
   const advance = () => {
     if (advanced || !surveyReady) return;
+    if (state.planning && !planShownAt) return;          // the plan comes first, then the questions
     advanced = true;
     status.replaceChildren('Your questions are ready');
     status.classList.add('ok');
-    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, scoutDone ? 1600 : 400);
+    const readFor = planShownAt ? Math.max(0, planShownAt + (FAST ? 800 : 4500) - Date.now()) : 0;   // let the plan be read
+    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, Math.max(scoutDone ? 1600 : 400, readFor));
   };
+  const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
+  let planShownAt = 0;
   const el = h('section', { class: 'screen scout' },
+    planSlot,
     h('div', { class: 'scout-head' },
       h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
       h('h1', {}, 'Doing a little homework first…'),
@@ -229,10 +246,22 @@ function screenScout(scoutRun) {
   let stop = null;
   setTimeout(() => {
     stop = streamRun(scoutRun, (ev) => {
+      if (ev.type === 'plan.ready') {
+        const pd = ev.data || {};
+        planSlot.replaceChildren(planCard(pd)); planShownAt = Date.now();
+        if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
+        if (state.planning) { status.replaceChildren(h('span', { class: 'spinner sm' }), 'Writing your questions'); }
+        planSlot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (surveyReady) setTimeout(advance, 50);
+        return;
+      }
+      if (ev.type === 'scout.done' && state.planning) {
+        status.replaceChildren(h('span', { class: 'spinner sm' }), 'Planning how to tackle this');
+      }
       if (ev.type === 'scout.done') { scoutDone = true; addFacts(ev.data?.facts || []); setTimeout(advance, (ev.data?.facts || []).length * 260 + 400); return; }
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
       onEvent(run, ev);
-    });
+    }, state.planning ? { until: 'plan.ready' } : {});
   }, 260);
   const poll = setInterval(async () => {
     try {
@@ -240,6 +269,25 @@ function screenScout(scoutRun) {
       if (r.status === 'ready' && r.survey) { surveyReady = r.survey; if (scoutDone || Date.now() - run.t0 > 4000) advance(); }
     } catch (e) { /* keep polling */ }
   }, 1000);
+}
+
+// "Here's how I'll tackle this": the plan the agent wrote for this goal.
+function planCard(p) {
+  const lenses = Array.isArray(p.lenses) ? p.lenses : [];
+  const nq = Array.isArray(p.questions) ? p.questions.length : Number(p.questions) || 0;
+  const acts = (Array.isArray(p.actions) ? p.actions : []).map((a) => (typeof a === 'string' ? a : a.title || a.name || ''))
+    .map((a) => (a.includes('{') ? a.split(':')[0].replace(/\{[^}]*\}/g, '').trim() : a)).filter(Boolean);
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  return h('article', { class: 'plan-card', role: 'status' },
+    h('div', { class: 'eyebrow' }, 'Here’s how I’ll tackle this'),
+    p.title && h('h2', {}, p.title),
+    p.planned === false && h('p', { class: 'plan-note' }, 'I couldn’t write a fresh plan for this, so I’m using a standard one.'),
+    lenses.length > 0 && h('ol', { class: 'plan-lenses' }, lenses.map((l) => h('li', {},
+      h('b', {}, l.lens || ''), (l.name || l.url) && h('span', { class: 'plan-site' }, l.url
+        ? h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name || host(l.url)) : l.name)))),
+    nq > 0 && h('p', { class: 'plan-q' }, `Then I’ll ask you ${nq} quick question${nq === 1 ? '' : 's'}.`),
+    acts.length > 0 && h('div', { class: 'plan-acts' }, h('span', {}, 'And when you’re happy, I can:'),
+      h('ul', {}, acts.map((a) => h('li', {}, a)))));
 }
 
 function factItem(f) {
@@ -251,7 +299,13 @@ function factItem(f) {
 }
 
 // ---------------------------------------------------------------- widgets
+// The widget kit (web/widgets.js) handles its own widgets; anything unknown falls back to text below.
+const widgetCtx = { fmtNum, toast, loadLeaflet, geocode: (t, inv) => geocode(t, inv), reverseGeocode: (a, b) => reverseGeocode(a, b) };
 function buildWidget(inv) {
+  const kit = WIDGETS[inv.widget];
+  if (kit && Object.prototype.hasOwnProperty.call(WIDGETS, inv.widget)) {
+    try { return kit(inv, widgetCtx); } catch (e) { console.warn('widget failed, using text', inv.widget, e); return buildWidget({ ...inv, widget: 'text' }); }
+  }
   let getValue = () => null;
   let getExtra = null;
   let body;
@@ -353,7 +407,7 @@ function buildWidget(inv) {
     }
     default: {
       const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
-      if (inv.default) ta.value = inv.default;
+      if (typeof inv.default === 'string') ta.value = inv.default;
       body = ta;
       getValue = () => ta.value.trim();
     }
@@ -862,14 +916,19 @@ function onEvent(run, ev) {
       break;
     }
     case 'synthesis': renderResults(run, d); break;
-    case 'act.proposed': renderActs(run, d.actions || []); linkPicksToActs(run, d.actions || []); break;
+    case 'act.proposed': run.lastActions = d.actions || []; renderActs(run, d.actions || []); linkPicksToActs(run, d.actions || []); break;
     case 'calendar.slots': actSlots(run, d); break;
     case 'calendar.needs_you': actNeedsYou(run, d); break;
+    case 'act.needs_you': actNeedsYou(run, d); break;
     case 'act.approved': actState(run, d.id, 'working'); break;
     case 'act.declined': actState(run, d.id, 'declined'); break;
     case 'act.ready': actReady(run, d); break;
     case 'act.sent': actSent(run, d); break;
-    case 'act.done': actState(run, d.id, 'done'); break;
+    case 'act.done': {
+      const c = run.acts && run.acts.get(d.id);
+      if (c && d.handoff_url && !c.handoff) checkoutReady(run, c, { id: d.id, kind: 'checkout', handoff_url: d.handoff_url, pay: false });
+      actState(run, d.id, 'done'); break;
+    }
     case 'act.error': actState(run, d.id, 'error', d.error); break;
     case 'act.closed': { const p = run.els.actsEl && run.els.actsEl.querySelector('[data-slot=act]'); if (p) p.dataset.state = 'closed'; break; }
     case 'run.done': {
@@ -1046,6 +1105,11 @@ function photoPlaceholder(t) {
   return h('div', { class: 'ph-none' }, street && h('b', {}, street), h('span', {}, 'Photo from the listing appears here'));
 }
 
+function isChecked(run, t) {
+  const c = run.checked || [];
+  return c.some((x) => (typeof x === 'string' ? sameUrl(x, t.url) || x === t.title : x && (sameUrl(x.url, t.url) || (x.title && x.title === t.title))));
+}
+
 function choiceCard(run, t, i) {
   const img = h('img', { class: 'rc-photo', alt: t.title || '' });
   loadPhoto(img, photoChain(t, run), () => { img.replaceWith(photoPlaceholder(t)); });
@@ -1060,7 +1124,8 @@ function choiceCard(run, t, i) {
   const price = t.price != null && t.price !== '' ? (typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price) : '';
   const cta = h('button', { class: 'btn rc-cta', hidden: true, onclick: () => openAct(run, cta.dataset.act) }, 'Next steps');
   const card = h('article', { class: 'rcard', 'data-rank': i + 1 },
-    h('div', { class: 'rc-media' }, img, h('span', { class: 'rank-badge' }, i + 1)),
+    h('div', { class: 'rc-media' }, img, h('span', { class: 'rank-badge' }, i + 1),
+      isChecked(run, t) && h('span', { class: 'rc-checked', title: 'An agent opened this page and checked the details' }, '✓ Checked on the page')),
     h('div', { class: 'rc-body' },
       price && h('div', { class: 'price' }, price),
       h('div', { class: 'rc-where' }, t.area && h('span', { class: 'area' }, t.area), h('h3', {}, t.title)),
@@ -1109,6 +1174,7 @@ function renderResults(run, d) {
   const maxScore = Math.max(1, ...areas.map((a) => Number(a.score) || 0));
   const scale = maxScore <= 1 ? 1 : maxScore <= 5 ? 5 : maxScore <= 10 ? 10 : 100;
   run.top = top;
+  run.checked = Array.isArray(d.checked) ? d.checked : [];
   const checks = Array.isArray(d.caveats) && d.caveats.length ? d.caveats.map(String) : splitNote(d.note);
   const more = (label, ...kids) => h('details', { class: 'more-detail' }, h('summary', {}, label), h('div', { class: 'more-body' }, ...kids));
   const el = h('section', { class: 'results' },
@@ -1123,6 +1189,8 @@ function renderResults(run, d) {
       checks.length > 0 && more(`Check before you commit (${checks.length})`, h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, c))))));
   run.els.results.replaceChildren(el);
   run.hasResults = true;
+  if (run.lastActions) linkPicksToActs(run, run.lastActions);   // a later synthesis keeps the cards' next-step buttons
+  if (run.acts) run.acts.forEach((c) => { if (c.refreshPick) c.refreshPick(); });
   offerShortlist(run);
 }
 
@@ -1169,6 +1237,8 @@ async function approveAll(run) {
 }
 
 const ACT_LABEL = { proposed: 'waiting', working: 'filling the form', ready: 'ready to send', sending: 'sending', sent: 'sent ✓', done: 'done', declined: 'not sent', error: 'didn’t work' };
+const BUY_LABEL = { proposed: 'waiting', working: 'going to checkout', ready: 'ready to pay', sending: 'paying', sent: 'ordered ✓', done: 'done', declined: 'not bought', error: 'stopped', handoff: 'ready for you to pay' };
+const labelFor = (c, state) => ((c.kind === 'checkout' ? BUY_LABEL : ACT_LABEL)[state] || state);
 const PHONE = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>';
 const CAL = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 
@@ -1191,8 +1261,11 @@ function renderActs(run, actions) {
   const panel = h('section', { class: 'acts', 'data-slot': 'act', 'data-state': 'open' },
     h('div', { class: 'act-hero' },
       h('div', { class: 'eyebrow' }, 'Next steps'),
-      h('h2', {}, books.length ? `${prefix} for ${books.length === 1 ? 'this one' : `all ${books.length}`}?` : 'Want us to take it from here?'),
-      h('p', { class: 'sub' }, 'We fill in each form for you and stop before sending. Nothing goes out until you press Send.'),
+      h('h2', {}, books.length === 1 && books[0].kind === 'checkout' ? `${books[0].title || prefix}?`
+        : books.length ? `${prefix} for ${books.length === 1 ? 'this one' : books.length === 2 ? 'both' : `all ${books.length}`}?` : 'Want us to take it from here?'),
+      h('p', { class: 'sub' }, books.some((x) => x.kind === 'checkout')
+        ? 'We take it as far as the payment page and stop. Nothing is paid until you press Pay.'
+        : 'We fill in each form for you and stop before sending. Nothing goes out until you press Send.'),
       h('div', { class: 'act-hero-buttons' }, allBtn, chooseBtn)),
     list, doneLine);
   run.els.actPanel = panel;
@@ -1227,20 +1300,27 @@ function pickFor(run, id) {
 
 function bookCard(run, x) {
   const pick = pickFor(run, x.id) || {};
-  const thumb = h('img', { class: 'ac-thumb', alt: '' });
-  loadPhoto(thumb, photoChain(pick, run), () => { const ph = photoPlaceholder(pick); ph.classList.add('ac-thumb'); thumb.replaceWith(ph); });
+  let thumb = h('img', { class: 'ac-thumb', alt: '' });
+  const paint = (pk) => {
+    const img = h('img', { class: 'ac-thumb', alt: '' });
+    thumb.replaceWith(img); thumb = img;
+    loadPhoto(img, photoChain(pk, run), () => { const ph = photoPlaceholder(pk); ph.classList.add('ac-thumb'); thumb.replaceWith(ph); thumb = ph; });
+  };
   const step = h('div', { class: 'act-step' }, 'Waiting for your go-ahead');
   const mail = h('div', { class: 'ac-mail' }, h('div', { class: 'ac-mail-empty' }, 'The message appears here once the form is filled.'));
   const shotBox = h('div', { class: 'ac-shotbox' }, h('div', { class: 'ac-shot-empty' }, 'Live form'));
   const btns = h('div', { class: 'act-buttons' });
   const pill = h('span', { class: 'pill proposed', 'data-state': 'proposed' }, ACT_LABEL.proposed);
-  const card = h('article', { class: 'act-card book', 'data-id': x.id, 'data-kind': x.kind || 'book', 'data-state': 'proposed' },
+  const card = h('article', { class: 'act-card book' + (x.kind === 'checkout' ? ' checkout' : ''), 'data-id': x.id, 'data-kind': x.kind || 'book', 'data-state': 'proposed' },
     h('div', { class: 'ac-pick' }, thumb,
       h('div', { class: 'ac-pick-text' }, pick.price != null && pick.price !== '' && h('div', { class: 'ac-price' }, typeof pick.price === 'number' ? fmtNum(pick.price, '£') : pick.price),
         h('h3', {}, pick.title || x.title || x.id), (pick.area || (!pick.price && x.detail)) && h('div', { class: 'act-detail' }, pick.area || x.detail))),
     h('div', { class: 'ac-middle' }, h('div', { class: 'act-top' }, pill, step), mail, btns),
     shotBox);
   const c = { ...x, card, body: card.querySelector('.ac-middle'), mail, shotBox, btns, pill, stepEl: step, shotTimer: null, state: 'proposed' };
+  c.refreshPick = () => { const pk = pickFor(run, x.id); if (pk) paint(pk); };
+  paint(pick);
+  if (x.kind === 'checkout') mail.firstChild.textContent = 'The order summary appears here once the basket is at the checkout.';
   run.acts.set(x.id, c);
   setButtons(run, c, [['Approve', 'approve', 'primary act-individual'], ['Not now', 'decline', 'ghost act-individual']]);
   return card;
@@ -1265,10 +1345,11 @@ function actState(run, id, state, err) {
   const c = run.acts && run.acts.get(id);
   if (!c) return;
   if (state === 'done' && c.state === 'sent') state = 'sent';           // keep "sent ✓" visible
+  if (state === 'done' && c.handoff) state = 'handoff';                 // keep "Pay on <shop>" visible
   if (['declined', 'sent', 'ready', 'sending'].includes(c.state) && state === 'working') return;
   c.state = state;
   c.card.dataset.state = state;
-  c.pill.className = 'pill ' + state; c.pill.dataset.state = state; c.pill.textContent = ACT_LABEL[state] || state;
+  c.pill.className = 'pill ' + state; c.pill.dataset.state = state; c.pill.textContent = labelFor(c, state);
   if (state !== 'ready') clearInterval(c.shotTimer);
   if (c.kind === 'calendar') {
     if (state === 'working') c.status.textContent = 'Checking your calendar…';
@@ -1278,25 +1359,36 @@ function actState(run, id, state, err) {
   } else {
     if (state === 'working') { c.btns.replaceChildren(); if (c.stepEl.textContent.startsWith('Waiting for your')) c.stepEl.textContent = 'Opening the site…'; }
     if (state === 'sending') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Sending…'));
-    if (state === 'declined') { c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Not sent')); c.stepEl.textContent = ''; }
+    if (state === 'declined') { c.btns.replaceChildren(h('span', { class: 'act-note' }, c.kind === 'checkout' ? 'Not bought' : 'Not sent')); c.stepEl.textContent = ''; }
     if (state === 'done') c.btns.replaceChildren(h('span', { class: 'act-note' }, 'Done ✓'));
-    if (state === 'error') { c.btns.replaceChildren(h('span', { class: 'act-note act-error' }, err || 'Something went wrong')); c.stepEl.textContent = ''; }
+    if (state === 'error') {
+      const calm = /^stopped before/i.test(err || '');      // a guard that worked (e.g. over the spend limit) is not a failure
+      c.btns.replaceChildren(h('span', { class: 'act-note' + (calm ? ' act-calm' : ' act-error') }, calm ? capFirst(err) : (err || 'Something went wrong')));
+      c.stepEl.textContent = '';
+    }
   }
   if (run.els.actAll && ![...run.acts.values()].some((x) => x.state === 'proposed')) { run.els.actAll.hidden = true; run.els.actPanel.querySelector('.act-choose')?.setAttribute('hidden', ''); }
   actSummary(run);
 }
 
+const capFirst = (x) => String(x || '').replace(/^./, (m) => m.toUpperCase());
+
 // When nothing is pending: one line saying what happened.
 function actSummary(run) {
   const all = [...run.acts.values()].filter((c) => c.kind !== 'calendar');
-  if (!all.length || all.some((c) => !['sent', 'declined', 'error', 'done'].includes(c.state))) return;
-  const sent = all.filter((c) => c.state === 'sent').length;
-  const notSent = all.length - sent;
-  const prefix = actPrefix(all[0]);
+  if (!all.length || all.some((c) => !['sent', 'declined', 'error', 'done', 'handoff'].includes(c.state))) return;
+  const reqs = all.filter((c) => c.kind !== 'checkout');
+  const buys = all.filter((c) => c.kind === 'checkout');
+  const parts = [];
+  const sent = reqs.filter((c) => c.state === 'sent').length;
+  if (reqs.length) parts.push(sent ? `${sent} ${sent === 1 ? 'request' : 'requests'} sent${reqs.length - sent ? `, ${reqs.length - sent} not sent` : ''}` : 'No requests sent');
+  const ordered = buys.filter((c) => c.state === 'sent').length;
+  const handed = buys.filter((c) => c.state === 'handoff').length;
+  if (ordered) parts.push(`${ordered} ${ordered === 1 ? 'order' : 'orders'} placed`);
+  if (handed) parts.push(`${handed} ready for you to pay`);
+  if (buys.length && !ordered && !handed) parts.push('nothing bought');
   run.els.actDone.hidden = false;
-  run.els.actDone.textContent = sent
-    ? `${sent} ${sent === 1 ? 'request' : 'requests'} sent${notSent ? `, ${notSent} not sent` : ''}.`
-    : `Nothing sent${prefix ? ` (${prefix.toLowerCase()})` : ''}.`;
+  run.els.actDone.textContent = capFirst(parts.join('; ')) + '.';
 }
 
 function actStep(run, id, text) {
@@ -1313,8 +1405,10 @@ function actNeedsYou(run, d) {
   if (!c) return;
   c.card.dataset.needsYou = '1';
   c.card.querySelector('.act-needs')?.remove();
-  c.card.append(h('div', { class: 'act-needs', role: 'alert' },
-    h('span', { class: 'act-needs-icon', html: PHONE }), h('span', { class: 'act-needs-text' }, d.message || 'Check your phone')));
+  const box = h('div', { class: 'act-needs', role: 'alert' },
+    h('span', { class: 'act-needs-icon', html: PHONE }), h('span', { class: 'act-needs-text' }, d.message || 'Check your phone'));
+  if (c.kind === 'calendar') c.card.append(box);
+  else { c.body.prepend(box); c.card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 
 function actSlots(run, d) {
@@ -1345,6 +1439,7 @@ function detailsLine(d) {
 function actReady(run, d) {
   const c = run.acts && run.acts.get(d.id);
   if (!c) return;
+  if (d.kind === 'checkout' || c.kind === 'checkout') { checkoutReady(run, c, d); return; }
   if (run.step !== 'act') toast('A form is filled and waiting for your Send.');
   actState(run, d.id, 'ready');
   clearCheckpoint(run, d.id);          // any question this agent asked is behind it now
@@ -1371,9 +1466,49 @@ function zoomImage(src) {
   document.body.append(ov);
 }
 
+// Checkout: an order summary beside the live checkout page; Pay only when a card is set up, else a hand-off link.
+function checkoutReady(run, c, d) {
+  if (run.step !== 'act') toast('Your basket is at the checkout, waiting for you.');
+  c.kind = 'checkout';
+  clearCheckpoint(run, d.id);
+  actState(run, d.id, 'ready');
+  c.stepEl.textContent = 'Stopped at the payment page';
+  const row = (k, v) => v != null && v !== '' && h('div', { class: 'co-row' }, h('span', {}, k), h('b', {}, String(v)));
+  c.mail.replaceChildren(h('div', { class: 'co-summary' },
+    h('div', { class: 'co-item' }, h('b', {}, d.item || c.title || ''), d.variant && h('span', {}, d.variant)),
+    d.total != null && d.total !== '' && h('div', { class: 'co-total' }, String(d.total)),
+    row('Delivery', d.delivery_date), row('Returns', d.returns), row('From', d.shop),
+    d.max_spend != null && d.max_spend !== '' && h('div', { class: 'co-limit' }, `Your limit: ${d.max_spend}`)));
+  if (d.shot) {
+    const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
+    const img = h('img', { class: 'act-shot', alt: 'The checkout page', src: fresh(), title: 'Click to zoom' });
+    img.onclick = () => zoomImage(img.src);
+    c.shotBox.replaceChildren(img);
+    if (!d.shot.startsWith('data:')) { clearInterval(c.shotTimer); c.shotTimer = setInterval(() => { img.src = fresh(); }, 3000); }
+  }
+  if (d.pay) {
+    setButtons(run, c, [[d.total ? `Pay ${d.total}` : 'Pay', 'send', 'primary lg'], ['Don’t buy', 'decline', 'ghost']]);
+    if (d.button) c.btns.append(h('div', { class: 'co-hint' }, `Holo will press “${d.button}”`));
+  } else {
+    c.handoff = d.handoff_url || true;
+    c.btns.replaceChildren(d.handoff_url
+      ? h('a', { class: 'btn lg act-handoff', href: d.handoff_url, target: '_blank', rel: 'noopener' }, `Pay on ${d.shop || 'the shop’s site'} →`)
+      : h('span', { class: 'act-note' }, 'Ready for you to pay on the shop’s site'),
+    h('div', { class: 'co-hint' }, 'No card is set up, so you pay yourself. Nothing has been paid.'));
+  }
+}
+
 function actSent(run, d) {
   const c = run.acts && run.acts.get(d.id);
   if (!c) return;
+  if (c.kind === 'checkout') {
+    actState(run, d.id, 'sent');
+    c.card.querySelector('.act-needs')?.remove();
+    c.stepEl.textContent = d.paid === false ? 'Order placed (not paid yet)' : 'Paid and ordered';
+    c.btns.replaceChildren(h('span', { class: 'act-sent' }, `Ordered ✓${d.order ? ' ' + d.order : ''}`), d.confirmation && h('div', { class: 'act-confirmation' }, d.confirmation));
+    actSummary(run);
+    return;
+  }
   actState(run, d.id, 'sent');
   let when = '';
   try { when = d.sent_at ? new Date(d.sent_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''; } catch (e) { /* ignore */ }

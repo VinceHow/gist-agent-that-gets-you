@@ -1,5 +1,7 @@
 // Offline UI fixture for ?mock=1 (dev only). Carries sample pack data on purpose;
 // the client itself stays domain-free.
+import { shoeData } from './mock-shoe.js';
+
 export function createMock(qs) {
   const packs = [
     { name: 'car', title: 'Find a car', goal: 'Buy a reliable family car that fits how you actually drive.',
@@ -16,6 +18,28 @@ export function createMock(qs) {
     { id: 'q7', widget: 'choice', dimension: 'age', prompt: 'How new does it need to be?', why: 'Age trades off against price and warranty.', options: ['Under 3 years', 'Under 6 years', "Doesn't matter"] },
     { id: 'q8', widget: 'text', dimension: 'other', prompt: 'Anything else we should know?', why: 'The small things often decide it.' },
   ];
+  // ?mock=1&kit swaps in a survey that shows every widget in the kit (web/widgets.js).
+  const card = (label, hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,78%)"/><stop offset="1" stop-color="hsl(${hue + 30},45%,52%)"/></linearGradient></defs>` +
+    `<rect width="480" height="300" fill="url(#g)"/><circle cx="380" cy="70" r="42" fill="hsla(${hue},80%,96%,.6)"/><rect x="40" y="190" width="240" height="70" rx="12" fill="hsla(0,0%,100%,.45)"/>` +
+    `<text x="56" y="235" font-family="sans-serif" font-size="26" fill="hsl(${hue},40%,22%)">${label}</text></svg>`);
+  const kitInvs = [
+    { id: 'k1', widget: 'swipe', dimension: 'style', prompt: 'Quick gut check: would you go for these?', why: 'Real examples tell us more than adjectives.',
+      examples: [{ title: '2021 Skoda Octavia Estate', subtitle: '£17,495 · 31k miles · Harrogate', image: card('Estate', 200) },
+        { title: '2020 Toyota Corolla Touring', subtitle: '£16,950 · hybrid · Wakefield', image: card('Hybrid', 140) },
+        { title: '2019 Kia Sorento', subtitle: '£18,200 · seven seats · Bradford', image: card('7 seats', 30) },
+        { title: '2022 Dacia Jogger', subtitle: '£15,400 · seven seats · Leeds', image: card('Budget', 280) }] },
+    { id: 'k2', widget: 'budget_band', dimension: 'budget', prompt: 'What feels comfortable, and how far would you stretch?', why: 'We search at the comfortable figure and flag anything worth the stretch.', min: 8000, max: 35000, step: 500, unit: '£', default: { comfortable: 16000, stretch: 19500 } },
+    { id: 'k3', widget: 'dial', dimension: 'drive', prompt: 'How long is the longest regular drive?', why: 'Comfort and economy matter more on long runs.', min: 10, max: 240, step: 10, unit: 'min', default: 90 },
+    { id: 'k4', widget: 'range', dimension: 'age', prompt: 'Which model years are in play?', why: 'Newer costs more; older risks more repairs.', min: 2012, max: 2025, step: 1, default: { min: 2018, max: 2023 } },
+    { id: 'k5', widget: 'scale', dimension: 'boot', prompt: 'How much do you care about boot space?', why: 'Decides whether we drop smaller hatchbacks.', low_label: 'Barely', high_label: 'Dealbreaker' },
+    { id: 'k6', widget: 'tristate', dimension: 'features', prompt: 'Sort these: must-have, nice-to-have, or no thanks?', why: 'Must-haves filter; nice-to-haves only rank.', options: ['Automatic', 'Heated seats', 'Apple CarPlay', 'Tow bar', 'Diesel', 'Panoramic roof'], default: { must: ['Automatic'], nice: ['Heated seats'], no: ['Diesel'] } },
+    { id: 'k7', widget: 'points', dimension: 'weights', prompt: 'Share 100 points across what matters.', why: 'Points show how much more one thing matters than another.', total: 100, options: ['Safety', 'Running costs', 'Space', 'Reliability'], default: { Safety: 35, 'Running costs': 20, Space: 25 } },
+    { id: 'k8', widget: 'stepper', dimension: 'seats', prompt: 'How many people ride along most weeks?', why: 'Seat count decides five versus seven seaters.', min: 1, max: 9, default: 4, unit: 'people' },
+    { id: 'k9', widget: 'map_radius', dimension: 'reach', prompt: 'Where from, and how far would you travel to view one?', why: 'Listings outside this circle are left out.', default: 'Leeds city centre', lat: 53.7955, lng: -1.5479, min: 5, max: 90, step: 5, default_minutes: 30 },
+    { id: 'k10', widget: 'sparkles', dimension: 'other', prompt: 'An unknown widget falls back to a text box.', why: 'The engine may invent one; the page never breaks.' },
+  ];
+  if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);
   let i = 0;
   const waiters = {};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,85 +75,10 @@ export function createMock(qs) {
     `<text x="20" y="350" font-family="sans-serif" font-size="18" fill="#333">${line.replace(/[<&]/g, '')}</text></svg>`);
   const hues = { safety: 210, costs: 140, reliability: 30, reviews: 280, listings: 0, dealers: 180, check: 60 };
   const candOf = { dealers: 'Harrogate' };
-  const sh = (src, i) => shot(plan.find((p) => p.source === src)?.name || src, steps[src][i] || '', hues[src] ?? 200);
+  let D = null;   // the dataset in use (car by default, shoe when the goal is about shoes)
+  const sh = (src, i) => { const d = D || { plan, steps, hues }; return shot(d.plan.find((p) => p.source === src)?.name || src, (d.steps[src] || [])[i] || '', d.hues[src] ?? 200); };
 
-  // Act stage: each action waits for Approve, a booking then waits for Send. mock.act() resolves the waits.
-  const acts = {};
-  const form = (title) => shot(title, 'Message drafted, waiting for Send', 15);
-  async function actScript(runId, e) {
-    const actions = [
-      { id: 'calendar', kind: 'calendar', title: 'Find times that work for you', detail: '' },
-      { id: 'book-1', kind: 'book', title: 'Ask for a test drive: 2021 Skoda Octavia Estate SE L', detail: '£17,495 · Harrogate' },
-      { id: 'book-2', kind: 'book', title: 'Ask for a test drive: 2020 Toyota Corolla Touring', detail: '£16,950 · Wakefield' },
-      { id: 'book-3', kind: 'book', title: 'Ask for a test drive: 2019 Volkswagen Golf Estate', detail: '£15,800 · Bradford' },
-    ];
-    await sleep(T(400));
-    e('act.proposed', { actions });
-    const wait = (key) => new Promise((r) => { acts[runId + key] = r; });
-    await Promise.all(actions.map(async (a) => {
-      const verb = await wait(a.id);
-      if (verb === 'decline') { e('act.declined', { id: a.id }); return; }
-      e('act.approved', { id: a.id });
-      if (a.kind === 'calendar') {
-        e('agent.step', { source: a.id, text: 'Opening your calendar' });
-        e('calendar.needs_you', { id: a.id, message: 'Tap Yes on your phone to let Holo read your calendar' });
-        await sleep(T(2500));
-        e('agent.step', { source: a.id, text: 'Reading this week' });
-        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
-        await sleep(T(400)); e('act.done', { id: a.id }); return;
-      }
-      e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
-      for (const t of ['Opened the listing', 'Found the contact form']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
-      if (a.id === 'book-1') {
-        e('agent.ask', { source: a.id, question: 'The form asks for a preferred contact method. Which one?', options: ['Email', 'Phone'] });
-        await new Promise((r) => { waiters[runId + a.id] = r; setTimeout(r, qs.has('noask') ? 300 : 90000); });
-        e('agent.step', { source: a.id, text: 'You answered: Email' });
-      }
-      for (const t of ['Filled in your name and the times', 'Stopped before Send']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
-      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message',
-        to: a.id === 'book-1' ? 'Harrogate Motors' : 'Wakefield Car Centre',
-        message: 'Hello, we are interested in this car and would like to arrange a test drive. We are free on Tue 1 Dec at 18:00 or Thu 3 Dec at 18:30. Could you confirm one of those times? Thanks.',
-        details: [{ label: 'First name', value: '[you]' }, { label: 'Last name', value: '[you]' }, { label: 'Email', value: '[you]' }, { label: 'Phone', value: '[you]' }], fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
-      const v2 = await wait(a.id);
-      if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
-      await sleep(T(900));
-      e('act.sent', { id: a.id, sent_at: new Date().toISOString(), confirmation: 'Thanks, the dealer will be in touch within one working day.' });
-      e('act.done', { id: a.id });
-    }));
-    e('act.closed', {});
-  }
-
-  async function runScript(runId, emit, recorded) {
-    const t = () => Date.now() / 1000;
-    const e = (type, data) => emit({ t: t(), run: runId, type, data });
-    e('run.started', { plan, recorded: recorded || undefined });
-    let total = 0;
-    for (const stage of ['research', 'listing', 'check']) {
-      await sleep(T(700));
-      if (stage === 'check') {
-        e('agent.ask', { source: 'gist', question: 'The only seven-seater in budget has 92k miles. Stretch the mileage or the budget?', options: ['Stretch the mileage', 'Stretch the budget to £20k', 'Drop seven seats'] });
-        const picked = await new Promise((r) => { waiters[runId + 'gist'] = r; setTimeout(() => r(null), qs.has('noask') ? 300 : 90000); });
-        if (!picked) { e('agent.step', { source: 'gist', text: 'No answer, going with: Stretch the mileage' }); await sleep(1700); }
-        e('agent.answer', { source: 'gist', data: {} });
-      }
-      e('stage.started', { stage });
-      const srcs = plan.filter((p) => p.stage === stage);
-      await Promise.all(srcs.map(async (p, k) => {
-        await sleep(T(250 * k));
-        e('agent.started', { source: p.source, view_url: 'https://example.com/live/' + p.source, lens: p.lens, name: p.name,
-          ...(p.indicative ? { indicative: true } : {}), ...(candOf[p.source] ? { candidate: candOf[p.source] } : {}) });
-        const ss = steps[p.source];
-        for (let j = 0; j < ss.length; j++) {
-          await sleep(T(900 + Math.random() * 900));
-          e('agent.step', { source: p.source, text: ss[j], shot: sh(p.source, j) }); total++;
-        }
-        if (p.source === 'reliability') { e('agent.error', { source: p.source, error: 'Site asked for a login; skipped' }); return; }
-        const fshots = [sh(p.source, ss.length - 1)];
-        e('agent.answer', { source: p.source, data: { findings: [{ shots: fshots }, { shots: fshots }, { shots: fshots }] } });
-      }));
-    }
-    await sleep(T(900));
-    e('synthesis', {
+  const carSynth = {
       top: [
         { title: '2021 Skoda Octavia Estate SE L', price: 17495, area: 'Harrogate', url: 'https://example.com/1', photo: '/web/mock-assets/pick-1.svg',
           glance: [{ key: 'price', label: 'Asking price', value: '£17,495', kind: 'money', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' },
@@ -175,9 +124,115 @@ export function createMock(qs) {
         { title: '2019 Kia Ceed Sportswagon', why: 'Hard no: Manual gearbox', brief_line: 'No: Manual gearbox' },
       ],
       note: 'Ranked against your brief.', headline: 'Three five-star automatic estates under £18k, all within half an hour of Leeds.', caveats: ['Ask each seller for the full MOT history', 'Check the cambelt was changed on schedule', 'Confirm the tyres are a matching set'],
-    });
+    };
+  const car = {
+    invs, plan, steps, hues, candOf, synth: carSynth, actions: [
+      { id: 'calendar', kind: 'calendar', title: 'Find times that work for you', detail: '' },
+      { id: 'book-1', kind: 'book', title: 'Ask for a test drive: 2021 Skoda Octavia Estate SE L', detail: '£17,495 · Harrogate' },
+      { id: 'book-2', kind: 'book', title: 'Ask for a test drive: 2020 Toyota Corolla Touring', detail: '£16,950 · Wakefield' },
+      { id: 'book-3', kind: 'book', title: 'Ask for a test drive: 2019 Volkswagen Golf Estate', detail: '£15,800 · Bradford' },
+    ],
+    failSource: 'reliability', sites: 4,
+    ask: { question: 'The only seven-seater in budget has 92k miles. Stretch the mileage or the budget?', options: ['Stretch the mileage', 'Stretch the budget to £20k', 'Drop seven seats'] },
+    to: (id) => (id === 'book-1' ? 'Harrogate Motors' : 'Wakefield Car Centre'),
+    message: 'Hello, we are interested in this car and would like to arrange a test drive. We are free on Tue 1 Dec at 18:00 or Thu 3 Dec at 18:30. Could you confirm one of those times? Thanks.',
+    confirmation: 'Thanks, the dealer will be in touch within one working day.',
+    planReady: { title: 'Find a reliable family car', lenses: plan.slice(0, 6).map(({ lens, name, url }) => ({ lens, name, url })), questions: invs.length, actions: ['Check your calendar for free times', 'Ask the top 3 sellers for a test drive'] },
+  };
+  D = car;
+  const datasets = { car, shoe: shoeData };
+
+  // Act stage: each action waits for Approve, a booking then waits for Send. mock.act() resolves the waits.
+  const acts = {};
+  const form = (title) => shot(title, 'Message drafted, waiting for Send', 15);
+  async function actScript(runId, e) {
+    const actions = D.actions;
+    await sleep(T(400));
+    e('act.proposed', { actions });
+    const wait = (key) => new Promise((r) => { acts[runId + key] = r; });
+    await Promise.all(actions.map(async (a) => {
+      const verb = await wait(a.id);
+      if (verb === 'decline') { e('act.declined', { id: a.id }); return; }
+      e('act.approved', { id: a.id });
+      if (a.kind === 'calendar') {
+        e('agent.step', { source: a.id, text: 'Opening your calendar' });
+        e('calendar.needs_you', { id: a.id, message: 'Tap Yes on your phone to let Holo read your calendar' });
+        await sleep(T(2500));
+        e('agent.step', { source: a.id, text: 'Reading this week' });
+        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
+        await sleep(T(400)); e('act.done', { id: a.id }); return;
+      }
+      if (a.kind === 'checkout') { await checkoutScript(runId, e, a, wait); return; }
+      e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
+      for (const t of ['Opened the listing', 'Found the contact form']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
+      if (a.id === 'book-1') {
+        e('agent.ask', { source: a.id, question: 'The form asks for a preferred contact method. Which one?', options: ['Email', 'Phone'] });
+        await new Promise((r) => { waiters[runId + a.id] = r; setTimeout(r, qs.has('noask') ? 300 : 90000); });
+        e('agent.step', { source: a.id, text: 'You answered: Email' });
+      }
+      for (const t of ['Filled in your name and the times', 'Stopped before Send']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
+      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message',
+        to: D.to(a.id), message: D.message,
+        details: [{ label: 'First name', value: '[you]' }, { label: 'Last name', value: '[you]' }, { label: 'Email', value: '[you]' }, { label: 'Phone', value: '[you]' }], fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
+      const v2 = await wait(a.id);
+      if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
+      await sleep(T(900));
+      e('act.sent', { id: a.id, sent_at: new Date().toISOString(), confirmation: D.confirmation });
+      e('act.done', { id: a.id });
+    }));
+    e('act.closed', {});
+  }
+
+  async function checkoutScript(runId, e, a, wait) {
+    const co = (D.checkout || {})[a.id] || {};
+    e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
+    for (const t of ['Opened the product page', 'Picked size UK 9', 'Added to basket', 'Went to checkout', 'Filled in delivery: [you]']) { await sleep(T(600)); e('agent.step', { source: a.id, text: t }); }
+    if (co.error) { e('act.error', { id: a.id, error: co.error }); return; }
+    e('act.ready', { id: a.id, kind: 'checkout', shot: shot(co.shop || 'Checkout', `Total ${co.total} · Card: [card]`, 120), ...co });
+    if (!co.pay) { await sleep(T(300)); e('act.done', { id: a.id, handoff_url: co.handoff_url }); return; }
+    const v = await wait(a.id);
+    if (v !== 'send') { e('act.declined', { id: a.id }); return; }
+    await sleep(T(600));
+    e('act.needs_you', { id: a.id, message: 'Approve the payment in your banking app' });
+    await sleep(T(2500));
+    e('act.sent', { id: a.id, sent_at: new Date().toISOString(), paid: true, ...(D.order || {}) });
+    e('act.done', { id: a.id });
+  }
+
+  async function runScript(runId, emit, recorded) {
+    const t = () => Date.now() / 1000;
+    const e = (type, data) => emit({ t: t(), run: runId, type, data });
+    e('run.started', { plan: D.plan, recorded: recorded || undefined });
+    let total = 0;
+    for (const stage of [...new Set(D.plan.map((p) => p.stage))]) {
+      await sleep(T(700));
+      if (stage === D.plan[D.plan.length - 1].stage) {
+        e('agent.ask', { source: 'gist', ...D.ask });
+        const picked = await new Promise((r) => { waiters[runId + 'gist'] = r; setTimeout(() => r(null), qs.has('noask') ? 300 : 90000); });
+        if (!picked) { e('agent.step', { source: 'gist', text: 'No answer, going with: ' + D.ask.options[0] }); await sleep(1700); }
+        e('agent.answer', { source: 'gist', data: {} });
+      }
+      e('stage.started', { stage });
+      const srcs = D.plan.filter((p) => p.stage === stage);
+      await Promise.all(srcs.map(async (p, k) => {
+        await sleep(T(250 * k));
+        e('agent.started', { source: p.source, view_url: 'https://example.com/live/' + p.source, lens: p.lens, name: p.name,
+          ...(p.indicative ? { indicative: true } : {}), ...(D.candOf[p.source] ? { candidate: D.candOf[p.source] } : {}) });
+        const ss = D.steps[p.source];
+        for (let j = 0; j < ss.length; j++) {
+          await sleep(T(900 + Math.random() * 900));
+          e('agent.step', { source: p.source, text: ss[j], shot: sh(p.source, j) }); total++;
+        }
+        if (p.source === D.failSource) { e('agent.error', { source: p.source, error: 'Site asked for a login; skipped' }); return; }
+        const fshots = [sh(p.source, ss.length - 1)];
+        e('agent.answer', { source: p.source, data: { findings: [{ shots: fshots }, { shots: fshots }, { shots: fshots }] } });
+      }));
+    }
+    await sleep(T(900));
+    e('synthesis', D.synth);
+    if (D.recheck) { await sleep(T(1200)); e('synthesis', D.recheck(D.synth)); }
     await sleep(T(300));
-    e('run.done', { stats: { agents: plan.length, sites: 4, steps: total, seconds: 412 } });
+    e('run.done', { stats: { agents: D.plan.length, sites: D.sites, steps: total, seconds: 412 } });
     await actScript(runId, e);
   }
 
@@ -201,20 +256,23 @@ export function createMock(qs) {
   ];
   async function scoutScript(runId, emit) {
     const e = (type, data) => emit({ t: Date.now() / 1000, run: runId, type, data });
+    const st = { 'scout-market': ['Searching estates near Leeds', 'Reading the price spread', 'Counting automatics'], 'scout-ratings': ['Opening family car ratings', 'Filtering 2019 onwards', 'Noting five-star models'] };
     const sp = [
       { source: 'scout-market', lens: 'Market scan', name: 'AutoTrader', url: 'https://www.autotrader.co.uk/', stage: 'scout' },
       { source: 'scout-ratings', lens: 'Ratings scan', name: 'Euro NCAP', url: 'https://www.euroncap.com/', stage: 'scout' },
     ];
+    if (D.scout) { sp.splice(0, sp.length, ...D.scout.plan); Object.assign(st, D.scout.steps); }
     e('run.started', { plan: sp });
     e('stage.started', { stage: 'scout' });
-    const st = { 'scout-market': ['Searching estates near Leeds', 'Reading the price spread', 'Counting automatics'], 'scout-ratings': ['Opening family car ratings', 'Filtering 2019 onwards', 'Noting five-star models'] };
     await Promise.all(sp.map(async (p) => {
       e('agent.started', { source: p.source });
       for (const t of st[p.source]) { await sleep(T(800 + Math.random() * 700)); e('agent.step', { source: p.source, text: t }); }
       e('agent.answer', { source: p.source, data: {} });
     }));
     await sleep(T(400));
-    e('scout.done', { facts: scoutFacts, candidates: ['Harrogate', 'Wakefield', 'Bradford'], ranges: {} });
+    if (!D.planning) { e('plan.ready', D.planReady); await sleep(T(400)); }
+    e('scout.done', { facts: D.scout ? D.scout.facts : scoutFacts, candidates: D.scout ? D.scout.candidates : ['Harrogate', 'Wakefield', 'Bradford'], ranges: {} });
+    if (D.planning) { await sleep(T(1500)); e('plan.ready', { ...D.planReady, goal: '', planned: true }); }
     scoutDoneAt = Date.now();
     e('run.done', { stats: {} });
   }
@@ -222,14 +280,15 @@ export function createMock(qs) {
     async handle(method, path, body) {
       await sleep(fast ? 10 : 180);
       if (path === '/api/packs') return packs;
-      if (path === '/api/session') { i = 0; scoutDoneAt = 0; const p = packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now() }; }
+      if (path === '/api/examples') return ['We need a bigger car before the twins arrive, and we have no idea where to start.', 'I need new running shoes for my first half marathon, I overpronate a bit and my budget is about £120.', 'A week away in August that is actually restful for two adults and two kids.'];
+      if (path === '/api/session') { i = 0; scoutDoneAt = 0; D = /shoe|trainer|running|marathon/i.test(body.goal || '') ? datasets.shoe : datasets.car; const p = D === datasets.shoe ? { name: 'generated', title: D.planReady.title, goal: body.goal } : packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now(), planning: !!D.planning, invitation: null }; }
       if (path.endsWith('/survey')) {
         if (!scoutDoneAt || Date.now() - scoutDoneAt < 800) return { status: 'pending' };
-        return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: invs, grounded_in: scoutFacts } };
+        return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: D.invs, grounded_in: D.scout ? D.scout.facts : scoutFacts } };
       }
-      if (path.endsWith('/answers')) return playback;
-      if (path.endsWith('/answer')) { i++; return { invitation: invs[i] || null, ready: i >= 4, progress: { asked: i, total: invs.length } }; }
-      if (path.endsWith('/playback')) return playback;
+      if (path.endsWith('/answers')) { window.__mockAnswers = body; return D.playback || playback; }
+      if (path.endsWith('/answer')) { i++; return { invitation: D.invs[i] || null, ready: i >= 4, progress: { asked: i, total: D.invs.length } }; }
+      if (path.endsWith('/playback')) return D.playback || playback;
       if (path.endsWith('/go')) return { run: 'mockrun' + Date.now() };
       if (path === '/api/replay') return { run: 'mockreplay' + Date.now() };
       throw new Error('mock: unknown ' + path);

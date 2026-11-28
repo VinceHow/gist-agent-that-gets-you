@@ -13,21 +13,58 @@ PRIVATE_SOURCES: set[str] = set()   # agents that handle the person's own detail
 def scrub(s: str, name_parts: bool = False) -> str:
     """Hide keys and personal details. The full name, email and phone are hidden everywhere; with name_parts, each
     part of the name on its own too (for events that carry form fields)."""
+    for name in ("GIST_CARD_NUMBER", "GIST_CARD_CVC", "GIST_CARD_EXPIRY", "GIST_CARD_NAME"):   # the card, first
+        v = (os.environ.get(name) or "").strip()
+        if len(v) >= 3:
+            s = s.replace(v, "[card]")
+            if name == "GIST_CARD_NUMBER":
+                digits = re.sub(r"\D", "", v)
+                if len(digits) >= 12:
+                    s = re.sub(r"[ -]?".join(digits), "[card]", s)
     for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
             s = s.replace(v, "[redacted]")
-    for name in ("GIST_CONTACT_NAME", "GIST_CONTACT_EMAIL", "GIST_CONTACT_PHONE", "GIST_GOOGLE_EMAIL"):  # personal details
+    for name in ("GIST_CONTACT_NAME", "GIST_CONTACT_EMAIL", "GIST_CONTACT_PHONE", "GIST_GOOGLE_EMAIL",
+                 "GIST_DELIVERY_NAME", "GIST_DELIVERY_ADDRESS", "GIST_DELIVERY_POSTCODE"):  # personal details
         v = (os.environ.get(name) or "").strip()
         if len(v) > 3:
             s = s.replace(v, "[you]")
-    return _scrub_parts(s, name_parts)
+    return _scrub_card(_scrub_parts(s, name_parts), name_parts)
+
+
+_DIGIT_RUN = re.compile(r"(?<![\w=/&?.#-])\d(?:[ -]?\d){11,18}(?![\w])")
+_CVC = re.compile(r"((?:cvc|cvv|cv2|security code|card code)\W{0,6})\d{3,4}\b", re.I)
+_EXPIRY = re.compile(r"(?<![\d/])(0[1-9]|1[0-2]) ?/ ?(\d{2}|20\d{2})(?![\d/])")
+
+
+def _luhn(digits: str) -> bool:
+    total, odd = 0, False
+    for ch in reversed(digits):
+        d = int(ch)
+        if odd:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total, odd = total + d, not odd
+    return total % 10 == 0
+
+
+def _scrub_card(s: str, private: bool) -> str:
+    """Card details never land anywhere: card numbers (12-19 digits, any spacing, passing the card checksum) and
+    security codes everywhere; expiry dates (MM/YY) too in act-stage events."""
+    def card(m):
+        digits = re.sub(r"\D", "", m.group(0))
+        return "[card]" if _luhn(digits) else m.group(0)
+    s = _DIGIT_RUN.sub(card, s)
+    s = _CVC.sub(lambda m: m.group(1) + "[card]", s)
+    if private:
+        s = _EXPIRY.sub("[card]", s)
+    return s
 
 
 def _scrub_parts(s: str, name_parts: bool) -> str:
     """Forms split details up: each part of the name (3+ letters, any case, whole words) in act-stage events, and
     the phone number in any spacing everywhere."""
-    name = os.environ.get("GIST_CONTACT_NAME") or ""
+    name = " ".join(os.environ.get(k) or "" for k in ("GIST_CONTACT_NAME", "GIST_DELIVERY_NAME", "GIST_CARD_NAME"))
     parts = sorted({w for w in re.findall(r"[^\W\d_][\w'-]*", name) if len(w) >= 3}, key=len, reverse=True)
     for part in parts if name_parts else []:
         s = re.sub(r"(?<![\w])" + re.escape(part) + r"(?![\w])", "[you]", s, flags=re.I)
@@ -38,6 +75,9 @@ def _scrub_parts(s: str, name_parts: bool) -> str:
         sep = r"[\s().-]*"
         pat = r"(?:\+\d{1,3}" + sep + r")?(?:\(?0\)?" + sep + r")?" + sep.join(re.escape(d) for d in tail)
         s = re.sub(pat, "[you]", s)
+    pc = re.sub(r"\s", "", os.environ.get("GIST_DELIVERY_POSTCODE") or "")
+    if len(pc) >= 5:   # the postcode in any spacing or case
+        s = re.sub(r"\s*".join(re.escape(c) for c in pc), "[you]", s, flags=re.I)
     return s
 
 
