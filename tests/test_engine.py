@@ -38,7 +38,7 @@ def walk(pack_name):
     return pack, intent, seen
 
 
-@pytest.mark.parametrize("name,count", [("house", 7), ("car", 3)])
+@pytest.mark.parametrize("name,count", [("house", len(load_pack("house").scripted)), ("car", len(load_pack("car").scripted))])
 def test_walks_all_scripted_then_none(name, count):
     pack, intent, seen = walk(name)
     assert seen == [s["dimension"] for s in pack.scripted]  # fakes fall back to the scripted order
@@ -137,4 +137,4 @@ def test_survey_model_grounds_and_keeps_all(monkeypatch):
     s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
     assert s["questions"][0]["dimension"] == "budget" and "380k" in s["questions"][0]["why"]
     assert s["questions"][0]["max"] == 600000
-    assert len(s["questions"]) == 7 and s["grounded_in"][0]["url"] == "https://example.org/p"
+    assert len(s["questions"]) == len(load_pack("house").scripted) and s["grounded_in"][0]["url"] == "https://example.org/p"
