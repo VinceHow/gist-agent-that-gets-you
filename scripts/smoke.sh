@@ -6,16 +6,17 @@
 # proposes actions on the recorded picks and reads the calendar. It never approves a request.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/python.sh
 MODE=live; ARGS=()
 for a in "$@"; do [ "$a" = "--replay" ] && MODE=replay || ARGS+=("$a"); done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 PACK="${1:-house}"; [ "$PACK" = auto ] && PACK=""; GOAL="${2:-We are moving and need help, no idea where to start}"
-PORT="${SMOKE_PORT:-$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')}"
+PORT="${SMOKE_PORT:-$("$PY" -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')}"
 LOG="$(mktemp)"
-GIST_FAKE=1 GIST_DEFAULT_PACK="${GIST_DEFAULT_PACK:-house}" python3 -m uvicorn app.server:app --port "$PORT" >"$LOG" 2>&1 &
+GIST_FAKE=1 GIST_DEFAULT_PACK="${GIST_DEFAULT_PACK:-house}" "$PY" -m uvicorn app.server:app --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null; rm -f "$LOG"' EXIT
-python3 - "$PORT" "$PACK" "$GOAL" "$MODE" <<'PY'
+"$PY" - "$PORT" "$PACK" "$GOAL" "$MODE" <<'PY'
 import json, sys, time, urllib.request
 port, pack, goal, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 SPEED = 400

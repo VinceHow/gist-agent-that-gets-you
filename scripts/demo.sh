@@ -5,24 +5,23 @@
 # for an offline replay.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/python.sh
 PORT="${PORT:-8000}"
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || {
-  echo "Needs Python 3.11 or newer (found $(python3 --version 2>&1)). Activate the venv: source .venv/bin/activate"; exit 1; }
-python3 -c 'import fastapi, uvicorn, hai_agents' 2>/dev/null || {
-  echo "Dependencies missing. Run: python3 -m pip install -r requirements.txt"; exit 1; }
+"$PY" -c 'import fastapi, uvicorn, hai_agents' 2>/dev/null || {
+  echo "Dependencies missing. Run: $PY -m pip install -r requirements.txt"; exit 1; }
 unset GIST_FAKE
 export GIST_DEFAULT_PACK="${GIST_DEFAULT_PACK:-house}"
 if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/health"; then
   echo "Something is already serving on port $PORT. Stop it first (or PORT=8001 $0)."; exit 1
 fi
-python3 -m uvicorn app.server:app --host 127.0.0.1 --port "$PORT" --log-level warning &
+"$PY" -m uvicorn app.server:app --host 127.0.0.1 --port "$PORT" --log-level warning &
 PID=$!
 trap 'kill $PID 2>/dev/null' INT TERM EXIT
 for _ in $(seq 1 50); do
   H="$(curl -s "http://127.0.0.1:$PORT/api/health")" && [ -n "$H" ] && break
   sleep 0.2
 done
-python3 - "$H" "$PORT" <<'PY'
+"$PY" - "$H" "$PORT" <<'PY'
 import json, sys
 try:
     h = json.loads(sys.argv[1])

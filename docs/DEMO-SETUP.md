@@ -3,16 +3,20 @@
 About 10 minutes. Run each block in Terminal, in order. Nothing here needs the cloud.
 
 ## 1. Get the code and Python
-macOS's own `python3` is too old. You need 3.11 or newer.
+macOS's own `python3` is 3.9, which is too old: the H Company package needs 3.10 or newer, and pip just says it
+can't find it. Install a newer Python and build the project's environment from it **by name**:
 ```bash
-python3 --version                  # 3.11+? skip the next line
-brew install python@3.13           # then open a new Terminal window
+brew install python@3.13
 git clone https://github.com/VinceHow/Computer-Use-Agent.git
 cd Computer-Use-Agent
-python3 -m venv .venv
-source .venv/bin/activate          # do this again in every new Terminal window
-python3 -m pip install -r requirements.txt
+python3.13 -m venv .venv                     # not plain python3: that may still be macOS's 3.9
+.venv/bin/python -m pip install -U pip
+.venv/bin/python -m pip install -r requirements.txt
+source .venv/bin/activate                    # optional; the scripts below find .venv by themselves
 ```
+Inside the venv, run Python scripts with `python` (e.g. `python scripts/upload_profile.py ...`). Settings come from
+`.env.local`, which the app reads itself; nothing else needs installing for that.
+The `scripts/*.sh` scripts use `.venv/bin/python` automatically and stop with a clear line if Python is too old.
 
 ## 2. The H Company key
 Put it in a local file. Never paste it into a chat, a slide or a commit.
@@ -35,8 +39,8 @@ Set `GIST_FALLBACK_SLOTS` to three times you're free, used if the calendar can't
 
 Afterwards, cancel every request you sent:
 ```bash
-python3 scripts/cancel_bookings.py         # lists them
-python3 scripts/cancel_bookings.py --go    # sends a polite cancellation for each
+python scripts/cancel_bookings.py          # lists them
+python scripts/cancel_bookings.py --go     # sends a polite cancellation for each
 ```
 
 ## 4. Claude, logged in
@@ -74,6 +78,6 @@ Everything is in memory, so every start is clean.
 ## If something goes wrong
 - **"Something is already serving on port 8000"**: an old copy is still running. Close that Terminal window, or run
   `lsof -ti :8000 | xargs kill`.
-- **"Needs Python 3.11 or newer"** or **"Dependencies missing"**: run `source .venv/bin/activate` in this window.
+- **"Needs Python 3.10 or newer"** or **"Dependencies missing"**: redo step 1, making the venv with `python3.13`.
 - **Screenshots show grey boxes**: those screenshots couldn't be fetched (no network). The recorded run shows real
   ones only if they were saved while recording: record with `GIST_RECORD_SHOTS=1 bash scripts/demo.sh`.

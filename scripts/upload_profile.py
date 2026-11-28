@@ -6,6 +6,9 @@ Reads HAI_API_KEY from the environment or .env.local. Treat the zip as a secret;
 import os, sys
 from pathlib import Path
 
+if sys.version_info < (3, 10):
+    sys.exit(f"Needs Python 3.10 or newer (you have {sys.version.split()[0]}). Use the venv: .venv/bin/python {sys.argv[0]} ...")
+
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]

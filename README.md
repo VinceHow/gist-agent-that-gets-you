@@ -36,7 +36,7 @@ The core knows nothing about houses. Each job is a *pack* (`packs/<name>/pack.ya
 use, the safety rules and the shape of the answer. The same engine runs a second pack for buying a family car.
 
 ## Run it
-You'll need Python 3.13.
+You need Python 3.10 or newer (on a Mac, see docs/DEMO-SETUP.md).
 
 ```bash
 cp .env.example .env.local   # add your H Company key (HAI_API_KEY); GIST_DEFAULT_PACK=house is set there

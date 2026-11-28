@@ -117,7 +117,7 @@ async def busy_from_agent(start: datetime, days: int, mode: str = "profile") -> 
     out = []
     for b in (data or {}).get("busy") or []:
         try:
-            s, e = datetime.fromisoformat(b["start"]), datetime.fromisoformat(b["end"])
+            s, e = (datetime.fromisoformat(str(b[k]).replace("Z", "+00:00")) for k in ("start", "end"))  # 3.10 has no "Z"
         except (KeyError, TypeError, ValueError):
             continue
         out.append((_aware(s), _aware(e)))
