@@ -164,13 +164,19 @@ async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
         events.log_event(run_id, "scout.done", {"facts": [], "candidates": [], "ranges": {}})  # never leave it open
 
 
-async def _with_memory(fn, *args, memory=None):
-    """Call fn with memory= when it takes it (the engine and planner add it); without, when it doesn't."""
+async def _with_memory(fn, *args, memory=None, **extra):
+    """Call fn with memory= (and recipes=) when it takes them; without whichever it doesn't."""
+    extra = {k: v for k, v in extra.items() if v}
     if memory:
+        extra["memory"] = memory
+    while extra:
         try:
-            return await fn(*args, memory=memory)
-        except TypeError:
-            pass
+            return await fn(*args, **extra)
+        except TypeError as exc:
+            bad = next((k for k in extra if f"'{k}'" in str(exc)), None)
+            if bad is None:
+                break
+            extra.pop(bad)
     return await fn(*args)
 
 
@@ -437,14 +443,16 @@ def scout_pack(goal: str) -> Pack:
         ])
 
 
-async def plan_for(goal: str, scout: dict | None, memory: list | None = None) -> tuple[Pack, bool]:
+async def plan_for(goal: str, scout: dict | None, memory: list | None = None,
+                   recipes: list | None = None) -> tuple[Pack, bool]:
     """(pack, planned): the planner's journey for this goal, else the closest written pack."""
     try:
         from app.core import planner
         async def call(*a, **k):
             r = planner.plan_journey(*a, **k)
             return await r if asyncio.iscoroutine(r) else r
-        out = await asyncio.wait_for(_with_memory(call, goal, scout or {}, budget(), memory=memory), PLAN_TIMEOUT)
+        out = await asyncio.wait_for(_with_memory(call, goal, scout or {}, budget(), memory=memory,
+                                                recipes=recipes), PLAN_TIMEOUT)
         if isinstance(out, Pack) and out.sources:
             return out, bool(getattr(out, "planned", True))   # the planner marks its own fallbacks
     except Exception:
@@ -467,16 +475,23 @@ async def _scout_and_plan(s: "Session", goal: str) -> None:
     run = s.scout_run
     try:
         from app import memory
-        recalled, _ = await asyncio.gather(memory.recall(goal), run_scout(run, s.pack, goal))
+        recalled, recipes, _ = await asyncio.gather(memory.recall(goal), memory.recall_recipes(goal),
+                                                    run_scout(run, s.pack, goal))
         s.memory = list(recalled or [])
+        recipes = list(recipes or [])
         if s.memory:
             events.log_event(run, "memory.recalled", {"facts": s.memory})
+        if recipes:
+            events.log_event(run, "recipe.recalled", {"titles": [r.get("title", "") for r in recipes]})
         _, scout = next(((True, e["data"]) for e in events.read_events(run) if e["type"] == "scout.done"),
                         (True, None))
-        pack, planned = await plan_for(goal, scout, s.memory)
+        pack, planned = await plan_for(goal, scout, s.memory, recipes)
         s.pack = pack
         s.intent = Intent(pack=pack.name, notes=goal)
-        events.log_event(run, "plan.ready", plan_card(pack, planned))
+        card = plan_card(pack, planned)
+        if recipes:
+            card["built_on"] = [r.get("title", "") for r in recipes]
+        events.log_event(run, "plan.ready", card)
     except Exception as exc:
         _log.warning("planning %s stopped: %s", run, events.scrub(str(exc))[:300])
         events.log_event(run, "agent.error", {"source": "plan",

@@ -575,6 +575,21 @@ def _jobs(pack, srcs, ctx, template=None, cands=None, numbered=False):
     return jobs
 
 
+_recipe_tasks: set = set()
+
+
+def _bg_recipe(pack, run_id: str) -> None:
+    """Remember this journey's shape (never the person's answers) for planning the next one. Never blocks."""
+    try:
+        from app import memory
+        from app.core.events import read_events
+        t = asyncio.create_task(memory.remember_recipe(pack, read_events(run_id)))
+        _recipe_tasks.add(t)
+        t.add_done_callback(_recipe_tasks.discard)
+    except Exception:
+        pass
+
+
 async def run_plan(run_id: str, pack, intent) -> None:
     t0 = time.monotonic()
     ctx = _context(pack, intent)
@@ -671,6 +686,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                       "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
     log_event(run_id, "run.done", done)
+    _bg_recipe(pack, run_id)
 
 
 async def recompute_checkins(pack, intent, recorded: list[dict], reply: str | None = None) -> list[dict]:
