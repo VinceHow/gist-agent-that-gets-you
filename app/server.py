@@ -275,7 +275,7 @@ async def act_shot(run: str, act_id: str):
 
 @app.get("/api/photo")
 async def photo(u: str = ""):
-    """The main photo of a page an agent found (only pages named in a run or recording). 404 → use the screenshot."""
+    """A photo an agent reported (u = that image URL, only if reported in a run or recording). 404 → use the shot."""
     from app import photos
     hit = await photos.get(u)
     if hit is None:

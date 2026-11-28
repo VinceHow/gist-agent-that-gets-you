@@ -72,14 +72,6 @@ and sent only when you press its Send.
 - `?pack=house` alone runs everything live (the research takes about 11 minutes).
 - Press **R** to watch the recorded run alone, with no actions afterwards.
 
-**Real photos on the shortlist.** Run this once on the laptop before the demo (the cloud machines we built on are
-blocked by the listing sites, so it has to be your own connection):
-```bash
-python scripts/cache_photos.py     # saves the main photo of every home in the newest recording
-```
-It prints `ok` or `none` per home. Homes without a photo show the agent's screenshot instead. Live runs fetch photos
-on the fly the same way.
-
 ## Reset
 Press `Ctrl-C` in the Terminal, run `bash scripts/demo.sh` again, and reload the page.
 Everything is in memory, so every start is clean.
