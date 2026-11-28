@@ -61,7 +61,8 @@ From their goal, write the whole journey as JSON:
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
   travel time, when for ANY timing or deadline question: chips like "As soon as possible" / "Within 3 months" plus
-  an optional date). Use text only for a genuinely open description, at most one per survey, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
+  an optional date). Use text only for a genuinely open description, at most one per survey, and give it 3-5
+  short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
@@ -143,7 +144,7 @@ SCHEMA = {"type": "object", "properties": {
         "role": {"type": "string", "enum": ["destination", "search_area", "other"]},
         "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
         "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
-        "prompt": {"type": "string"}, "why": {"type": "string"}},
+        "prompt": {"type": "string"}, "why": {"type": "string"}, "examples": LIST},
         "required": ["id", "label", "kind", "hint", "prompt", "why"]}},
     "candidates": {"type": "object", "properties": {"label": {"type": "string"}, "seed": LIST},
                    "required": ["label", "seed"]},
@@ -293,6 +294,13 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             inv["default"] = d["default"]
         if opts:
             inv["options"] = opts
+        if hint == "text":                         # never a blank box: a few tap-to-fill answers
+            ex = [str(x).strip() for x in d.get("examples") or [] if str(x).strip() and len(str(x).split()) <= 6]
+            if len(ex) < 3:
+                errs.append(f"dimension {did}: a text question needs 3-5 short example answers in 'examples'")
+            inv["examples"] = ex[:5]
+            if re.search(r"\b(describe|description|tell us about|in your own words)\b", inv["prompt"].lower()):
+                inv["long"] = True
         if hint == "points":
             inv["total"] = 100
         if hint == "swipe":
@@ -527,7 +535,8 @@ def generic_plan(goal: str) -> Pack:
     scripted = [{"id": "q-budget", "widget": "slider", "dimension": "budget", "prompt": "What's your budget?",
                  "why": "We search a little under it.", "min": 0, "max": 1000, "step": 10, "default": 200, "unit": "£"},
                 {"id": "q-must_have", "widget": "text", "dimension": "must_have", "prompt": "Anything it must have?",
-                 "why": "We check every option against it."},
+                 "why": "We check every option against it.",
+                 "examples": ["Good reviews", "Free returns", "Delivered this week", "Nothing special"]},
                 {"id": "q-priorities", "widget": "rank", "dimension": "priorities", "prompt": "Put these in order.",
                  "why": "This breaks ties.", "options": ["Price", "Quality", "Reviews", "Speed"]},
                 {"id": "q-deal_breakers", "widget": "toggle_set", "dimension": "deal_breakers",

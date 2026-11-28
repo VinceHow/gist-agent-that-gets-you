@@ -274,7 +274,8 @@ def test_timing_is_a_when_question_and_text_is_rare():
     d["dimensions"].append({"id": "keys", "label": "Timing", "kind": "text", "hint": "text",
                             "prompt": "Roughly when would you like to get the keys?", "why": "Sets the search window."})
     d["dimensions"].append({"id": "notes", "label": "Anything else", "kind": "text", "hint": "text",
-                            "prompt": "Anything else we should know?", "why": "Free notes."})
+                            "prompt": "Anything else we should know?", "why": "Free notes.",
+                            "examples": ["Near my parents", "Quiet street", "Room for a dog"]})
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == []
     q = next(q for q in pack.scripted if q["dimension"] == "keys")
@@ -287,3 +288,15 @@ def test_timing_is_a_when_question_and_text_is_rare():
     d["dimensions"][-1]["options"] = ["Quiet", "Lively"]                        # options given: chips, not text
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == [] and next(q for q in pack.scripted if q["dimension"] == "more")["widget"] == "choice"
+
+
+def test_text_question_gets_examples():
+    d = _draft()
+    d["dimensions"].append({"id": "notes", "label": "Anything else", "kind": "text", "hint": "text",
+                            "prompt": "Describe your ideal weekend", "why": "Feel."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("example answers" in e for e in errs)
+    d["dimensions"][-1]["examples"] = ["Long walks", "Cafes and markets", "Quiet at home", "A very long example answer that goes on"]
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    q = next(q for q in pack.scripted if q["dimension"] == "notes")
+    assert errs == [] and q["examples"] == ["Long walks", "Cafes and markets", "Quiet at home"] and q["long"] is True
