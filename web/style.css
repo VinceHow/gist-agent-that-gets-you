@@ -780,5 +780,8 @@ a.glance-item:hover { background: var(--accent-soft); }
 /* ---------- Day board finishing layer ---------- */
 ::selection { background: var(--ink); color: var(--card); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* Text fields sit inside a card, so the card shows focus: a heavier ink edge, no box around the field itself. */
+textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focus-visible { outline: none; }
+.goal-wrap:focus-within, .place:focus-within, .textarea:focus-visible { box-shadow: 0 0 0 2.5px var(--ink), 4px 5px 0 1px var(--pop); }
 .btn:disabled { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
