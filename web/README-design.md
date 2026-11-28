@@ -76,7 +76,7 @@ Go → `POST /api/session/{id}/go {edits?}` → run.
 
 Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.started` → stage `active`; `agent.started` →
 `working` (+ watch live); `agent.step` → last step + counter; `agent.ask` → `asking` + check-in card;
-`agent.answer` → `done`; `agent.error` → `error`; `synthesis` → choices; `run.done` → stages `complete`, stats strip.
+`agent.answer` → `done`; `agent.error` → `error`; `synthesis` → choices; `run.done` → stages `complete`, the grid folds into the summary line.
 
 ### 6. Choices (inside the run screen, `data-slot="choices"`)
 | data-component | notes |
@@ -84,13 +84,11 @@ Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.starte
 | `choices` | `section.results`: heading + `safety-note` ("Stopped before anything irreversible — nothing sent, nothing paid") |
 | `choice-card` | `.rank-badge`, `.area`, `h3` title, `.price`, `.facts .fact` (key: value), "Why it fits you" `.reasons li` |
 | `evidence-chip` (old) | under each reason (`synthesis.top[].evidence[i]` pairs with `reasons[i]`), "lens · source", linked, fact as tooltip; extra evidence in `.evidence.more` |
-| `areas-table` | `areas[]`: name, summary, score bar |
+| `areas-table` | `areas[]`: name, summary, score bar (inside "Why these N areas?") |
 | reasons (new shape) | `top[].reasons[]` may be `{text, brief_line, evidence[]}`: `li > .reason-text`, `.serves` ("serves: <brief_line>", `serves-tag`), `.evidence` with one `evidence-chip` per evidence item. Plain-string reasons still pair with `top[].evidence[i]` |
 | `evidence-thumb` | `img.ev-thumb` at the start of an evidence chip when the evidence has `shot`; chip gets `data-indicative="1"` + an `indicative-tag` when the evidence (or its lens's tile) is indicative |
 | `priority-table` | `.by-priority`: rows = areas, columns = keys of `areas[].by_priority` ("—" when missing); hidden when no area has any |
-| `ruled-out` | `.ruled-out` "What we ruled out": `li` = `b` title, " — why", `.serves` "breaks: <brief_line>"; hidden when `ruled_out` is empty |
-| `scoreboard` | `.scoreboard` in `data-slot="scoreboard"` "Side by side": table, `th/td[data-col=baseline\|gist]` ("A plain agent" / "Gist"), `tr[data-row=<key>]`; from `run.done.scoreboard`, hidden when absent |
-| `stats-strip` | agents run, sites visited, steps taken, minutes (from `run.done.stats`) |
+| `ruled-out` | `.ruled-out` (inside "Ruled out (n)"): `li` = `b` title, " — why", `.serves` "breaks: <brief_line>"; hidden when `ruled_out` is empty |
 
 ### 7. Act stage (inside the run screen, after the choices; only for packs with actions)
 The stream stays open past `run.done` until `act.closed` when the run proposed actions.
@@ -113,3 +111,15 @@ A booking agent may ask a question before its form is ready (`agent.ask` with `s
 
 ### Shortlist card (`choice-card`, rebuilt)
 `article.rcard[data-rank=N]`: `.rc-media` (16:9) holds `img.rc-photo` (`choice-photo`) and the `rank-badge` over it. The photo tries `top.photo` (or `/api/photo?u=<top.url>`), then the pick's first evidence screenshot (`/api/shot?u=`), then a neutral placeholder; `data-fallback` = which step loaded. `.rc-body`: `.price` (large), `.rc-where` (`.area`, `h3` title), `.glance` (`glance-row`, `data-slot=glance`) of `.glance-item` (`glance-item`, `data-key`, `data-kind`; `.g-icon` chosen by `kind` (money, count, minutes, rating, tenure, size, outdoor, bool, place; others get a dot), `.g-value`, `.g-label`; `.missing` + "Not found" for null; source in `title`, linked when `url`). A money item equal to the headline price is left out. Then `.rc-why` (`why-line`, the first reason's text), `details.rc-evidence` (`evidence-toggle`, "See the evidence (n)" → the reasons with their chips), and `.rc-actions`: `button.rc-cta` (`choice-cta`, hidden until `act.proposed`; labelled with that pick's action title up to the colon; scrolls to its act card and adds `.spotlight`) and `a.open` "See it on the site". Without `glance` the old fact chips show instead. Mock photos live in `web/mock-assets/`.
+
+### Run view in steps (one job per screen)
+The run screen (`data-screen="run"`) holds three `section.step` (`run-step`), only one visible at a time:
+| data-screen | contents | moves on with |
+|---|---|---|
+| `agents` | run head, `.run-summary` (`run-summary`, `data-slot=summary`: "N agents · N sites · N steps — See the work", from `run.done.stats`; "See the work" un-hides the tile grid), the stages grid (hidden after `run.done`) | `button.step-next` (`next-button`) "See your shortlist →", shown once the run is done and the shortlist exists; auto-advances after 2.5 s unless the user has moved |
+| `shortlist` | `button.step-back` (`back-link`), `section.results`: heading, the 3 `choice-card`s, `.more-row` (`data-slot=details`) of collapsed `details.more-detail` (`detail-toggle`): "Why these N areas?" (areas + priority tables), "Ruled out (n)", "Check before you commit (n)" (`synthesis.note` split into `ul.checks`) | "Next: <first booking action's title before the colon, lower-case> →", shown after `act.proposed` |
+| `act` | back link, the act panel | — |
+A card's `choice-cta` jumps to `act` and spotlights its action card. `.checkpoints` (check-ins) sit above all three steps, sticky at the top. The old stats strip and the side-by-side scoreboard are gone.
+
+### Brief focus (`brief-focus`)
+`brief.focus = {label, items, why, line, field}` renders above the brief sections as `.pb-focus`: `.focus-label` + `ul.focus-items[data-field=<field>]` of editable `li` chips, and `.focus-why` in small text. Edited chips get `.edited`; edits go in `POST /go` as `edits[<field>]` (a list), like the other brief lines.

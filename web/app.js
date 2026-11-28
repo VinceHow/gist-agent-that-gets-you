@@ -27,12 +27,13 @@ const COMPONENTS = {
   'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
   'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
   place: 'widget-map-pin', textarea: 'widget-text',
-  'pb-card': 'brief-card', 'pb-sec': 'brief-section',
+  'pb-card': 'brief-card', 'pb-sec': 'brief-section', 'pb-focus': 'brief-focus',
   stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
   results: 'choices', rcard: 'choice-card', 'rc-photo': 'choice-photo', glance: 'glance-row', 'glance-item': 'glance-item',
   'rc-why': 'why-line', 'rc-evidence': 'evidence-toggle', 'rc-cta': 'choice-cta', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
   'tile-shot': 'agent-shot', 'ev-thumb': 'evidence-thumb', 'tag-indicative': 'indicative-tag', 'serves': 'serves-tag',
-  'ruled-out': 'ruled-out', 'by-priority': 'priority-table', scoreboard: 'scoreboard',
+  'ruled-out': 'ruled-out', 'by-priority': 'priority-table', 'more-detail': 'detail-toggle', 'run-summary': 'run-summary',
+  step: 'run-step', 'step-back': 'back-link', 'step-next': 'next-button',
   acts: 'act-panel', 'act-card': 'act-card', 'act-btn': 'act-button', 'act-slots': 'act-slots', 'act-shot': 'act-shot',
   'act-needs': 'act-needs-you', 'act-step': 'act-step', 'act-summary': 'act-summary', 'act-sent': 'act-sent', 'act-fields': 'act-fields',
   safe: 'safety-note', timer: 'run-timer',
@@ -542,11 +543,25 @@ async function goPlayback(given) {
       h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
       h('h1', {}, pb.headline),
       pb.summary && h('p', { class: 'summary' }, pb.summary),
+      focusLine(pb.focus),
       h('div', { class: 'pb-grid' }, sections),
       h('div', { class: 'pb-foot' },
         h('span', { class: 'note' }, 'Anything not quite right? Click any line to change it.'),
         goBtn)));
   show(el, 'brief');
+}
+
+function focusLine(f) {
+  if (!f || !Array.isArray(f.items) || !f.items.length) return null;
+  const list = h('ul', { class: 'focus-items', 'data-field': f.field || 'focus' }, f.items.map((t) => {
+    const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t }, t);
+    li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
+    return li;
+  }));
+  return h('div', { class: 'pb-focus' },
+    h('div', { class: 'focus-line' }, h('span', { class: 'focus-label' }, (f.label || 'Focus') + ':'), list),
+    f.why && h('p', { class: 'focus-why' }, f.why));
 }
 
 function collectEdits() {
@@ -590,13 +605,26 @@ function startRunView(runId, isReplay) {
   const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
   const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
   const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
-  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results };
+  const actsSlot = h('div', { class: 'acts-slot' });
+  const summary = h('div', { class: 'run-summary', 'data-slot': 'summary', hidden: true });
+  const toShortlist = h('button', { class: 'btn lg step-next', hidden: true, onclick: () => goStep(run, 'shortlist') }, 'See your shortlist →');
+  const toAct = h('button', { class: 'btn lg step-next', hidden: true, onclick: () => goStep(run, 'act') }, 'Next steps →');
+  const back = (to, label) => h('button', { class: 'step-back', onclick: () => goStep(run, to) }, '← ' + label);
+  const steps = {
+    agents: h('section', { class: 'step', 'data-screen': 'agents' },
+      h('div', { class: 'run-head' },
+        h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
+        h('div', { class: 'run-meta' }, modePill, timer)),
+      summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist)),
+    shortlist: h('section', { class: 'step', 'data-screen': 'shortlist', hidden: true },
+      back('agents', 'Agents at work'), results, h('div', { class: 'step-foot' }, toAct)),
+    act: h('section', { class: 'step', 'data-screen': 'act', hidden: true },
+      back('shortlist', 'Your shortlist'), actsSlot),
+  };
+  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results, actsSlot, summary, toShortlist, toAct, steps };
+  run.step = 'agents';
 
-  const el = h('section', { class: 'screen' },
-    h('div', { class: 'run-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
-      h('div', { class: 'run-meta' }, modePill, timer)),
-    checkpoints, stagesEl, results);
+  const el = h('section', { class: 'screen' }, checkpoints, steps.agents, steps.shortlist, steps.act);
   show(el, 'run');
 
   timerInt = setInterval(() => {
@@ -606,6 +634,37 @@ function startRunView(runId, isReplay) {
 
   // Wait for the screen swap before applying events.
   setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
+}
+
+// One job per screen: show a single step of the run view.
+function goStep(run, name) {
+  if (!run.els.steps || !run.els.steps[name]) return;
+  run.step = name;
+  run.userMoved = true;
+  Object.entries(run.els.steps).forEach(([k, el]) => { el.hidden = k !== name; });
+  if (name !== 'agents') setDots('results');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// After the run: fold the tile grid into one line and offer the shortlist.
+function finishAgents(run, stats) {
+  const s = stats || {};
+  const n = (v, one, many) => (v == null ? null : `${v} ${v === 1 ? one : many}`);
+  const parts = [n(s.agents ?? run.agents.size, 'agent', 'agents'), n(s.sites, 'site', 'sites'), n(s.steps, 'step', 'steps')].filter(Boolean);
+  const toggle = h('button', { class: 'summary-toggle', onclick: () => {
+    run.els.stagesEl.hidden = !run.els.stagesEl.hidden;
+    toggle.textContent = run.els.stagesEl.hidden ? 'See the work' : 'Hide the work';
+  } }, 'See the work');
+  run.els.summary.replaceChildren(h('span', { class: 'summary-text' }, parts.join(' · ')), ' — ', toggle);
+  run.els.summary.hidden = false;
+  run.els.stagesEl.hidden = true;
+  offerShortlist(run);
+}
+
+function offerShortlist(run) {
+  if (!run.done || !run.hasResults) return;
+  run.els.toShortlist.hidden = false;
+  if (!run.autoTimer) run.autoTimer = setTimeout(() => { if (!run.userMoved && run.step === 'agents') { goStep(run, 'shortlist'); run.userMoved = false; } }, 2500);
 }
 
 function markRecorded(run) {
@@ -803,15 +862,9 @@ function onEvent(run, ev) {
       run.done = true;
       clearInterval(timerInt);
       run.stages.forEach((st) => { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; });
-      const g = (d.scoreboard && d.scoreboard.gist) || {};
-      const st = { ...(d.stats || {}) };
-      ['agents', 'sites', 'steps'].forEach((k) => { if (g[k] != null) st[k] = g[k]; });
-      if (g.minutes != null) st.seconds = g.minutes * 60;
-      renderStats(run, st);
-      renderScoreboard(run, d.scoreboard);
-      setDots('results');
       if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
-      run.els.sub.textContent = 'Done. Here’s the shortlist, and why each one fits.';
+      run.els.sub.textContent = 'Done. Your shortlist is ready.';
+      finishAgents(run, d.stats || {});
       break;
     }
     default: break;
@@ -920,16 +973,18 @@ const GLANCE_ICON = (() => {
   const check = svg('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>');
   const pin = svg('<path d="M12 22s7-7.1 7-12.5A7 7 0 0 0 5 9.5C5 14.9 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.5"/>');
   const dot = svg('<circle cx="12" cy="12" r="3"/>');
-  return { money: coin, price: coin, count: bed, beds: bed, rooms: bed, minutes: clock, time: clock, duration: clock,
-    rating: star, score: star, outdoor: leaf, green: leaf, tenure: key, ownership: key, size: ruler, area: ruler,
-    bool: check, yes_no: check, place: pin, location: pin, default: dot };
+  const grid = svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>');
+  const doc = svg('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>');
+  return { money: coin, count: grid, minutes: clock, rating: star, yesno: check, text: doc,
+    outdoor: leaf, tenure: key, size: ruler, bool: check, place: pin, default: dot };
 })();
 
 function glanceItem(g) {
   const missing = g.value == null || g.value === '';
-  const val = missing ? 'Not found' : typeof g.value === 'boolean' ? (g.value ? 'Yes' : 'No') : String(g.value);
+  const val = missing ? 'Not found' : typeof g.value === 'boolean' ? (g.value ? 'Yes' : 'No')
+    : g.kind === 'minutes' && /^\d+(\.\d+)?$/.test(String(g.value)) ? `${g.value} min` : String(g.value);
   const tip = [g.label, g.source && `from ${g.source}`].filter(Boolean).join(' · ');
-  const kids = [h('span', { class: 'g-icon', html: GLANCE_ICON[g.kind] || GLANCE_ICON[g.key] || GLANCE_ICON.default }),
+  const kids = [h('span', { class: 'g-icon', html: GLANCE_ICON[g.kind] || GLANCE_ICON.default }),
     h('span', { class: 'g-text' }, h('b', { class: 'g-value' }, val), h('span', { class: 'g-label' }, g.label || humanKey(g.key || '')))];
   const attrs = { class: 'glance-item' + (missing ? ' missing' : ''), title: tip, 'data-key': g.key || null, 'data-kind': g.kind || null };
   return g.url && !missing ? h('a', { ...attrs, href: g.url, target: '_blank', rel: 'noopener' }, ...kids) : h('div', attrs, ...kids);
@@ -1000,7 +1055,8 @@ function linkPicksToActs(run, actions) {
 function openAct(run, id) {
   const c = run.acts && run.acts.get(id);
   if (!c) return;
-  c.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  goStep(run, 'act');
+  setTimeout(() => c.card.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   c.card.classList.remove('spotlight'); void c.card.offsetWidth; c.card.classList.add('spotlight');
   setTimeout(() => c.card.querySelector('button')?.focus({ preventScroll: true }), 500);
 }
@@ -1011,56 +1067,44 @@ function renderResults(run, d) {
   const ruled = Array.isArray(d.ruled_out) ? d.ruled_out : [];
   const maxScore = Math.max(1, ...areas.map((a) => Number(a.score) || 0));
   const scale = maxScore <= 1 ? 1 : maxScore <= 5 ? 5 : maxScore <= 10 ? 10 : 100;
+  const checks = splitNote(d.note);
+  const more = (label, ...kids) => h('details', { class: 'more-detail' }, h('summary', {}, label), h('div', { class: 'more-body' }, ...kids));
   const el = h('section', { class: 'results' },
     h('div', { class: 'results-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, 'The ones that fit you')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, `The ${Math.min(3, top.length) || ''} that fit you best`.replace('  ', ' '))),
       h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
     h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => choiceCard(run, t, i))),
-    d.note && h('div', { class: 'synth-note' }, d.note),
-    areas.length > 0 && h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
+    h('div', { class: 'more-row', 'data-slot': 'details' },
+      areas.length > 0 && more(`Why these ${areas.length} areas?`, areasTable(areas, scale), priorityTable(areas)),
+      ruled.length > 0 && more(`Ruled out (${ruled.length})`, ruledList(ruled)),
+      checks.length > 0 && more(`Check before you commit (${checks.length})`, h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, c))))));
+  run.els.results.replaceChildren(el);
+  run.hasResults = true;
+  offerShortlist(run);
+}
+
+function areasTable(areas, scale) {
+  return h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
       h('table', {}, h('tbody', {}, areas.map((a) => h('tr', {},
         h('td', { class: 'name' }, a.name), h('td', { class: 'sum' }, a.summary || ''),
         h('td', { class: 'score' }, a.score != null && h('div', { class: 'bar' },
           h('span', {}, h('i', { style: `width:${Math.max(4, Math.min(100, (Number(a.score) / scale) * 100))}%` })),
-          h('b', {}, String(a.score))))))))),
-    areas.length > 0 && priorityTable(areas),
-    ruled.length > 0 && h('div', { class: 'ruled-out' }, h('h3', {}, 'What we ruled out'),
-      h('ul', {}, ruled.map((r) => h('li', {}, h('b', {}, r.title || ''), r.why ? ' — ' + r.why : '',
-        r.brief_line && h('span', { class: 'serves' }, 'breaks: ' + r.brief_line))))),
-    h('div', { class: 'stats-slot' }),
-    h('div', { class: 'scoreboard-slot', 'data-slot': 'scoreboard' }));
-  run.els.results.replaceChildren(el);
-  setDots('results');
-  setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+          h('b', {}, String(a.score)))))))));
 }
 
-function renderStats(run, s) {
-  const mins = s.seconds != null ? (s.seconds / 60) : (Date.now() - run.t0) / 60000;
-  const stats = h('div', { class: 'stats' },
-    [[s.agents ?? run.agents.size, 'agents run'], [s.sites ?? '—', 'sites visited'], [s.steps ?? '—', 'steps taken'],
-      [mins < 10 ? mins.toFixed(1) : Math.round(mins), 'minutes']].map(([v, k]) => h('div', { class: 'stat' }, h('div', { class: 'v' }, v), h('div', { class: 'k' }, k))));
-  let slot = run.els.results.querySelector('.stats-slot');
-  if (!slot) { slot = h('div', { class: 'stats-slot' }); run.els.results.append(slot); }
-  slot.replaceChildren(stats);
+function ruledList(ruled) {
+  return h('div', { class: 'ruled-out' },
+    h('ul', {}, ruled.map((r) => h('li', {}, h('b', {}, r.title || ''), r.why ? ' — ' + r.why : '',
+      r.brief_line && h('span', { class: 'serves' }, 'breaks: ' + r.brief_line)))));
 }
 
-const SCORE_ROWS = [['questions_asked', 'Questions asked'], ['constraints_followed', 'Constraints followed'],
-  ['sites', 'Sites visited'], ['agents', 'Agents run'], ['steps', 'Steps taken'], ['minutes', 'Minutes'],
-  ['over_limit_picks', 'Picks over your limits']];
-
-function renderScoreboard(run, sb) {
-  if (!sb || !sb.gist) return;
-  const base = sb.baseline || {};
-  const fmt = (v) => (v == null ? '—' : typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(1) : String(v));
-  const keys = SCORE_ROWS.filter(([k]) => sb.gist[k] != null || base[k] != null);
-  const el = h('div', { class: 'scoreboard' }, h('h3', {}, 'Side by side'),
-    h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { 'data-col': 'baseline' }, 'A plain agent'), h('th', { 'data-col': 'gist' }, 'Gist'))),
-      h('tbody', {}, keys.map(([k, label]) => h('tr', { 'data-row': k }, h('td', { class: 'name' }, label),
-        h('td', { 'data-col': 'baseline' }, fmt(base[k])), h('td', { 'data-col': 'gist' }, fmt(sb.gist[k])))))));
-  let slot = run.els.results.querySelector('.scoreboard-slot');
-  if (!slot) { slot = h('div', { class: 'scoreboard-slot', 'data-slot': 'scoreboard' }); run.els.results.append(slot); }
-  slot.replaceChildren(el);
+// The synthesis note as separate points: lines, bullets or sentences.
+function splitNote(note) {
+  if (!note) return [];
+  const text = String(note).trim();
+  let parts = text.split(/\n+|\s*[•·]\s+|;\s+/).map((x) => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean);
+  if (parts.length < 2) parts = text.split(/(?<=[.!?])\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean);
+  return parts;
 }
 
 // ---------------------------------------------------------------- act stage: approve, then a final Send per action
@@ -1088,8 +1132,11 @@ function renderActs(run, actions) {
     setButtons(run, c, [['Approve', 'approve', 'primary'], ['Not now', 'decline', 'ghost']]);
     list.append(card);
   });
-  if (!run.els.actsEl) { run.els.actsEl = h('div', { class: 'acts-slot' }); run.els.results.append(run.els.actsEl); }
-  run.els.actsEl.replaceChildren(el);
+  run.els.actsEl = run.els.actsSlot;
+  run.els.actsSlot.replaceChildren(el);
+  const book = actions.find((x) => x.kind !== 'calendar');
+  run.els.toAct.textContent = book ? `Next: ${String(book.title || '').split(':')[0].trim().toLowerCase()} →` : 'Next steps →';
+  run.els.toAct.hidden = !actions.length;
 }
 
 function setButtons(run, c, defs) {
@@ -1163,6 +1210,7 @@ function actSlots(run, d) {
 function actReady(run, d) {
   const c = run.acts && run.acts.get(d.id);
   if (!c) return;
+  if (run.step !== 'act') toast('A form is filled and waiting for your Send.');
   actState(run, d.id, 'ready');
   c.body.querySelector('.act-ready')?.remove();
   const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
