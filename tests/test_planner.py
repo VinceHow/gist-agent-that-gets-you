@@ -94,3 +94,22 @@ def test_scout_tasks_only_use_goal_and_city():
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     t = pack.sources[0]["task"]
     assert "{budget}" not in t and "{width}" not in t and "{goal}" in t
+
+
+def test_no_question_asks_to_pick_candidates():
+    d = _draft()
+    d["dimensions"].append({"id": "models", "label": "Models", "kind": "choice", "hint": "toggle_set",
+                            "options": ["Shoe A", "Shoe B", "Shoe C"], "prompt": "Which ones?", "why": "We compare."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and "models" not in [q["dimension"] for q in pack.scripted]
+    assert pack.dimension("models").from_scout
+
+
+def test_new_widgets_get_their_params():
+    d = _draft()
+    d["dimensions"][0]["hint"] = "budget_band"
+    d["dimensions"][2]["hint"] = "points"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    band = next(q for q in pack.scripted if q["dimension"] == "budget")
+    assert band["widget"] == "budget_band" and band["min"] == 50 and band["max"] == 200 and band["default"] == 130
+    assert next(q for q in pack.scripted if q["dimension"] == "priorities")["total"] == 100

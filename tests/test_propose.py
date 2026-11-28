@@ -192,3 +192,20 @@ def test_caveats_and_headline_are_honest(monkeypatch):
     monkeypatch.setattr(P, "call_model", honest)
     out = asyncio.run(P.propose(load_pack("house"), intent, findings))
     assert out["headline"] == "Three picks with gardens, all at or under £400,000."
+
+
+def test_areas_are_the_compared_candidates_not_finding_headings():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "docs" / "recorded"
+    f = root / "111515-f70780.findings.json"
+    if not f.exists():
+        import pytest
+        pytest.skip("no recording")
+    findings = json.loads(f.read_text())
+    ev = [json.loads(l) for l in (root / "111515-f70780.jsonl").read_text().splitlines() if l.strip()]
+    intent = Intent(**next(e for e in ev if e["type"] == "run.started")["data"]["intent"])
+    out = asyncio.run(P.propose(load_pack("house"), intent, findings))     # fakes -> fallback
+    assert {a["name"] for a in out["areas"]} == {"Stockport", "Altrincham", "Macclesfield"}
+    macc = next(a for a in out["areas"] if a["name"] == "Macclesfield")
+    assert "45 min" in macc["summary"]                                    # keyed commute fact lands on its place
