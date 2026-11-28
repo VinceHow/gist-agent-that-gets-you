@@ -1,44 +1,48 @@
 """Free time slots from the user's own calendar, behind one interface: `await free_slots(rules)`.
 
-Sources, picked by GIST_CALENDAR (agent | ical | fake), else by what is configured:
-- agent: a Holo agent opens the user's calendar (GIST_CALENDAR_AGENT, e.g. one running in their own browser, or a
-  cloud browser with a saved profile via GIST_CALENDAR_PROFILE) and reads busy blocks. Read only.
-- ical: the calendar's private iCal URL (GIST_ICAL_URL), read server-side. Quiet fallback when the agent fails.
+Sources, picked by GIST_CALENDAR (profile | holotab | fallback | ical | fake; default profile, fake under GIST_FAKE):
+- profile: a Holo agent in a cloud browser that loads the account's default browser profile, already signed in to
+  the calendar (one-off login: scripts/holo_login.sh). Read only.
+- holotab: the same agent task, run by Holo inside the user's own browser (HoloTab extension).
+- fallback: fixed slots from GIST_FALLBACK_SLOTS ("Tue 1 Dec 18:00; Thu 3 Dec 18:30"; the date wins over the weekday). Used whenever an agent fails,
+  times out or finds the calendar signed out. Then the iCal link (GIST_ICAL_URL) if set, then the rules alone.
 - fake: no busy times (tests, offline).
-The iCal URL is a secret like a key: it is never logged or returned.
+Calendar links and the user's events are private: never logged or returned; only slot times leave this module.
 """
 from __future__ import annotations
-import asyncio, os
+import asyncio, os, re
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/London")
 AGENT_WAIT = float(os.environ.get("GIST_CALENDAR_WAIT", "120"))
-LAST_SOURCE = ""      # which source answered last: agent | ical | fake | rules-only
+LAST_SOURCE = ""      # which source answered last: profile | holotab | fallback | ical | fake | rules-only
+LAST_NOTE = ""        # why an earlier source was skipped, in plain words (e.g. "calendar not signed in")
 READ_ONLY_STOPS = ["create event", "save", "delete", "new event", "edit event", "rsvp", "accept", "decline"]
 
 AGENT_TASK = (
     "Open the calendar in week view. READ ONLY: never create, edit, move, delete or respond to any event, never "
     "press save. Look at the next {days} days starting {start}. List every busy block (timed events and all-day "
     "events) with its start and end in ISO 8601 local time (Europe/London). Ignore event titles; do not report them. "
+    "If you see a sign-in page instead of the calendar, do not sign in: answer signed_in false with no busy blocks. "
     "Answer in the JSON shape you were given."
 )
 AGENT_SCHEMA = {"type": "object", "properties": {"busy": {"type": "array", "items": {
     "type": "object", "properties": {"start": {"type": "string"}, "end": {"type": "string"},
-                                     "all_day": {"type": "boolean"}}, "required": ["start", "end"]}}},
-    "required": ["busy"]}
+                                     "all_day": {"type": "boolean"}}, "required": ["start", "end"]}},
+    "signed_in": {"type": "boolean"}}, "required": ["busy", "signed_in"]}
+
+
+class NotSignedIn(RuntimeError):
+    pass
 
 
 def _source() -> str:
     s = os.environ.get("GIST_CALENDAR", "").strip().lower()
     if s:
         return s
-    if os.environ.get("GIST_FAKE") == "1":
-        return "fake"
-    if os.environ.get("GIST_CALENDAR_AGENT"):
-        return "agent"
-    return "ical" if os.environ.get("GIST_ICAL_URL") else "none"
+    return "fake" if os.environ.get("GIST_FAKE") == "1" else "profile"
 
 
 def _aware(v) -> datetime:
@@ -77,15 +81,17 @@ def parse_ical(raw: bytes, start: datetime, end: datetime) -> list[tuple[datetim
     return out
 
 
-async def busy_from_agent(start: datetime, days: int) -> list[tuple[datetime, datetime]]:
+async def busy_from_agent(start: datetime, days: int, mode: str = "profile") -> list[tuple[datetime, datetime]]:
     from app.core import holo
-    agent = os.environ.get("GIST_CALENDAR_AGENT", "h/holotab")
-    overrides = {}
-    prof = os.environ.get("GIST_CALENDAR_PROFILE", "")
-    if prof == "default":
-        overrides["agent.environments[kind=web].use_default_browser_profile"] = True
-    elif prof:
-        overrides["agent.environments[kind=web].browser_profile_id"] = prof
+    W = "agent.environments[kind=web]"
+    if mode == "holotab":
+        agent, overrides = os.environ.get("GIST_CALENDAR_AGENT", "h/holotab"), {}
+    else:
+        agent = os.environ.get("GIST_CALENDAR_AGENT", "h/web-surfer-pro")
+        prof = os.environ.get("GIST_CALENDAR_PROFILE", "default")
+        overrides = ({f"{W}.use_default_browser_profile": True} if prof == "default"
+                     else {f"{W}.browser_profile_id": prof})
+        overrides[f"{W}.persist_browser_profile"] = False   # read only: never write the profile back
     guard = SimpleNamespace(guardrails=READ_ONLY_STOPS)
     task = AGENT_TASK.format(days=days, start=start.strftime("%A %d %B %Y"))
     run = await holo.start("calendar", agent, task, AGENT_SCHEMA, max_seconds=int(AGENT_WAIT),
@@ -104,6 +110,8 @@ async def busy_from_agent(start: datetime, days: int) -> list[tuple[datetime, da
         data = await asyncio.wait_for(answer(), AGENT_WAIT + 30)
     finally:
         await run.cancel()
+    if (data or {}).get("signed_in") is False:
+        raise NotSignedIn("calendar not signed in")
     out = []
     for b in (data or {}).get("busy") or []:
         try:
@@ -144,24 +152,64 @@ def slots_from(rules: dict, busy: list[tuple[datetime, datetime]], now: datetime
     return out
 
 
+_DAY = re.compile(r"(?:[A-Za-z]{3,9}\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{1,2}):(\d{2})")
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                       "dec"], 1)}
+
+
+def fallback_slots(text: str, rules: dict, now: datetime) -> list[dict]:
+    """Parse "Tue 2 Dec 18:00; Thu 4 Dec 18:30" into slots of the rules' length, in the next year if already past."""
+    length = timedelta(minutes=int(rules.get("length_minutes", 45)))
+    out = []
+    for part in re.split(r"[;\n]", text or ""):
+        m = _DAY.search(part.strip())
+        if not m or m.group(2)[:3].lower() not in _MONTHS:
+            continue
+        d, mon, h, mi = int(m.group(1)), _MONTHS[m.group(2)[:3].lower()], int(m.group(3)), int(m.group(4))
+        try:
+            t = datetime(now.year, mon, d, h, mi, tzinfo=TZ)
+            if t < now - timedelta(days=1):
+                t = t.replace(year=now.year + 1)
+        except ValueError:
+            continue
+        end = t + length
+        out.append({"start": t.isoformat(), "end": end.isoformat(),
+                    "label": f"{t:%a} {t.day} {t:%b}, {t:%H:%M}–{end:%H:%M}"})
+    return out[: int(rules.get("count", 3))]
+
+
 async def free_slots(rules: dict, now: datetime | None = None) -> list[dict]:
-    """Next free slots that fit the rules. Tries the configured source, then the iCal link, then the rules alone."""
-    global LAST_SOURCE
+    """Next free slots that fit the rules: the calendar agent, else the fallback slots, else iCal, else the rules."""
+    global LAST_SOURCE, LAST_NOTE
     now = (now or datetime.now(TZ)).astimezone(TZ)
     days = int(rules.get("days_ahead", 10))
-    start, end = now, now + timedelta(days=days + 1)
-    order = {"agent": ["agent", "ical"], "ical": ["ical"], "fake": ["fake"]}.get(_source(), [])
-    for src in order:
+    LAST_NOTE = ""
+    src = _source()
+    if src == "fake":
+        LAST_SOURCE = "fake"
+        return slots_from(rules, [], now)
+    if src in ("profile", "holotab"):
         try:
-            if src == "fake":
-                busy = []
-            elif src == "agent":
-                busy = await busy_from_agent(start, days)
-            else:
-                busy = await busy_from_ical(start, end)
+            busy = await busy_from_agent(now, days, src)
             LAST_SOURCE = src
             return slots_from(rules, busy, now)
+        except NotSignedIn:
+            LAST_NOTE = "calendar not signed in"
         except Exception:
-            continue  # quiet fallback; never surface the link or the error text
+            LAST_NOTE = "couldn't read the calendar in time"  # never surface the error text
+    fixed = fallback_slots(os.environ.get("GIST_FALLBACK_SLOTS", ""), rules, now)
+    if fixed and src != "ical":
+        LAST_SOURCE = "fallback"
+        return fixed
+    if os.environ.get("GIST_ICAL_URL"):
+        try:
+            busy = await busy_from_ical(now, now + timedelta(days=days + 1))
+            LAST_SOURCE = "ical"
+            return slots_from(rules, busy, now)
+        except Exception:
+            pass
+    if fixed:
+        LAST_SOURCE = "fallback"
+        return fixed
     LAST_SOURCE = "rules-only"
     return slots_from(rules, [], now)
