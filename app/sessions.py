@@ -4,12 +4,14 @@ The engine and executor are imported lazily: when one is missing, a small built-
 API walkable (scripted invitations, plain-words playback, fake agent runs). Same signatures as the real ones.
 """
 from __future__ import annotations
-import asyncio, os, time, uuid
+import asyncio, logging, os, time, uuid
 from dataclasses import dataclass, field
 
 from app.core.intent import Answer, Intent
 from app.core.packs import Pack, list_packs, load_pack
 from app.core import events
+
+_log = logging.getLogger("gist.sessions")
 
 
 @dataclass
@@ -155,7 +157,9 @@ async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
         else:
             await _fb_run_scout(run_id, pack, goal)
     except Exception as exc:
-        events.log_event(run_id, "agent.error", {"source": "scout", "error": events.scrub(str(exc))[:300]})
+        _log.warning("scout %s stopped: %s", run_id, events.scrub(str(exc))[:300])
+        events.log_event(run_id, "agent.error", {"source": "scout",
+                                                 "error": "The quick look-around hit a snag; carrying on with what we have."})
     if not any(e["type"] == "scout.done" for e in events.read_events(run_id)):
         events.log_event(run_id, "scout.done", {"facts": [], "candidates": [], "ranges": {}})  # never leave it open
 
@@ -266,7 +270,9 @@ async def run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
         if shots.recording():  # keep this run's screenshots for an offline replay
             await shots.save_all(events.read_events(run_id))
     except Exception as exc:  # never leave the stream hanging
-        events.log_event(run_id, "agent.error", {"source": "run", "error": events.scrub(str(exc))[:300]})
+        _log.warning("run %s stopped: %s", run_id, events.scrub(str(exc))[:300])
+        events.log_event(run_id, "agent.error", {"source": "run",
+                                                 "error": "Something went wrong running this; showing what we have."})
         events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
 
 
@@ -341,7 +347,9 @@ async def replay_plan(run_id: str, pack: Pack, intent: Intent, speed: float = RE
         if acting:
             act.propose(run_id)
     except Exception as exc:
-        events.log_event(run_id, "agent.error", {"source": "run", "error": events.scrub(str(exc))[:300]})
+        _log.warning("run %s stopped: %s", run_id, events.scrub(str(exc))[:300])
+        events.log_event(run_id, "agent.error", {"source": "run",
+                                                 "error": "Something went wrong running this; showing what we have."})
         events.log_event(run_id, "run.done", {"stats": {"agents": 0, "sites": 0, "steps": 0, "seconds": 0}})
 
 
@@ -470,7 +478,9 @@ async def _scout_and_plan(s: "Session", goal: str) -> None:
         s.intent = Intent(pack=pack.name, notes=goal)
         events.log_event(run, "plan.ready", plan_card(pack, planned))
     except Exception as exc:
-        events.log_event(run, "agent.error", {"source": "plan", "error": events.scrub(str(exc))[:200]})
+        _log.warning("planning %s stopped: %s", run, events.scrub(str(exc))[:300])
+        events.log_event(run, "agent.error", {"source": "plan",
+                                              "error": "Something went wrong planning this; using a simpler plan."})
         events.log_event(run, "plan.ready", plan_card(s.pack, False))
     finally:
         s.planned = True

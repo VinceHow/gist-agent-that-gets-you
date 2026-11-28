@@ -68,4 +68,6 @@ They stop before any of that and ask you.
 Gist itself is MIT licensed (see `LICENSE`).
 - [Leaflet](https://leafletjs.com/) 1.9.4, BSD-2-Clause, for the map question.
 - [ElevenLabs](https://elevenlabs.io) speech to text (Scribe) and text to speech, through its HTTP API, for speaking your goal and hearing the brief read back. A commercial service, used under its terms; optional (needs `ELEVENLABS_API_KEY`).
+- H Company's Workstation (a preview cloud computer whose Chrome keeps its sign-ins) was tried for reading the
+  calendar, but Google blocks sign-in from cloud machines, so the demo reads the calendar's private iCal link instead.
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL); tiles and place lookups (Nominatim) used under the OSMF usage policies.
