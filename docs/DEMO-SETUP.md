@@ -86,12 +86,13 @@ bash scripts/demo.sh
 Wait for `READY`. If it says `NOT READY`, the line tells you what's missing (key, Claude, your contact details, or
 a recorded run).
 
-Open **http://127.0.0.1:8000/?pack=house&research=replay&speed=8** in the browser. This is the stage path: the
-quick scout and survey run live, the research recorded earlier plays back 8× faster (change `speed=`), then
-everything after the shortlist is live. Your calendar is read for real, and each viewing request is filled for real
-and sent only when you press its Send.
-- `?pack=house&replay=1` also replays the scout (fully rehearsable offline, apart from the live actions).
-- `?pack=house` alone runs everything live (the research takes about 11 minutes).
+Open **http://127.0.0.1:8000/?replay&speed=8** in the browser and pick the **first example goal** (Manchester). This
+is the stage path: the scout and research recorded earlier play back 8× faster (change `speed=`), then everything
+after the shortlist is live. Your calendar is read for real, and each viewing request is filled for real and sent
+only when you press its Send.
+- Any goal you type or say that isn't one of the examples is planned by the agent and runs live, even with
+  `?replay` (a recording only stands in for its own example). Live research takes about 8 minutes.
+- `http://127.0.0.1:8000/` runs everything live.
 - Press **R** to watch the recorded run alone, with no actions afterwards.
 
 ## Reset
