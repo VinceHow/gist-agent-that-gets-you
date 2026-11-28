@@ -393,6 +393,12 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if keys:
             src["task"] += (" Put these in facts, using exactly these keys: "
                             + "; ".join(f'{g["key"]} ({g["label"]})' for g in keys) + ".")
+    money = next((d.unit for d in dims if d.kind == "number" and d.unit and len(d.unit) == 1
+                  and not d.unit.isalpha()), "")
+    for src in sources:
+        if src["stage"] == "listing" and money:
+            src["task"] += (f" Prefer a shop that sells in {money} and delivers locally; always give each price exactly "
+                            f"as the page shows it, with its currency symbol.")
     listing_keys = [g for g in glance if g["from"] == "listing"]
     result_schema = copy.deepcopy(RESULT_SCHEMA)
     if listing_keys:
