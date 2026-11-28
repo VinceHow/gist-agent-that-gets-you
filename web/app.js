@@ -145,7 +145,7 @@ function show(screenEl, dotKey, revisit) {
   // and placed by the homework and brief screens themselves.
   if (dotKey === 'start') mascot.roam(screenEl.mascotSlot);
   else if (dotKey === 'survey' && screenEl.mascotSlot) mascot.perch(screenEl.mascotSlot, 1.45, { aura: true });
-  else if (dotKey === 'run') mascot.side();
+  else if (dotKey === 'run') { if (screenEl.mascotSlot) mascot.perch(screenEl.mascotSlot, 1.3, { aura: true }); else mascot.side(); }
   else if (dotKey !== 'scout' && dotKey !== 'brief') mascot.hide();
   const old = $app.firstElementChild;
   const put = () => {
@@ -389,6 +389,7 @@ function screenScout(scoutRun) {
           label: tileTitle(a.info || ev.data || {}, ev.data.source),
           shot: () => (a.shotUrl ? shotSrc(a.shotUrl) : null),
           status: () => (a.stepEl ? a.stepEl.textContent : ''),
+          state: () => a.status,
           onClick: () => { const live = a.link && a.link.querySelector('a'); if (live) window.open(live.href, '_blank', 'noopener'); else if (a.shotUrl) zoomImage(shotSrc(a.shotUrl)); },
         }]);
       }
@@ -1074,21 +1075,29 @@ function startRunView(runId, isReplay) {
   const toShortlist = h('button', { class: 'btn lg step-next', hidden: true, onclick: () => goStep(run, 'shortlist') }, 'See your shortlist →');
   const toAct = h('button', { class: 'btn lg step-next', hidden: true, onclick: () => goStep(run, 'act') }, 'Next steps →');
   const back = (to, label) => h('button', { class: 'step-back', onclick: () => goStep(run, to) }, '← ' + label);
+  // Beside the agents: the mascot, and under it what it is concluding as the work goes on.
+  const mascotSlot = h('div', { class: 'run-mascot', 'aria-hidden': 'true' });
+  const thoughtList = h('ol', { class: 'think-list' });
+  const thinkFeed = h('div', { class: 'think-feed', role: 'log', 'aria-live': 'polite', 'aria-label': 'What Gist is thinking', hidden: true },
+    h('div', { class: 'eyebrow' }, 'Thinking out loud'), thoughtList);
   const steps = {
-    agents: h('section', { class: 'step', 'data-screen': 'agents' },
-      h('div', { class: 'run-head' },
-        h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
-        h('div', { class: 'run-meta' }, modePill)),   // privacy, live and timer held back for now
-      summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist)),
+    agents: h('section', { class: 'step agents-step', 'data-screen': 'agents' },
+      h('aside', { class: 'run-think' }, mascotSlot, thinkFeed),
+      h('div', { class: 'agents-main' },
+        h('div', { class: 'run-head' },
+          h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
+          h('div', { class: 'run-meta' }, modePill)),   // privacy, live and timer held back for now
+        summary, stagesEl, h('div', { class: 'step-foot' }, toShortlist))),
     shortlist: h('section', { class: 'step', 'data-screen': 'shortlist', hidden: true },
       back('agents', 'Agents at work'), results, h('div', { class: 'step-foot' }, toAct)),
     act: h('section', { class: 'step', 'data-screen': 'act', hidden: true },
       back('shortlist', 'Your shortlist'), actsSlot),
   };
-  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results, actsSlot, summary, toShortlist, toAct, steps };
+  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results, actsSlot, summary, toShortlist, toAct, steps, thinkFeed, thoughtList };
   run.step = 'agents';
 
   const el = h('section', { class: 'screen' }, checkpoints, steps.agents, steps.shortlist, steps.act);
+  el.mascotSlot = mascotSlot;
   run.el = el;
   show(el, 'run');
 
@@ -1098,7 +1107,7 @@ function startRunView(runId, isReplay) {
   }, 500);
 
   // Wait for the screen swap before applying events.
-  setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
+  setTimeout(() => { stopStream = streamRun(runId, (ev) => { onEvent(run, ev); narrate(run, ev); }); }, 260);
 }
 
 // One job per screen: show a single step of the run view.
@@ -1112,7 +1121,7 @@ function goStep(run, name) {
   if (!inRun(state.screen)) return;     // the user is looking at an earlier step
   state.screen = name === 'agents' ? 'run' : 'results';
   setDots(state.screen);
-  if (name === 'agents') mascot.side(); else mascot.hide();   // the mascot keeps the agents company, not the shortlist
+  if (name === 'agents') mascot.perch(run.el.mascotSlot, 1.3, { aura: true }); else mascot.hide();   // the mascot keeps the agents company, not the shortlist
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1351,6 +1360,93 @@ function onEvent(run, ev) {
       if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
       run.els.sub.textContent = 'Done. Your shortlist is ready.';
       finishAgents(run, d.stats || {});
+      break;
+    }
+    default: break;
+  }
+}
+
+// ---- Thinking out loud: emerging conclusions under the mascot while the agents work ----
+// Every line is the agents' own words or their findings, never written here: a step that judges something
+// ("this one looks good", "that's a deal-breaker", "I found 12 results") is kept, the clicking and scrolling are not.
+const STEP_MECH = /^(clicking|using|choosing|scrolling|opening|going back|typing|waiting|agent started|trying|pressing|navigating|selecting|entering|hovering)\b/i;
+const STEP_NOISE = /cookie|captcha|verify you are human|security verification|answer tool|tool needs|search button|dropdown|autocomplete|loading|^(let me|now let me|i'?ll|i'?m on|i'?m back|the option|i can see (the|some)|i need to|i now have (enough|all the details|the information)|i have all the details)\b/i;
+const STEP_JUDGE = /\b(good|great|best|better|worse|looks?|seems?|promising|confirmed|found|exclud\w*|deal-?breakers?|none|only|not|too|cheaper|pricier|within|over|under|fits?|match(es|ing)?|rated|results?|options?|now have|have all|reviewed)\b/i;
+function stepThought(text) {
+  let t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (STEP_MECH.test(t)) return '';
+  t = t.replace(/^(good|ok(ay)?|great|perfect|now)[,.!]?\s+/i, '');
+  // keep the conclusion, not the next click: drop any sentence after it that only says what it will do next
+  t = t.replace(/(?<=[.!?:])\s+(let me|now let me|i'?ll|i need to|i will|now i|next)\b.*$/i, '').trim();
+  if (t.length < 30 || STEP_NOISE.test(t) || !STEP_JUDGE.test(t)) return '';
+  return cap(t.length > 150 ? t.slice(0, 147).trimEnd() + '…' : t);
+}
+function firstLine(t) {
+  const s = String(t || '').split(/\n|(?<=\.)\s/)[0].replace(/^\s*(\d+[.)]|[-•*])\s*/, '').trim();
+  return s.length > 120 ? s.slice(0, 117).trimEnd() + '…' : s;
+}
+function think(run, text, tag, prio = 1) {
+  const t = unmask(String(text || '').trim());
+  if (!t || !run.els.thoughtList) return;
+  run.thinking = run.thinking || { queue: [], seen: new Set(), timer: null };
+  const k = t.toLowerCase();
+  if (run.thinking.seen.has(k)) return;
+  run.thinking.seen.add(k);
+  const q = run.thinking.queue;
+  q.push({ t, tag, prio });
+  // never fall far behind the work: past six waiting, the least important, oldest one goes
+  while (q.length > 6) { const lo = Math.min(...q.map((x) => x.prio)); q.splice(q.findIndex((x) => x.prio === lo), 1); }
+  if (!run.thinking.timer) sayNext(run);
+}
+function sayNext(run) {
+  const th = run.thinking;
+  const next = th.queue.shift();
+  if (!next) { th.timer = null; return; }
+  const list = run.els.thoughtList;
+  run.els.thinkFeed.hidden = false;
+  list.prepend(h('li', { class: 'think-item fresh' }, next.tag && h('span', { class: 'think-tag' }, next.tag), h('span', { class: 'think-text' }, next.t)));
+  while (list.children.length > 6) list.lastElementChild.remove();
+  if (visited.run === run.el && run.step === 'agents') mascot.hop();
+  th.timer = setTimeout(() => sayNext(run), FAST || run.done ? 450 : 1800);
+}
+function narrate(run, ev) {
+  const d = ev.data || {};
+  const src = d.source;
+  if (src && run.acts && run.acts.has(src)) return;            // the act stage handles the person's own details
+  const a = src ? run.agents.get(src) : null;
+  const tag = a ? tileTitle(a.info || {}, src) : '';
+  switch (ev.type) {
+    case 'stage.started': if (d.stage) think(run, `On to ${humanKey(d.stage).toLowerCase()}…`, '', 1); break;
+    case 'agent.step': {
+      if (src === 'gist') {
+        const m = /^(?:You answered|No answer, going with): (.*)$/.exec(d.text || '');
+        if (m) think(run, `Going with: ${m[1]}`, 'Gist', 3);
+        else if (d.text && !/^waiting/i.test(d.text)) think(run, d.text, 'Gist', 2);
+        break;
+      }
+      if (!a) break;
+      const t = stepThought(d.text);
+      if (!t || Date.now() - (a.thoughtAt || 0) < 5000) break;   // one thought per agent every few seconds
+      a.thoughtAt = Date.now();
+      think(run, t, tag, 1);
+      break;
+    }
+    case 'agent.ask': think(run, `I need you: ${d.question || ''}`, tag || 'Gist', 3); break;
+    case 'agent.answer': {
+      const rows = (d.data && Array.isArray(d.data.findings) ? d.data.findings : []).filter((r) => r && typeof r === 'object');
+      rows.slice(0, 2).forEach((r) => {
+        const subj = String(r.subject || '').trim(), sum = firstLine(r.summary);
+        const line = subj && sum && !sum.toLowerCase().startsWith(subj.toLowerCase()) ? `${subj}: ${sum}` : subj || sum;
+        if (line) think(run, line, tag, 2);
+      });
+      break;
+    }
+    case 'synthesis': {
+      const areas = (Array.isArray(d.areas) ? d.areas : []).filter((x) => x && x.name)
+        .sort((x, y) => (Number(y.score) || 0) - (Number(x.score) || 0)).slice(0, 3).map((x) => x.name);
+      if (areas.length) think(run, `These fit you best: ${areas.join(', ')}`, 'Gist', 3);
+      const top = (Array.isArray(d.top) ? d.top : []).map((x) => x && x.title).filter(Boolean).slice(0, 3);
+      if (top.length) think(run, `My shortlist: ${top.join(' · ')}`, 'Gist', 3);
       break;
     }
     default: break;

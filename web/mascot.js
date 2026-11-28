@@ -172,75 +172,133 @@ export function createMascot() {
   });
 
   // ------------------------------------------------------------ thoughts
-  // Up to ten ideas appear one at a time around the mascot, clockwise from the top, and stay.
-  // Once the last one is up they wiggle now and then, to show the work is still going.
-  let thinkT = null, queue = [], shown = new Set(), seeded = false, slot = 0, wiggleT = null;
-  const MAX_IDEAS = 10;
-  // The ring fits the window: as wide and tall as it can be without touching the top bar or the caption,
-  // with as many places (up to ten) as fit without any two cards overlapping.
-  const CARD_W = 168, CARD_H = 128, GAP = 12;
-  let ring = null;
-  function layout() {
-    const cx = innerWidth / 2, cy = innerHeight / 2 - 40;
-    const rx = Math.max(160, Math.min(innerWidth / 2 - CARD_W / 2 - 16, 480));
-    const ry = Math.max(120, Math.min(innerHeight / 2 - 40 - CARD_H / 2 - 74, innerHeight / 2 + 40 - CARD_H / 2 - 140, 260));
-    for (let n = MAX_IDEAS; n >= 4; n--) {
-      const pts = Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
-      const clear = pts.every((p, i) => pts.every((q, j) => j <= i || Math.abs(p[0] - q[0]) >= CARD_W + GAP || Math.abs(p[1] - q[1]) >= CARD_H + GAP));
-      if (clear || n === 4) return { n, pts };
-    }
+  // Two kinds of idea. A live agent becomes a card (its latest screen, its name, a click to watch it); the cards
+  // sit on an arc over the mascot, evenly spaced along it, and move apart as more arrive. Every other idea (a
+  // word from the goal, a lens, a site) becomes a small pill in a row under the mascot.
+  let thinkT = null, queue = [], shown = new Set(), seeded = false, wiggleT = null;
+  let cards = [], pillsEl = null, pills = 0;
+  const MAX_CARDS = 5, MAX_PILLS = 8;
+  const CARD_W = 240, CARD_H = 196;
+  const isLive = (item) => typeof item === 'object' && item && !!(item.shot || item.onClick);
+  // a site written as a link or a long host becomes its short host name
+  const tidy = (w) => {
+    let t = String(w || '').trim();
+    if (/^https?:\/\//i.test(t)) { try { t = new URL(t).hostname; } catch (e) { /* keep it */ } }
+    return t.replace(/^www\./i, '');
+  };
+  const keyOf = (item) => tidy(typeof item === 'string' ? item : (item && item.label) || '');
+  // Card size and the arc both fit the window: the arc runs from just above the mascot's left to its right,
+  // clear of the top bar, and the cards shrink a little on a short window rather than overlap.
+  function arc() {
+    const k = Math.max(0.7, Math.min(1, (innerHeight - 180) / 620));
+    const w = CARD_W * k, hh = CARD_H * k;
+    const cx = innerWidth / 2, cy = innerHeight / 2 - 10;
+    const rx = Math.max(w / 2 + 120, Math.min(innerWidth / 2 - w / 2 - 24, 470));
+    const ry = Math.max(hh / 2 + 90, Math.min(cy - 74 - hh / 2 - 8, 300));
+    return { k, cx, cy, rx, ry };
   }
-  function slotAt(i) { if (!ring) ring = layout(); return ring.pts[i % ring.n]; }
-  const capacity = () => { if (!ring) ring = layout(); return ring.n; };
+  // n places evenly spaced by distance along the arc (not by angle, which bunches them at the ends)
+  function spots(n) {
+    const { cx, cy, rx, ry } = arc();
+    if (n === 1) return [[cx, cy - ry]];
+    // few cards sit closer together over the mascot; more spread down towards its sides
+    const d = ((n === 2 ? 34 : n === 3 ? 20 : 10) * Math.PI) / 180, a0 = Math.PI + d, a1 = 2 * Math.PI - d, N = 240;
+    const pts = [], len = [0];
+    for (let i = 0; i <= N; i++) { const a = a0 + ((a1 - a0) * i) / N; pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); }
+    for (let i = 1; i <= N; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = len[N];
+    return Array.from({ length: n }, (_, j) => {
+      const want = (total * j) / (n - 1);
+      let i = 0; while (i < N && len[i] < want) i++;
+      return pts[i];
+    });
+  }
+  function placeCards() {
+    const { k } = arc();
+    thoughts.style.setProperty('--card-k', String(k));
+    const at = spots(cards.length);
+    cards.forEach((b, i) => { b.style.left = `${at[i][0]}px`; b.style.top = `${at[i][1]}px`; });
+  }
+  function ensurePills() {
+    if (pillsEl && pillsEl.isConnected) return pillsEl;
+    pillsEl = el('div', 'm-pills'); thoughts.append(pillsEl); pills = 0;
+    return pillsEl;
+  }
+  function placePills() {
+    if (!pillsEl) return;
+    const { cy } = arc();
+    pillsEl.style.top = `${cy + 118}px`;
+  }
+  addEventListener('resize', () => { if (cards.length) placeCards(); placePills(); });
   function startWiggle() {
     if (wiggleT) return;
-    const wig = () => thoughts.querySelectorAll('.m-thought').forEach((t, i) => {
+    const wig = () => thoughts.querySelectorAll('.m-thought.card, .m-pill').forEach((t, i) => {
       t.classList.remove('wiggle'); void t.offsetWidth; t.style.animationDelay = `${i * 90}ms`; t.classList.add('wiggle');
     });
-    wig(); wiggleT = setInterval(wig, 3200);
+    wig(); wiggleT = setInterval(wig, 3600);
   }
+  const room = (item) => (isLive(item) ? cards.length < MAX_CARDS : pills < MAX_PILLS);
   function popThought() {
     if (mode !== 'center') return;
-    if (slot >= capacity() || !queue.length) { if (slot > 0 && !seeded) startWiggle(); return; }
-    // an idea is a word, or {label, shot(), onClick()}: a live agent with its latest screen, opened on click
-    const item = queue.shift();
+    // the next idea that still has room (a full row of pills never holds up an agent's card)
+    const i = queue.findIndex(room);
+    if (i < 0) { if (cards.length || pills) startWiggle(); queue = queue.filter((q) => isLive(q)); return; }
+    const item = queue.splice(i, 1)[0];
     const word = keyOf(item);
-    if (shown.has(word)) return;
+    if (!word || shown.has(word)) return;
     shown.add(word);
-    const b = el('div', 'm-thought orbit', el('div', 'm-thumb'), el('span', 'm-thought-text', word));
-    b.dataset.key = word;
-    upgrade(b, item);
-    thoughts.append(b);
-    const [tx, ty] = slotAt(slot++);
-    b.style.left = `${innerWidth / 2}px`; b.style.top = `${innerHeight / 2 - 10}px`;
-    requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.add('placed'); b.style.left = `${tx}px`; b.style.top = `${ty}px`; }));
-    lookAt = [tx, ty]; lookUntil = performance.now() + 900;
-    if (slot >= capacity()) setTimeout(startWiggle, 1400);
+    if (isLive(item)) {
+      const b = el('div', 'm-thought orbit card', el('div', 'm-thumb'), el('span', 'm-thought-text', word));
+      b.dataset.key = word; b.title = word;
+      upgrade(b, item);
+      b.style.left = `${innerWidth / 2}px`; b.style.top = `${innerHeight / 2 - 10}px`;
+      thoughts.append(b); cards.push(b);
+      requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.add('placed'); placeCards(); }));
+      const [tx, ty] = spots(cards.length)[cards.length - 1];
+      lookAt = [tx, ty]; lookUntil = performance.now() + 900;
+    } else {
+      const row = ensurePills(); placePills();
+      const p = el('span', 'm-pill', word); p.dataset.key = word; p.title = word;
+      row.append(p); pills++;
+      requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add('placed')));
+      const r = row.getBoundingClientRect(); lookAt = [r.left + r.width / 2, r.top + 10]; lookUntil = performance.now() + 700;
+    }
   }
   function upgrade(b, item) {
-    if (typeof item !== 'object' || b.dataset.live) return;
-    if (item.shot || item.onClick) b.dataset.live = '1';
-    if (item.shot || item.status) {
-      const thumb = b.querySelector('.m-thumb');
-      const img = el('img', 'm-thought-shot'); img.alt = ''; img.hidden = true;
-      const txt = el('span', 'm-status');
-      thumb.append(img, txt); b.classList.add('has-shot');
-      const paint = () => {
-        if (!b.isConnected) { clearInterval(t); return; }
-        const u = item.shot && item.shot();
-        if (u && img.getAttribute('src') !== u) { img.src = u; img.hidden = false; txt.hidden = true; }
-        const st = item.status && item.status();
-        if (!u && st && txt.textContent !== st) { txt.textContent = st; txt.classList.remove('fresh'); void txt.offsetWidth; txt.classList.add('fresh'); }
-      };
-      const t = setInterval(paint, 800); paint();
-    }
+    if (typeof item !== 'object' || !item || b.dataset.live) return;
+    if (!isLive(item)) return;
+    b.dataset.live = '1';
+    const thumb = b.querySelector('.m-thumb');
+    if (!thumb) return;
+    const img = el('img', 'm-thought-shot'); img.alt = ''; img.hidden = true;
+    const txt = el('span', 'm-status'); txt.textContent = 'Starting…'; txt.classList.add('starting');
+    const live = el('span', 'm-live', 'Live');
+    thumb.append(img, txt, live);
+    const paint = () => {
+      if (!b.isConnected) { clearInterval(t); return; }
+      const u = item.shot && item.shot();
+      // swap the picture only once the new one has loaded, so it never flashes blank
+      if (u && b.dataset.want !== u) {
+        b.dataset.want = u;
+        const next = new Image();
+        next.onload = () => { if (b.dataset.want === u) { img.src = u; img.hidden = false; txt.hidden = true; } };
+        next.src = u;
+      }
+      const st = item.status && item.status();
+      if (img.hidden && st && txt.textContent !== st) {
+        txt.textContent = st; txt.classList.remove('starting', 'fresh'); void txt.offsetWidth; txt.classList.add('fresh');
+      }
+      const state = item.state && item.state();
+      live.hidden = !!state && state !== 'working' && state !== 'asking' && state !== 'queued';
+    };
+    const t = setInterval(paint, 500); paint();
     if (item.onClick) {
-      b.classList.add('clickable'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.title = 'Watch this agent';
+      b.classList.add('clickable'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.title = `Watch ${keyOf(item)}`;
       b.addEventListener('click', item.onClick);
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.onClick(); } });
     }
   }
-  const keyOf = (item) => (typeof item === 'string' ? item : (item && item.label) || '');
-  const clearThoughts = () => { clearInterval(wiggleT); wiggleT = null; slot = 0; ring = null; thoughts.replaceChildren(); };
+  const clearThoughts = () => { clearInterval(wiggleT); wiggleT = null; cards = []; pillsEl = null; pills = 0; thoughts.replaceChildren(); };
 
   // ------------------------------------------------------------ API
   return {
@@ -268,8 +326,11 @@ export function createMascot() {
     think(more = []) {
       // a live agent whose name is already up (or waiting) upgrades that idea rather than adding another
       more.filter((w) => typeof w === 'object' && w).forEach((w) => {
-        const k = keyOf(w), on = [...thoughts.querySelectorAll('.m-thought')].find((t) => t.dataset.key === k);
+        const k = keyOf(w), on = [...thoughts.querySelectorAll('.m-thought.card')].find((t) => t.dataset.key === k);
         if (on) upgrade(on, w);
+        // already up as a plain word: that pill gives way to the agent's card
+        const pill = !on && pillsEl && [...pillsEl.children].find((t) => t.dataset.key === k);
+        if (pill) { pill.remove(); pills--; shown.delete(k); }
         const qi = queue.findIndex((q) => keyOf(q) === k);
         if (qi >= 0 && typeof queue[qi] === 'string') queue[qi] = w;
       });
@@ -283,7 +344,7 @@ export function createMascot() {
       mode = 'land';
       clearInterval(thinkT); clearInterval(wiggleT); wiggleT = null;
       root.classList.remove('charging');
-      thoughts.querySelectorAll('.m-thought').forEach((b) => b.classList.add('out'));
+      thoughts.querySelectorAll('.m-thought, .m-pill').forEach((b) => b.classList.add('out'));
       return new Promise((resolve) => setTimeout(() => { speak(text, 0); setTimeout(resolve, ms); }, 700));
     },
     // Sit in the middle of an element (e.g. a slot on the brief page).
@@ -297,7 +358,7 @@ export function createMascot() {
       run();                         // glides over if it is already on screen, else appears there
     },
     // true while ideas it has been given are still waiting to appear
-    get busy() { return mode === 'center' && slot < capacity() && queue.length > 0; },
+    get busy() { return mode === 'center' && queue.some(room); },
     // Hover in the left margin (hidden when the screen is too narrow to have one).
     side() {
       if (innerWidth < 960) { this.hide(); return; }

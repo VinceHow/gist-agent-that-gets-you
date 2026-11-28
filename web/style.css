@@ -973,8 +973,35 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
 .survey > .survey-main { grid-column: 2; }
 .survey > .found { grid-column: 3; max-width: 290px; justify-self: start; }
 @media (max-width: 1240px) { .survey { grid-template-columns: minmax(0, 760px); } .survey > .survey-main, .survey > .found { grid-column: 1; } .survey > .found { max-width: none; } }
-/* agents at work: leave the left margin to the hovering mascot */
-@media (min-width: 960px) { .screen[data-screen="run"]:has(> .step[data-screen="agents"]:not([hidden])) { padding-left: 170px; } }
+/* agents at work: the mascot in a column on the left, thinking out loud underneath it */
+.agents-step:not([hidden]) { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; align-items: start; }
+.run-think { position: sticky; top: 84px; display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding-top: 40px; }
+.run-mascot { height: 150px; }
+.think-feed[hidden] { display: none; }
+.think-feed .eyebrow { margin-bottom: 8px; }
+.think-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.think-item { position: relative; padding: 9px 12px 10px; border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1.5px var(--ink);
+  font-size: 14px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; transition: opacity .5s ease; }
+.think-item:first-child { box-shadow: 0 0 0 1.5px var(--ink), 3px 4px 0 1px var(--pop); }
+.think-item:first-child::before { content: ""; position: absolute; left: 22px; top: -8px; width: 12px; height: 12px; background: var(--card); transform: rotate(45deg);
+  box-shadow: -1.5px -1.5px 0 0 var(--ink); }
+.think-item:nth-child(2) { opacity: .8; } .think-item:nth-child(3) { opacity: .62; } .think-item:nth-child(n+4) { opacity: .45; }
+.think-item.fresh { animation: think-in .45s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes think-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.think-tag { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.think-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .think-item.fresh { animation: none; } }
+/* no room for a column: no mascot, and the latest two thoughts sit above the agents */
+@media (max-width: 1100px) {
+  .agents-step:not([hidden]) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .run-think { position: static; padding-top: 0; order: 2; margin-bottom: 18px; }
+  .agents-main { display: contents; }
+  .agents-main > * { order: 3; }
+  .agents-main > .run-head { order: 1; }
+  .run-mascot { display: none; }
+  .think-item:nth-child(n+3) { display: none; }
+  .think-item:first-child::before { display: none; }
+}
 .plan-built-on { font-size: 13px; color: var(--good); margin: -6px 0 14px; }
 .act-choose { font-size: 13px; color: var(--ink-2); }
 
