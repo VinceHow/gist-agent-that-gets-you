@@ -1,5 +1,7 @@
 # Example goals on the start screen. The agent plans a journey for any goal; these just show the range.
 examples:
-  - "We're moving from London to Manchester with a baby on the way and need a family home."
+  # `replay: <pack>` marks the one example with a recorded real run for the stage (`?replay`); the others always run live.
+  - goal: "We're moving from London to Manchester with a baby on the way and need a family home."
+    replay: house
   - "We need our first family car, around £15,000, and don't know where to start."
   - "I need padel shoes for wide feet."

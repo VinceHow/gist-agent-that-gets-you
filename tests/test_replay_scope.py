@@ -30,3 +30,13 @@ def test_go_on_a_new_goal_never_plays_someone_elses_recording(tmp_path, monkeypa
             import time; time.sleep(0.05)
         r = c.post(f"/api/session/{s['id']}/go", json={"mode": "replay"})
         assert r.status_code == 200 and not calls
+
+
+def test_only_the_example_with_a_recording_replays(tmp_path, monkeypatch):
+    monkeypatch.setattr(events, "RUNS", tmp_path / "runs")
+    from app.server import app, examples
+    with TestClient(app) as c:
+        first, *others = examples()
+        assert c.post("/api/session", json={"goal": first, "mode": "replay"}).json()["planning"] is False
+        for g in others:   # no recording of their own: never handed a written pack, always planned
+            assert c.post("/api/session", json={"goal": g, "mode": "replay"}).json()["planning"] is True
