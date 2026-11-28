@@ -98,3 +98,18 @@ def test_explicit_pack_and_replay_keep_the_written_pack(client):  # noqa: F811
 def test_examples(client):  # noqa: F811
     ex = client.get("/api/examples").json()
     assert len(ex) == 3 and all(isinstance(g, str) and g for g in ex)
+
+
+def test_planner_fallback_is_marked_not_planned(client, planner, monkeypatch):  # noqa: F811
+    import sys
+    orig = sys.modules["app.core.planner"].plan_journey
+
+    async def fallback(goal, scout, budget):
+        p = await orig(goal, scout, budget)
+        p.planned = False
+        return p
+    monkeypatch.setattr(sys.modules["app.core.planner"], "plan_journey", fallback)
+    s = client.post("/api/session", json={"goal": "anything at all"}).json()
+    _survey(client, s["id"])
+    plan = next(e for e in events.read_events(s["scout_run"]) if e["type"] == "plan.ready")["data"]
+    assert plan["planned"] is False and plan["title"] == "A plan for you"
