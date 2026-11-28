@@ -1,8 +1,6 @@
 """HTTP API: packs, sessions (invitations, playback, go), runs (SSE stream, replies, replay)."""
 from __future__ import annotations
 import asyncio, json, os, shutil
-from collections import OrderedDict
-from urllib.parse import urlsplit
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -10,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import sessions
+from app import sessions, shots
 from app.core import events
 from app.core.packs import list_packs, load_pack
 
@@ -92,7 +90,9 @@ def index():
 def health():
     return {"claude_cli": shutil.which("claude") is not None,
             "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
-            "packs": list_packs()}
+            "packs": list_packs(),
+            "recordings": len(list(sessions.RECORDED.glob("*.jsonl"))),
+            "recorded_shots": len(list(shots.DISK.glob("*.png"))) if shots.DISK.is_dir() else 0}
 
 
 @app.get("/api/packs")
@@ -208,53 +208,11 @@ async def replay():
     return {"run": run}
 
 
-# ---------- agent screenshots, fetched server-side so the key never reaches the browser ----------
-SHOT_HOSTS = {"agp.eu.hcompany.ai", "agp.hcompany.ai"}
-SHOT_CACHE: "OrderedDict[str, tuple[bytes, str]]" = OrderedDict()
-SHOT_CACHE_MAX = 300
-SHOT_MAX_BYTES = 10_000_000
-
-
-def _shot_allowed(u: str) -> bool:
-    try:
-        p = urlsplit(u)
-    except ValueError:
-        return False
-    return (p.scheme == "https" and p.hostname in SHOT_HOSTS and p.port is None and not p.username
-            and not p.password and u.startswith(f"https://{p.hostname}/") and ".." not in p.path)
-
-
-async def _fetch_shot(u: str) -> tuple[bytes, str]:
-    import httpx
-    headers = {}
-    key = os.environ.get("HAI_API_KEY")
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    # httpx drops Authorization if a redirect leaves the host
-    async with httpx.AsyncClient(timeout=15, follow_redirects=True) as c:
-        r = await c.get(u, headers=headers)
-    if r.status_code != 200 or len(r.content) > SHOT_MAX_BYTES:
-        raise HTTPException(502, f"screenshot unavailable ({r.status_code})")
-    ctype = r.headers.get("content-type", "image/png").split(";")[0]
-    return r.content, ctype if ctype.startswith("image/") else "image/png"
-
 
 @app.get("/api/shot")
 async def shot(u: str = ""):
-    if not _shot_allowed(u):
+    if not shots.allowed(u):
         raise HTTPException(400, "only agent screenshot URLs")
-    hit = SHOT_CACHE.get(u)
-    if hit:
-        SHOT_CACHE.move_to_end(u)
-    else:
-        try:
-            hit = await _fetch_shot(u)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, f"screenshot unavailable ({type(exc).__name__})")
-        SHOT_CACHE[u] = hit
-        while len(SHOT_CACHE) > SHOT_CACHE_MAX:
-            SHOT_CACHE.popitem(last=False)
-    body, ctype = hit
-    return Response(body, media_type=ctype, headers={"Cache-Control": "private, max-age=86400, immutable"})
+    body, ctype, real = await shots.get(u)
+    cache = "private, max-age=86400, immutable" if real else "no-store"
+    return Response(body, media_type=ctype, headers={"Cache-Control": cache, "X-Gist-Shot": "real" if real else "placeholder"})
