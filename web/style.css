@@ -397,3 +397,12 @@ a.src:hover { color: var(--accent); }
 .ev-chip { font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; color: var(--ink-2); text-decoration: none; background: var(--bg); }
 a.ev-chip:hover { border-color: var(--accent); color: var(--accent); }
 .ev-label { font-size: 12px; color: var(--muted); }
+
+/* ---- data hooks added for screenshots, proposal, scoreboard (functional sizing only; restyle freely) ---- */
+.tile-shot img { display: block; width: 100%; max-height: 140px; object-fit: cover; object-position: top; border-radius: 6px; margin: 6px 0; }
+.ev-thumb { width: 22px; height: 16px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
+.tag-indicative { font-size: 11px; padding: 1px 6px; border: 1px dashed currentColor; border-radius: 8px; opacity: .7; margin-left: 4px; }
+.serves { display: inline-block; font-size: 12px; opacity: .7; margin-left: 6px; }
+.by-priority table, .scoreboard table { border-collapse: collapse; width: 100%; }
+.by-priority th, .by-priority td, .scoreboard th, .scoreboard td { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(0,0,0,.08); }
+.ruled-out, .by-priority, .scoreboard { margin-top: 24px; }

@@ -25,10 +25,10 @@ export function createMock(qs) {
   const plan = [
     { source: 'safety', lens: 'Safety', name: 'Euro NCAP ratings', url: 'https://www.euroncap.com/', stage: 'research' },
     { source: 'costs', lens: 'Running costs', name: 'Fuel economy and tax bands (gov.uk)', url: 'https://www.gov.uk/', stage: 'research' },
-    { source: 'reliability', lens: 'Reliability', name: 'Owner reliability surveys', url: 'https://www.whatcar.com/', stage: 'research' },
+    { source: 'reliability', lens: 'Reliability', name: 'Owner reliability surveys', url: 'https://www.whatcar.com/', stage: 'research', indicative: true },
     { source: 'reviews', lens: 'Reviews', name: 'Independent road tests', url: 'https://www.autoexpress.co.uk/', stage: 'research' },
     { source: 'listings', lens: 'Cars for sale', name: 'AutoTrader', url: 'https://www.autotrader.co.uk/', stage: 'listing' },
-    { source: 'dealers', lens: 'Dealers', name: 'Dealer reviews', url: 'https://www.google.com/maps', stage: 'listing' },
+    { source: 'dealers', lens: 'Dealers', name: 'Dealer reviews', url: 'https://www.google.com/maps', stage: 'listing', indicative: true },
     { source: 'check', lens: 'Test drive', name: 'The listing page', url: '{listing_url}', stage: 'check' },
   ];
   const steps = {
@@ -40,6 +40,18 @@ export function createMock(qs) {
     dealers: ['Looking up the three dealers', 'Reading recent reviews', 'Scoring after-sales comments'],
     check: ['Opened the listing', 'Confirmed mileage and MOT history', 'Drafted a test drive request (not sent)'],
   };
+
+  // Fake agent screenshots as inline SVG, so ?mock=1 needs no backend.
+  const shot = (title, line, hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="hsl(${hue},40%,94%)"/>` +
+    `<rect width="640" height="48" fill="hsl(${hue},45%,40%)"/><text x="20" y="31" font-family="sans-serif" font-size="20" fill="#fff">${title}</text>` +
+    `<rect x="20" y="80" width="380" height="18" rx="4" fill="hsl(${hue},20%,80%)"/><rect x="20" y="112" width="520" height="12" rx="4" fill="hsl(${hue},15%,85%)"/>` +
+    `<rect x="20" y="136" width="460" height="12" rx="4" fill="hsl(${hue},15%,85%)"/><rect x="20" y="180" width="180" height="120" rx="6" fill="hsl(${hue},25%,82%)"/>` +
+    `<rect x="220" y="180" width="180" height="120" rx="6" fill="hsl(${hue},25%,82%)"/><rect x="420" y="180" width="180" height="120" rx="6" fill="hsl(${hue},25%,82%)"/>` +
+    `<text x="20" y="350" font-family="sans-serif" font-size="18" fill="#333">${line.replace(/[<&]/g, '')}</text></svg>`);
+  const hues = { safety: 210, costs: 140, reliability: 30, reviews: 280, listings: 0, dealers: 180, check: 60 };
+  const candOf = { dealers: 'Harrogate' };
+  const sh = (src, i) => shot(plan.find((p) => p.source === src)?.name || src, steps[src][i] || '', hues[src] ?? 200);
 
   async function runScript(runId, emit, recorded) {
     const t = () => Date.now() / 1000;
@@ -57,38 +69,54 @@ export function createMock(qs) {
       const srcs = plan.filter((p) => p.stage === stage);
       await Promise.all(srcs.map(async (p, k) => {
         await sleep(T(250 * k));
-        e('agent.started', { source: p.source, view_url: 'https://example.com/live/' + p.source });
+        e('agent.started', { source: p.source, view_url: 'https://example.com/live/' + p.source, lens: p.lens, name: p.name,
+          ...(p.indicative ? { indicative: true } : {}), ...(candOf[p.source] ? { candidate: candOf[p.source] } : {}) });
         const ss = steps[p.source];
         for (let j = 0; j < ss.length; j++) {
           await sleep(T(900 + Math.random() * 900));
-          e('agent.step', { source: p.source, text: ss[j] }); total++;
+          e('agent.step', { source: p.source, text: ss[j], shot: sh(p.source, j) }); total++;
         }
         if (p.source === 'reliability') { e('agent.error', { source: p.source, error: 'Site asked for a login; skipped' }); return; }
-        e('agent.answer', { source: p.source, data: { findings: [{}, {}, {}] } });
+        const fshots = [sh(p.source, ss.length - 1)];
+        e('agent.answer', { source: p.source, data: { findings: [{ shots: fshots }, { shots: fshots }, { shots: fshots }] } });
       }));
     }
     await sleep(T(900));
     e('synthesis', {
       top: [
         { title: '2021 Skoda Octavia Estate SE L', price: 17495, area: 'Harrogate', url: 'https://example.com/1', facts: { mileage: '31,200', gearbox: 'Automatic', boot_litres: 640, owners: 1 },
-          reasons: ['Biggest boot in budget, room for two prams', 'Five-star safety, top of your list', 'Dealer 25 min from Leeds with strong reviews'],
-          evidence: [{ lens: 'Safety', fact: 'Five stars, 92% adult occupant', source: 'Euro NCAP', url: 'https://www.euroncap.com/' }, { lens: 'Reviews', fact: '640 litre boot', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/' }, { lens: 'Dealers', fact: '4.8 stars from 210 reviews', source: 'Google Maps', url: 'https://www.google.com/maps' }], },
+          reasons: [
+            { text: 'Biggest boot in budget, room for two prams', brief_line: 'Boot space', evidence: [{ lens: 'Reviews', fact: '640 litre boot', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/', shot: sh('reviews', 1) }] },
+            { text: 'Five-star safety, top of your list', brief_line: 'Safety rating', evidence: [{ lens: 'Safety', fact: 'Five stars, 92% adult occupant', source: 'Euro NCAP', url: 'https://www.euroncap.com/', shot: sh('safety', 2) }] },
+            { text: 'Dealer 25 min from Leeds with strong reviews', brief_line: 'No: Private seller', evidence: [{ lens: 'Dealers', fact: '4.8 stars from 210 reviews', source: 'Google Maps', url: 'https://www.google.com/maps', shot: sh('dealers', 1) }, { lens: 'Cars for sale', fact: 'Sold by a franchised dealer', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/', shot: sh('listings', 3) }] },
+          ], },
         { title: '2020 Toyota Corolla Touring Sports Hybrid', price: 16950, area: 'Wakefield', url: 'https://example.com/2', facts: { mileage: '42,800', gearbox: 'Automatic', mpg: 58 },
-          reasons: ['Lowest running costs on long trips', 'Most reliable model we found', 'Under budget by £1,050'],
-          evidence: [{ lens: 'Running costs', fact: '58 mpg, £180 a year tax', source: 'gov.uk', url: 'https://www.gov.uk/' }, { lens: 'Reviews', fact: 'Top of owner satisfaction', source: 'What Car?', url: 'https://www.whatcar.com/' }] },
+          reasons: [
+            { text: 'Lowest running costs on long trips', brief_line: 'Running costs', evidence: [{ lens: 'Running costs', fact: '58 mpg, £180 a year tax', source: 'gov.uk', url: 'https://www.gov.uk/', shot: sh('costs', 2) }] },
+            { text: 'Most reliable model we found', brief_line: 'Reliability', evidence: [{ lens: 'Reliability', fact: 'Top of owner satisfaction', source: 'What Car?', url: 'https://www.whatcar.com/', shot: sh('reliability', 1) }] },
+            { text: 'Under budget by £1,050', brief_line: 'Budget: £18,000', evidence: [{ lens: 'Cars for sale', fact: 'Listed at £16,950', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' }] },
+          ] },
         { title: '2019 Volkswagen Golf Estate Life', price: 15800, area: 'Bradford', url: 'https://example.com/3', facts: { mileage: '55,100', gearbox: 'Automatic', owners: 2 },
           reasons: ['Full service history, as you asked', 'Quiet on the motorway per two reviews'],
           evidence: [{ lens: 'Cars for sale', fact: 'Full dealer history listed', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' }, { lens: 'Reviews', fact: 'Quiet cabin at 70 mph', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/' }, { lens: 'Safety', fact: 'Five stars (2019)', source: 'Euro NCAP', url: 'https://www.euroncap.com/' }] },
       ],
       areas: [
-        { name: 'Harrogate', summary: 'Two strong dealers, fewest listings', score: 8.4 },
-        { name: 'Wakefield', summary: 'Most choice, mixed dealer reviews', score: 7.6 },
-        { name: 'Bradford', summary: 'Cheapest, longer to reach', score: 6.9 },
+        { name: 'Harrogate', summary: 'Two strong dealers, fewest listings', score: 8.4, by_priority: { 'Safety rating': 9, 'Boot space': 8, 'Running costs': 7 } },
+        { name: 'Wakefield', summary: 'Most choice, mixed dealer reviews', score: 7.6, by_priority: { 'Safety rating': 8, 'Boot space': 7, 'Running costs': 8 } },
+        { name: 'Bradford', summary: 'Cheapest, longer to reach', score: 6.9, by_priority: { 'Safety rating': 7, 'Boot space': 6 } },
+      ],
+      ruled_out: [
+        { title: '2018 Ford S-Max Titanium', why: '£21,400 is over your limit of £18,000', brief_line: 'Budget: no more than £18,000' },
+        { title: '2019 Kia Ceed Sportswagon', why: 'Hard no: Manual gearbox', brief_line: 'No: Manual gearbox' },
       ],
       note: 'Three test drive requests are drafted and waiting for you. Nothing has been sent.',
     });
     await sleep(T(300));
-    e('run.done', { stats: { agents: plan.length, sites: 9, steps: total, seconds: 412 } });
+    e('run.done', { stats: { agents: plan.length, sites: 9, steps: total, seconds: 412 },
+      scoreboard: {
+        gist: { questions_asked: 8, constraints_followed: 6, sites: 9, agents: plan.length, steps: total, minutes: 6.9, over_limit_picks: 0 },
+        baseline: { questions_asked: 0, constraints_followed: 2, sites: 1, agents: 1, steps: 14, minutes: 2.1, over_limit_picks: 2 },
+      } });
   }
 
 
