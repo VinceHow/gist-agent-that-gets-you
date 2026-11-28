@@ -296,3 +296,98 @@ def test_ordinary_question_is_a_check_in_not_the_send_card(client, me, monkeypat
     ready = _wait(client, run, "act.ready", "book-1")[0]
     assert a.run.answer == "The first" and ready["data"]["button"] == "Send" and "fields" in ready["data"]
     client.post(f"/api/run/{run}/act/book-1/decline")
+
+
+class _SigninRun:
+    """A scripted calendar agent: types the email, waits on the phone, then reads the week."""
+    def __init__(self, hang=False):
+        self.hang, self.replies = hang, []
+
+    async def events(self):
+        yield {"kind": "step", "text": "Typing into Email or phone"}
+        yield {"kind": "step", "text": "Clicking Try another way"}
+        yield {"kind": "step", "text": "Waiting for you to tap Yes on your phone"}
+        yield {"kind": "ask", "question": "Please tap Yes on your phone", "options": []}
+        if self.hang:
+            await asyncio.sleep(60)
+        yield {"kind": "answer", "data": {"signed_in": True, "busy": [
+            {"start": "2026-12-01T17:00:00Z", "end": "2026-12-01T20:00:00Z"}]}}
+
+    async def reply(self, text):
+        self.replies.append(text)
+
+    async def cancel(self):
+        pass
+
+
+def test_calendar_signin_asks_for_the_phone_tap_once(monkeypatch):
+    from app import calendar
+    from app.core import holo
+    seen, run = {}, _SigninRun()
+
+    async def fake_start(source_id, agent, task, schema, **kw):
+        seen.update(agent=agent, task=task, **kw)
+        return run
+    monkeypatch.setattr(holo, "start", fake_start)
+    monkeypatch.setenv("GIST_CALENDAR", "signin")
+    monkeypatch.setenv("GIST_GOOGLE_EMAIL", "zed.sentinel@example.invalid")
+    steps = []
+    slots = asyncio.run(calendar.free_slots(load_pack("house").act["slot_rules"],
+                                            datetime(2026, 11, 30, 9, 0, tzinfo=calendar.TZ),
+                                            on_step=lambda t, n: steps.append((t, n))))
+    assert calendar.LAST_SOURCE == "signin" and len(slots) == 3
+    assert not any(s["start"].startswith("2026-12-01T17") for s in slots)   # the busy evening is skipped
+    assert [n for _, n in steps].count(True) == 1                             # one "tap Yes" prompt
+    assert seen["agent"] == "h/web-surfer-pro" and seen["overrides"] == {}     # fresh browser, no saved profile
+    assert seen["start_url"].startswith("https://accounts.google.com/") and "calendar.google.com" in seen["start_url"]
+    t = seen["task"]
+    assert "zed.sentinel@example.invalid" in t and "Never type a password" in t and "Try another way" in t
+    assert "READ ONLY" in t and "delete" in seen["pack"].guardrails
+    assert run.replies and "tap Yes" in run.replies[0]
+
+
+def test_calendar_signin_times_out_to_saved_times(monkeypatch):
+    from app import calendar
+    from app.core import holo
+
+    async def fake_start(*a, **kw):
+        return _SigninRun(hang=True)
+    monkeypatch.setattr(holo, "start", fake_start)
+    monkeypatch.setattr(calendar, "SIGNIN_WAIT", 0.05)
+    monkeypatch.setenv("GIST_CALENDAR", "signin")
+    monkeypatch.setenv("GIST_GOOGLE_EMAIL", "zed.sentinel@example.invalid")
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00; Thu 3 Dec 18:30; Sat 5 Dec 11:00")
+    slots = asyncio.run(calendar.free_slots(load_pack("house").act["slot_rules"],
+                                            datetime(2026, 11, 28, 12, 0, tzinfo=calendar.TZ)))
+    assert calendar.LAST_SOURCE == "fallback" and len(slots) == 3
+    assert calendar.LAST_NOTE == "Calendar sign-in timed out; using your saved free times"
+
+
+def test_calendar_signin_without_email_falls_back(monkeypatch):
+    from app import calendar
+    monkeypatch.setenv("GIST_CALENDAR", "signin")
+    monkeypatch.delenv("GIST_GOOGLE_EMAIL", raising=False)
+    monkeypatch.setenv("GIST_FALLBACK_SLOTS", "Tue 1 Dec 18:00")
+    asyncio.run(calendar.free_slots(load_pack("house").act["slot_rules"],
+                                    datetime(2026, 11, 28, 12, 0, tzinfo=calendar.TZ)))
+    assert calendar.LAST_SOURCE == "fallback" and "saved free times" in calendar.LAST_NOTE
+
+
+def test_calendar_needs_you_event_and_email_scrubbed(client, me, monkeypatch):  # noqa: F811
+    from app.core import holo
+
+    async def fake_start(*a, **kw):
+        return _SigninRun()
+    monkeypatch.setattr(holo, "start", fake_start)
+    monkeypatch.setenv("GIST_CALENDAR", "signin")
+    monkeypatch.setenv("GIST_GOOGLE_EMAIL", "zed.sentinel@example.invalid")
+    run = _run_with_picks(1)
+    client.post(f"/api/run/{run}/act/calendar/approve")
+    nu = _wait(client, run, "calendar.needs_you")[0]
+    assert nu["data"] == {"id": "calendar", "message": "Tap Yes on your phone to let Holo read your calendar"}
+    _wait(client, run, "calendar.slots")
+    evs = client.get(f"/api/run/{run}").json()["events"]
+    assert sum(e["type"] == "calendar.needs_you" for e in evs) == 1
+    assert any(e["type"] == "agent.step" and e["data"]["source"] == "calendar" for e in evs)
+    events.log_event(run, "agent.step", {"source": "calendar", "text": "typed zed.sentinel@example.invalid"})
+    assert "zed.sentinel@example.invalid" not in (events.RUNS / f"{run}.jsonl").read_text()

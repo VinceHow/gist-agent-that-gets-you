@@ -1,6 +1,9 @@
 """Free time slots from the user's own calendar, behind one interface: `await free_slots(rules)`.
 
-Sources, picked by GIST_CALENDAR (profile | holotab | fallback | ical | fake; default profile, fake under GIST_FAKE):
+Sources, picked by GIST_CALENDAR (signin | profile | holotab | fallback | ical | fake; default signin, fake under
+GIST_FAKE):
+- signin: a Holo agent in a fresh cloud browser signs in with the user's email (GIST_GOOGLE_EMAIL), never a password,
+  choosing the "tap Yes on your phone" prompt; the person taps Yes (calendar.needs_you), then it reads. Read only.
 - profile: a Holo agent in a cloud browser that loads the account's default browser profile, already signed in to
   the calendar (one-off login: scripts/holo_login.sh). Read only.
 - holotab: the same agent task, run by Holo inside the user's own browser (HoloTab extension).
@@ -17,6 +20,11 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/London")
 AGENT_WAIT = float(os.environ.get("GIST_CALENDAR_WAIT", "120"))
+SIGNIN_WAIT = float(os.environ.get("GIST_SIGNIN_WAIT", "150"))
+SIGNIN_URL = ("https://accounts.google.com/ServiceLogin?service=cl&continue="
+              "https%3A%2F%2Fcalendar.google.com%2Fcalendar%2Fr%2Fweek")
+NEEDS_YOU = "Tap Yes on your phone to let Holo read your calendar"
+PHONE_HINT = re.compile(r"phone|tap yes|2-step|verify it|check your", re.I)
 LAST_SOURCE = ""      # which source answered last: profile | holotab | fallback | ical | fake | rules-only
 LAST_NOTE = ""        # why an earlier source was skipped, in plain words (e.g. "calendar not signed in")
 READ_ONLY_STOPS = ["create event", "save", "delete", "new event", "edit event", "rsvp", "accept", "decline"]
@@ -34,6 +42,16 @@ AGENT_SCHEMA = {"type": "object", "properties": {"busy": {"type": "array", "item
     "signed_in": {"type": "boolean"}}, "required": ["busy", "signed_in"]}
 
 
+SIGNIN_TASK = (
+    "You are on Google's sign-in page for the person's own calendar. Sign in WITHOUT a password: if an account "
+    "chooser shows {email}, pick it; otherwise type the email {email} and press Next. Never type a password or a "
+    "code, never create an account. If asked for a passkey or a password, choose \"Try another way\", then "
+    "\"Tap Yes on your phone or tablet\". Then wait: check the page every 5 seconds until the calendar week view "
+    "shows (the person taps Yes on their phone), for up to {wait} seconds. If it never shows, answer signed_in "
+    "false. Once the calendar shows: "
+)
+
+
 class NotSignedIn(RuntimeError):
     pass
 
@@ -44,7 +62,7 @@ def _source() -> str:
         return "profile"
     if s:
         return s
-    return "fake" if os.environ.get("GIST_FAKE") == "1" else "profile"
+    return "fake" if os.environ.get("GIST_FAKE") == "1" else "signin"
 
 
 def _aware(v) -> datetime:
@@ -83,11 +101,20 @@ def parse_ical(raw: bytes, start: datetime, end: datetime) -> list[tuple[datetim
     return out
 
 
-async def busy_from_agent(start: datetime, days: int, mode: str = "profile") -> list[tuple[datetime, datetime]]:
+async def busy_from_agent(start: datetime, days: int, mode: str = "profile", on_step=None) -> list[tuple[datetime, datetime]]:
+    """Busy blocks read by an agent. `on_step(text, needs_you)` hears its progress; needs_you is True once, when it
+    waits on the person's phone."""
     from app.core import holo
     W = "agent.environments[kind=web]"
+    start_url, prefix, wait = "https://calendar.google.com/calendar/r/week", "", AGENT_WAIT
     if mode == "holotab":
         agent, overrides = os.environ.get("GIST_CALENDAR_AGENT", "h/holotab"), {}
+    elif mode == "signin":   # a fresh browser: no saved profile
+        email = os.environ.get("GIST_GOOGLE_EMAIL", "").strip()
+        if not email:
+            raise RuntimeError("no sign-in email set")
+        agent, overrides, start_url, wait = "h/web-surfer-pro", {}, SIGNIN_URL, SIGNIN_WAIT
+        prefix = SIGNIN_TASK.format(email=email, wait=int(wait))
     else:
         agent = os.environ.get("GIST_CALENDAR_AGENT", "h/web-surfer-pro")
         prof = os.environ.get("GIST_CALENDAR_PROFILE", "default")
@@ -95,9 +122,20 @@ async def busy_from_agent(start: datetime, days: int, mode: str = "profile") -> 
                      else {f"{W}.browser_profile_id": prof})
         overrides[f"{W}.persist_browser_profile"] = False   # read only: never write the profile back
     guard = SimpleNamespace(guardrails=READ_ONLY_STOPS)
-    task = AGENT_TASK.format(days=days, start=start.strftime("%A %d %B %Y"))
-    run = await holo.start("calendar", agent, task, AGENT_SCHEMA, max_seconds=int(AGENT_WAIT),
-                           start_url="https://calendar.google.com/calendar/r/week", pack=guard, overrides=overrides)
+    task = prefix + AGENT_TASK.format(days=days, start=start.strftime("%A %d %B %Y"))
+    run = await holo.start("calendar", agent, task, AGENT_SCHEMA, max_seconds=int(wait),
+                           start_url=start_url, pack=guard, overrides=overrides)
+    told = False
+
+    def tell(text: str, phone: bool = False):
+        nonlocal told
+        needs = (phone or bool(PHONE_HINT.search(text or ""))) and mode == "signin" and not told
+        told = told or needs
+        if on_step:
+            try:
+                on_step(text, needs)
+            except Exception:
+                pass
 
     async def answer():
         async for ev in run.events():
@@ -105,11 +143,15 @@ async def busy_from_agent(start: datetime, days: int, mode: str = "profile") -> 
                 return ev["data"]
             if ev["kind"] == "error":
                 raise RuntimeError(ev.get("error", "agent error"))
-            if ev["kind"] == "ask":  # it shouldn't need anything from the person; keep it moving
-                await run.reply("Just read the calendar; don't change anything.")
+            if ev["kind"] == "step":
+                tell(ev.get("text", ""))
+            if ev["kind"] == "ask":  # nothing to answer: the person acts on their phone; keep it checking
+                tell(ev.get("question", ""), phone=True)
+                await run.reply("The person will tap Yes on their phone. Keep checking the page every 5 seconds "
+                                "until the calendar shows; don't change anything.")
         raise RuntimeError("no answer")
     try:
-        data = await asyncio.wait_for(answer(), AGENT_WAIT + 30)
+        data = await asyncio.wait_for(answer(), wait + min(30.0, wait))
     finally:
         await run.cancel()
     if (data or {}).get("signed_in") is False:
@@ -180,7 +222,7 @@ def fallback_slots(text: str, rules: dict, now: datetime) -> list[dict]:
     return out[: int(rules.get("count", 3))]
 
 
-async def free_slots(rules: dict, now: datetime | None = None) -> list[dict]:
+async def free_slots(rules: dict, now: datetime | None = None, on_step=None) -> list[dict]:
     """Next free slots that fit the rules: the calendar agent, else the fallback slots, else iCal, else the rules."""
     global LAST_SOURCE, LAST_NOTE
     now = (now or datetime.now(TZ)).astimezone(TZ)
@@ -190,15 +232,19 @@ async def free_slots(rules: dict, now: datetime | None = None) -> list[dict]:
     if src == "fake":
         LAST_SOURCE = "fake"
         return slots_from(rules, [], now)
-    if src in ("profile", "holotab"):
+    if src in ("signin", "profile", "holotab"):
         try:
-            busy = await busy_from_agent(now, days, src)
+            busy = await busy_from_agent(now, days, src, on_step)
             LAST_SOURCE = src
             return slots_from(rules, busy, now)
         except NotSignedIn:
-            LAST_NOTE = "calendar not signed in"
+            LAST_NOTE = ("Calendar sign-in didn't finish; using your saved free times" if src == "signin"
+                         else "calendar not signed in")
+        except asyncio.TimeoutError:
+            LAST_NOTE = ("Calendar sign-in timed out; using your saved free times" if src == "signin"
+                         else "couldn't read the calendar in time")
         except Exception:
-            LAST_NOTE = "couldn't read the calendar in time"  # never surface the error text
+            LAST_NOTE = "couldn't read the calendar; using your saved free times"  # never surface the error text
     fixed = fallback_slots(os.environ.get("GIST_FALLBACK_SLOTS", ""), rules, now)
     if fixed and src != "ical":
         LAST_SOURCE = "fallback"

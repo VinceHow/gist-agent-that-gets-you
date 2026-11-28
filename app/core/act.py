@@ -205,7 +205,14 @@ async def _slots(st: ActState) -> list[dict]:
 async def _calendar(run_id: str, st: ActState, a: Action) -> None:
     from app import calendar
     st.slots = []
-    slots = await _slots(st)
+
+    def on_step(text: str, needs_you: bool) -> None:
+        if text:
+            log_event(run_id, "agent.step", {"source": a.id, "text": text})
+        if needs_you:
+            log_event(run_id, "calendar.needs_you", {"id": a.id, "message": calendar.NEEDS_YOU})
+    st.slots = await calendar.free_slots(st.pack.act.get("slot_rules") or {}, on_step=on_step)
+    slots = st.slots
     log_event(run_id, "calendar.slots", {"slots": slots, "source": calendar.LAST_SOURCE, "note": calendar.LAST_NOTE})
     a.status = "done"
     log_event(run_id, "act.done", {"id": a.id})

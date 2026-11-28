@@ -30,10 +30,11 @@ open -e .env.local                 # paste the key after HAI_API_KEY=, save, clo
 In the same `.env.local`, fill in `GIST_CONTACT_NAME`, `GIST_CONTACT_EMAIL` and `GIST_CONTACT_PHONE`. They go only
 into forms you approve, and they are hidden in every log.
 
-Let Holo see your Google Calendar once (it only ever reads it):
-```bash
-bash scripts/holo_login.sh         # open the link it prints, sign in to Google yourself, wait for "Logged in"
-```
+Holo reads your Google Calendar on the day (it only ever reads it). Put your Google email in `GIST_GOOGLE_EMAIL`
+and keep your phone at hand: when you approve "Check your calendar", Holo opens a fresh browser, enters that email
+(never a password) and asks Google for the phone prompt. The card then says **"Tap Yes on your phone"**; tap Yes,
+and it reads your week. If nothing happens within about 2½ minutes, it uses your saved free times instead.
+Make sure your Google account offers "Tap Yes on your phone" (Google Account > Security > 2-Step Verification).
 Set `GIST_FALLBACK_SLOTS` to three times you're free, used if the calendar can't be read on the day:
 `GIST_FALLBACK_SLOTS=Tue 1 Dec 18:00; Thu 3 Dec 18:30; Sat 5 Dec 11:00`. Check each date's weekday: the date wins.
 

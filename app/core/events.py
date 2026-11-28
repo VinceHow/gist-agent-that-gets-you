@@ -12,7 +12,7 @@ def scrub(s: str) -> str:
         v = os.environ.get(name)
         if v and len(v) > 6:
             s = s.replace(v, "[redacted]")
-    for name in ("GIST_CONTACT_NAME", "GIST_CONTACT_EMAIL", "GIST_CONTACT_PHONE"):  # personal details
+    for name in ("GIST_CONTACT_NAME", "GIST_CONTACT_EMAIL", "GIST_CONTACT_PHONE", "GIST_GOOGLE_EMAIL"):  # personal details
         v = (os.environ.get(name) or "").strip()
         if len(v) > 3:
             s = s.replace(v, "[you]")
