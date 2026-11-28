@@ -1,0 +1,198 @@
+[
+ {
+  "source": "schools-Prestwich",
+  "lens": "Schools",
+  "site": "Ofsted reports",
+  "url": "https://reports.ofsted.gov.uk/",
+  "stage": "area",
+  "candidate": "Prestwich",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-d18095d4-e3f0-4db8-acc3-456693c41bcb.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-3a3fe674-527d-4bd5-a089-b3113a9b291f.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-d351f912-c2d4-4dcb-a177-a2a6f8223517.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": "https://reports.ofsted.gov.uk/search?q=&location=Prestwich&lat=&lon=&radius=&level_1_types=1&latest_report_date_start=&latest_report_date_end=&rating%5B%5D=1&status%5B%5D=1",
+     "facts": null,
+     "score": null,
+     "subject": "Best Ofsted-rated state primary schools in Prestwich, Manchester",
+     "summary": "1. Yesoiday Hatorah Girls Academy - Outstanding - 18 April 2024 (Sedgley Park Road, Prestwich, M25 0JW)  2. St Philip's RC Primary School - Outstanding - 13 November 2023 (Cavendish Road, Salford, M7 4WP, 0.89 miles from Prestwich)",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-d18095d4-e3f0-4db8-acc3-456693c41bcb.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-3a3fe674-527d-4bd5-a089-b3113a9b291f.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/f422cdb0-d5c5-4fad-8769-37c42880461c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/f422cdb0-d5c5-4fad-8769-37c42880461c/screenshot-d351f912-c2d4-4dcb-a177-a2a6f8223517.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "schools-Sale",
+  "lens": "Schools",
+  "site": "Ofsted reports",
+  "url": "https://reports.ofsted.gov.uk/",
+  "stage": "area",
+  "candidate": "Sale",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-b3195003-6b49-46a4-beeb-3d623162c6ee.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-32a5468e-f16f-46cc-81fc-544396f917f7.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-d7f12dbc-9bda-43c0-b561-0b7fac821415.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": 1.0,
+     "subject": "Best Ofsted-rated primary schools in Sale, Manchester",
+     "summary": "Two state primary schools in Sale with the best Ofsted ratings:\n1. Park Road Sale Primary School - Outstanding - 03 May 2024\n2. Springfield Primary School - Strong standard - 24 February 2026",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-b3195003-6b49-46a4-beeb-3d623162c6ee.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-32a5468e-f16f-46cc-81fc-544396f917f7.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/ff3db636-477a-4862-8ef0-1d1a56d4c58d/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/ff3db636-477a-4862-8ef0-1d1a56d4c58d/screenshot-d7f12dbc-9bda-43c0-b561-0b7fac821415.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "commute",
+  "lens": "Commute",
+  "site": "Google Maps",
+  "url": "https://www.google.com/maps",
+  "stage": "area",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/cc624c43-d54d-48b7-86a6-9377e05484ac/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/cc624c43-d54d-48b7-86a6-9377e05484ac/screenshot-9fa03f49-2511-412c-8903-4b83c2c1ebec.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/cc624c43-d54d-48b7-86a6-9377e05484ac/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/cc624c43-d54d-48b7-86a6-9377e05484ac/screenshot-05dbfcbc-5e4c-4319-a216-baf6304e003b.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Missing destination",
+     "summary": "The task says to find journey times 'to (not given)' from Sale, Prestwich, and Reddish. The destination is not specified. What is the destination you want journey times to?",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/cc624c43-d54d-48b7-86a6-9377e05484ac/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/cc624c43-d54d-48b7-86a6-9377e05484ac/screenshot-9fa03f49-2511-412c-8903-4b83c2c1ebec.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/cc624c43-d54d-48b7-86a6-9377e05484ac/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/cc624c43-d54d-48b7-86a6-9377e05484ac/screenshot-05dbfcbc-5e4c-4319-a216-baf6304e003b.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "schools-Reddish",
+  "lens": "Schools",
+  "site": "Ofsted reports",
+  "url": "https://reports.ofsted.gov.uk/",
+  "stage": "area",
+  "candidate": "Reddish",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-5de1fe71-725b-4417-8161-dd5f98575e89.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-416baa75-f343-4e81-a6d6-8dddfc6d7911.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-70d38311-e964-457c-a981-94d5905c4086.png"
+  ],
+  "data": {
+   "note": "Found two state primary schools in Reddish, Manchester. St Elisabeth's Church of England Primary has the best rating (Strong standard, inspected 7 July 2026). Abingdon Primary School is the second (Expected standard, inspected 23 June 2026). St Joseph's Roman Catholic Primary School only had an academy conversion letter with no full inspection report.",
+   "findings": [
+    {
+     "url": "https://reports.ofsted.gov.uk/provider/21/147516",
+     "facts": {
+      "name": "St Elisabeth's Church of England Primary",
+      "rating": "Strong standard",
+      "address": "St. Elisabeths Way, Reddish, Stockport, Cheshire, SK5 6BL",
+      "category": "Primary",
+      "inspection_date": "7 July 2026"
+     },
+     "score": null,
+     "subject": "St Elisabeth's Church of England Primary School",
+     "summary": "Strong standard - 7 July 2026",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-5de1fe71-725b-4417-8161-dd5f98575e89.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-416baa75-f343-4e81-a6d6-8dddfc6d7911.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-70d38311-e964-457c-a981-94d5905c4086.png"
+     ]
+    },
+    {
+     "url": "https://reports.ofsted.gov.uk/provider/21/106074",
+     "facts": {
+      "name": "Abingdon Primary School",
+      "rating": "Expected standard",
+      "address": "Abingdon Road, Reddish, Stockport, Cheshire, SK5 7ET",
+      "category": "Primary",
+      "inspection_date": "23 June 2026"
+     },
+     "score": null,
+     "subject": "Abingdon Primary School",
+     "summary": "Expected standard - 23 June 2026",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-5de1fe71-725b-4417-8161-dd5f98575e89.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-416baa75-f343-4e81-a6d6-8dddfc6d7911.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/d3a8e615-60f8-4ed2-9e4f-1cb1f780ffd9/screenshot-70d38311-e964-457c-a981-94d5905c4086.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "listings",
+  "lens": "Homes for sale",
+  "site": "Rightmove",
+  "url": "https://www.rightmove.co.uk/",
+  "stage": "listing",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-3ddfe976-3544-45ef-8371-4b327a610552.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-9e74bb9a-80d6-475b-bc6b-e85f6bf03053.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-4fbba287-663d-4e08-a43d-c4a7df883204.png"
+  ],
+  "data": {
+   "note": "Found 3 properties in Sale, Greater Manchester (3 bed, under \u00a3400k, not on main road). Did not complete Prestwich or Reddish searches due to budget limits. All 3 properties meet criteria: 3 bedrooms, under \u00a3400k, garden, not on main road, freehold tenure. Russell Avenue and Coppice Avenue are near good schools which addresses the top priority of good primary schools. Russell Avenue is in a cul-de-sac (safest from main road), Coppice Avenue is chain free, and Alderley Road is well under budget at \u00a3260k.",
+   "findings": [
+    {
+     "url": "https://www.rightmove.co.uk/properties/93287079",
+     "facts": null,
+     "score": null,
+     "subject": "Alderley Road, Sale",
+     "summary": "\u00a3260,000 (Offers Over) - 3 bed, 1 bath end of terrace house. Freehold tenure. Private garden. Residential road, not on main road. Close to local schools and amenities. 975 sq ft. No onward chain.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-3ddfe976-3544-45ef-8371-4b327a610552.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-9e74bb9a-80d6-475b-bc6b-e85f6bf03053.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-4fbba287-663d-4e08-a43d-c4a7df883204.png"
+     ]
+    },
+    {
+     "url": "https://www.rightmove.co.uk/properties/93382602",
+     "facts": null,
+     "score": null,
+     "subject": "Coppice Avenue, Sale",
+     "summary": "\u00a3400,000 - 3 bed, 1 bath detached house. Freehold tenure. South East facing garden. Residential location, not on main road. Within catchment for excellent Trafford schools. Chain free. 874 sq ft.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-3ddfe976-3544-45ef-8371-4b327a610552.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-9e74bb9a-80d6-475b-bc6b-e85f6bf03053.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-4fbba287-663d-4e08-a43d-c4a7df883204.png"
+     ]
+    },
+    {
+     "url": "https://www.rightmove.co.uk/properties/95836656",
+     "facts": null,
+     "score": null,
+     "subject": "Russell Avenue, Sale",
+     "summary": "\u00a3400,000 - 3 bed, 1 bath semi-detached house. Freehold tenure. Generous enclosed rear garden. Desirable cul-de-sac location (not on main road). Two reception rooms and conservatory. Driveway parking and detached garage.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-3ddfe976-3544-45ef-8371-4b327a610552.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-9e74bb9a-80d6-475b-bc6b-e85f6bf03053.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/7ba4371c-3b19-4f20-a603-2443c7fae47b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/7ba4371c-3b19-4f20-a603-2443c7fae47b/screenshot-4fbba287-663d-4e08-a43d-c4a7df883204.png"
+     ]
+    }
+   ]
+  }
+ }
+]
