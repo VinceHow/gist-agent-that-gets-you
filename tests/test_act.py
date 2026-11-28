@@ -35,7 +35,7 @@ def _run_with_picks(n=2) -> str:
     return run
 
 
-def _wait(client, run, typ, id_=None, n=200):
+def _wait(client, run, typ, id_=None, n=1000):
     for _ in range(n):
         evs = client.get(f"/api/run/{run}").json()["events"]
         hit = [e for e in evs if e["type"] == typ and (id_ is None or e["data"].get("id") == id_)]

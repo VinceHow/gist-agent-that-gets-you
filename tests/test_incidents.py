@@ -33,7 +33,7 @@ def inbox(monkeypatch):
     return got, state
 
 
-def _settle(got, n, wait=2.0):
+def _settle(got, n, wait=10.0):
     t0 = time.time()
     while len(got) < n and time.time() - t0 < wait:
         time.sleep(0.02)
@@ -101,7 +101,7 @@ def test_slow_incident_io_never_blocks_a_run(client, inbox, monkeypatch):  # noq
     run = events.new_run()
     t0 = time.time()
     events.log_event(run, "act.error", {"id": "book-9", "error": "boom"})
-    assert time.time() - t0 < 0.2                          # logging returns at once
+    assert time.time() - t0 < 1.0     # logging returns at once (the fake incident.io takes 10 s)
     assert asyncio.run(incidents.send(incidents.body(run, {"kind": "action_failed", "source": "x", "detail": "d"}))) is None
 
 

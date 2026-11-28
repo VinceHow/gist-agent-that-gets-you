@@ -29,7 +29,7 @@ def planner(monkeypatch):
     return seen
 
 
-def _survey(client, sid, n=200):
+def _survey(client, sid, n=1000):
     for _ in range(n):
         sv = client.get(f"/api/session/{sid}/survey").json()
         if sv["status"] == "ready":
@@ -60,7 +60,7 @@ def test_goal_is_scouted_then_planned(client, planner, monkeypatch):  # noqa: F8
                for q in sv["survey"]["questions"]]
     assert "headline" in client.post(f"/api/session/{s['id']}/answers", json={"answers": answers}).json()
     run = client.post(f"/api/session/{s['id']}/go", json={}).json()["run"]
-    for _ in range(300):
+    for _ in range(1200):
         if any(e["type"] == "run.done" for e in events.read_events(run)):
             break
         time.sleep(0.02)

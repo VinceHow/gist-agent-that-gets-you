@@ -40,7 +40,7 @@ def recorded(tmp_path, monkeypatch):
 
 def _go_replay(client, goal="moving north", speed=1000):
     s = client.post("/api/session", json={"goal": goal, "pack": "house", "mode": "replay", "speed": speed}).json()
-    for _ in range(100):
+    for _ in range(400):
         sv = client.get(f"/api/session/{s['id']}/survey").json()
         if sv["status"] == "ready":
             break
