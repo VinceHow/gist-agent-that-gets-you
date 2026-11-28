@@ -27,6 +27,8 @@ class Session:
     survey_task: asyncio.Task | None = None
     planning: bool = False      # the agent is planning this journey (scout, then a generated pack)
     planned: bool = False       # the plan is ready and s.pack is the generated one
+    memory: list = field(default_factory=list)   # what we remembered about this person (app/memory.py)
+    brief: dict | None = None                    # the last brief shown, remembered on Go
 
 
 SESSIONS: dict[str, Session] = {}
@@ -158,11 +160,21 @@ async def run_scout(run_id: str, pack: Pack, goal: str) -> None:
         events.log_event(run_id, "scout.done", {"facts": [], "candidates": [], "ranges": {}})  # never leave it open
 
 
-async def make_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
+async def _with_memory(fn, *args, memory=None):
+    """Call fn with memory= when it takes it (the engine and planner add it); without, when it doesn't."""
+    if memory:
+        try:
+            return await fn(*args, memory=memory)
+        except TypeError:
+            pass
+    return await fn(*args)
+
+
+async def make_survey(pack: Pack, goal: str, scout: dict | None, memory: list | None = None) -> dict:
     e = _engine()
     if e and hasattr(e, "make_survey"):
         try:
-            sv = await e.make_survey(pack, goal, scout)
+            sv = await _with_memory(e.make_survey, pack, goal, scout, memory=memory)
             if sv and sv.get("questions"):
                 return sv
         except Exception:
@@ -195,7 +207,7 @@ async def survey_status(s: "Session") -> dict:
             return {"status": "pending"}
 
         async def build():
-            s.survey = await make_survey(s.pack, s.goal, scout)
+            s.survey = await make_survey(s.pack, s.goal, scout, s.memory)
         s.survey_task = asyncio.create_task(build())
         TASKS.add(s.survey_task)
         s.survey_task.add_done_callback(TASKS.discard)
@@ -417,13 +429,14 @@ def scout_pack(goal: str) -> Pack:
         ])
 
 
-async def plan_for(goal: str, scout: dict | None) -> tuple[Pack, bool]:
+async def plan_for(goal: str, scout: dict | None, memory: list | None = None) -> tuple[Pack, bool]:
     """(pack, planned): the planner's journey for this goal, else the closest written pack."""
     try:
         from app.core import planner
-        out = planner.plan_journey(goal, scout or {}, budget())
-        if asyncio.iscoroutine(out):
-            out = await asyncio.wait_for(out, PLAN_TIMEOUT)
+        async def call(*a, **k):
+            r = planner.plan_journey(*a, **k)
+            return await r if asyncio.iscoroutine(r) else r
+        out = await asyncio.wait_for(_with_memory(call, goal, scout or {}, budget(), memory=memory), PLAN_TIMEOUT)
         if isinstance(out, Pack) and out.sources:
             return out, bool(getattr(out, "planned", True))   # the planner marks its own fallbacks
     except Exception:
@@ -445,10 +458,14 @@ def plan_card(pack: Pack, planned: bool) -> dict:
 async def _scout_and_plan(s: "Session", goal: str) -> None:
     run = s.scout_run
     try:
-        await run_scout(run, s.pack, goal)
+        from app import memory
+        recalled, _ = await asyncio.gather(memory.recall(goal), run_scout(run, s.pack, goal))
+        s.memory = list(recalled or [])
+        if s.memory:
+            events.log_event(run, "memory.recalled", {"facts": s.memory})
         _, scout = next(((True, e["data"]) for e in events.read_events(run) if e["type"] == "scout.done"),
                         (True, None))
-        pack, planned = await plan_for(goal, scout)
+        pack, planned = await plan_for(goal, scout, s.memory)
         s.pack = pack
         s.intent = Intent(pack=pack.name, notes=goal)
         events.log_event(run, "plan.ready", plan_card(pack, planned))

@@ -165,7 +165,8 @@ async def answers(sid: str, body: AnswersIn):
         if not isinstance(a, dict) or "invitation_id" not in a or "dimension" not in a:
             raise HTTPException(422, "each answer needs invitation_id and dimension")
     sessions.apply_answers(s, body.answers)
-    return await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    return s.brief
 
 
 @app.post("/api/session/{sid}/answer")
@@ -178,7 +179,8 @@ async def answer(sid: str, body: AnswerIn):
 @app.get("/api/session/{sid}/playback")
 async def playback(sid: str):
     s = _session(sid)
-    return await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    return s.brief
 
 
 @app.post("/api/session/{sid}/go")
@@ -198,6 +200,8 @@ async def go(sid: str, body: GoIn | None = None):
                                                  or sessions.REPLAY_SPEED))
     else:
         sessions.background(sessions.run_plan(run, s.pack, s.intent))
+    from app import memory   # remember preferences once the person has confirmed the brief
+    sessions.background(memory.remember(s.brief, s.intent, s.goal))
     return {"run": run, "mode": mode}
 
 
