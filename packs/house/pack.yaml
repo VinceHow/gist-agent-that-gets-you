@@ -161,7 +161,8 @@ sources:
       Search houses for sale (not flats) in {candidate}, Manchester, maximum price {budget}, at least 3 bedrooms.
       Skip or accept cookie banners quickly. Do not contact any agent or submit any form. Return up to 5 listings
       with: price, bedrooms, garden (yes/no/unknown, only if stated), address (street/area), url (the full listing
-      URL). Leave out any that break the deal-breakers.
+      URL), photo (the full URL of the listing's main photo, if you can see it). Leave out any that break the
+      deal-breakers.
   - id: check
     stage: check
     lens: Viewing
@@ -207,6 +208,7 @@ result_schema:
           score: {type: number}
           facts: {type: object}
           url: {type: string}
+          photo: {type: string}
         required: [subject, summary]
     note: {type: string}
   required: [findings]
