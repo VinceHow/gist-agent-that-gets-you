@@ -1,0 +1,84 @@
+{
+ "title": "Find a family car",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "body",
+   "label": "body",
+   "widget": ""
+  },
+  {
+   "id": "kids",
+   "label": "kids",
+   "widget": ""
+  },
+  {
+   "id": "search_area",
+   "label": "search area",
+   "widget": ""
+  },
+  {
+   "id": "fuel",
+   "label": "fuel",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Reliability",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Reliability",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Reliability",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Owner reviews",
+   "site": "Parkers",
+   "url": "https://www.parkers.co.uk/",
+   "stage": "area",
+   "answered": false
+  },
+  {
+   "lens": "Cars for sale",
+   "site": "Autotrader",
+   "url": "https://www.autotrader.co.uk/",
+   "stage": "listing",
+   "answered": true
+  }
+ ],
+ "glance_filled": [
+  "mileage",
+  "price",
+  "reliability",
+  "year"
+ ],
+ "from_run": "132022-85b101"
+}

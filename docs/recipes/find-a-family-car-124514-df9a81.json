@@ -1,0 +1,70 @@
+{
+ "title": "Find a family car",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "fuel",
+   "label": "fuel",
+   "widget": ""
+  },
+  {
+   "id": "body",
+   "label": "body",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "max_miles",
+   "label": "max miles",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Safety",
+   "site": "Euro NCAP",
+   "url": "https://www.euroncap.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Reliability and running costs",
+   "site": "What Car?",
+   "url": "https://www.whatcar.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Cars for sale",
+   "site": "Auto Trader",
+   "url": "https://www.autotrader.co.uk/",
+   "stage": "listing",
+   "answered": null
+  },
+  {
+   "lens": "Listing check",
+   "site": "Listing page",
+   "url": "",
+   "stage": "check",
+   "answered": true
+  }
+ ],
+ "glance_filled": [
+  "mileage",
+  "price"
+ ],
+ "from_run": "124514-df9a81"
+}

@@ -1,0 +1,60 @@
+{
+ "title": "Find a manchester home",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "commute_max",
+   "label": "commute max",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "bedrooms",
+   "label": "bedrooms",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Schools",
+   "site": "Ofsted reports",
+   "url": "https://reports.ofsted.gov.uk/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Commute",
+   "site": "Google Maps",
+   "url": "https://www.google.com/maps",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Homes for sale",
+   "site": "Rightmove",
+   "url": "https://www.rightmove.co.uk/",
+   "stage": "listing",
+   "answered": true
+  }
+ ],
+ "glance_filled": [
+  "bedrooms",
+  "freehold",
+  "price",
+  "school"
+ ],
+ "from_run": "123801-653569"
+}

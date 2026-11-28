@@ -769,16 +769,19 @@ def _scout_schema(pack) -> dict:
         "required": ["facts", "candidates", "ranges"]}
 
 
-async def run_scout(run_id: str, pack, goal: str) -> None:
-    """A fast look at the world before any question: a few quick agents, then one condensed picture."""
+async def run_scout(run_id: str, pack, goal: str, cap: float | None = None) -> None:
+    """A fast look at the world before any question: a few quick agents, then one condensed picture.
+    With cap, every scout agent hands in what it has after that many seconds (a past journey covers the rest)."""
     srcs = [s for s in pack.sources if s.get("stage") == "scout"]
     _meta.update({s["id"]: {"lens": s.get("lens", ""), "name": s.get("name", "")} for s in srcs})
     ctx = {"goal": goal, "city": str((pack.persona or {}).get("city") or ""), "guardrails": "\n".join(f"- {r}" for r in rules_for(pack)),
            "candidates": ", ".join((pack.candidates or {}).get("seed", []))}
     stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
     results: dict[str, dict] = {}
+    deadline = time.monotonic() + cap if cap else None
     await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, _slots(), stats, results,
-                                      seconds=int(s.get("max_seconds") or SCOUT_SECONDS))
+                                      seconds=int(min(cap or 10 ** 6, s.get("max_seconds") or SCOUT_SECONDS)),
+                                      deadline=deadline)
                            for sid, s, task, url in _jobs(pack, srcs, ctx, SCOUT_TEMPLATE)])
     found = _findings(results, results.keys())
     seed = list((pack.candidates or {}).get("seed", []))

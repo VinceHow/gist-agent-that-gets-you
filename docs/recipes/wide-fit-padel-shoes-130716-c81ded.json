@@ -1,0 +1,69 @@
+{
+ "title": "Wide fit padel shoes",
+ "fields": [
+  {
+   "id": "budget",
+   "label": "budget",
+   "widget": ""
+  },
+  {
+   "id": "shoe_size",
+   "label": "shoe size",
+   "widget": ""
+  },
+  {
+   "id": "width",
+   "label": "width",
+   "widget": ""
+  },
+  {
+   "id": "play_style",
+   "label": "play style",
+   "widget": ""
+  },
+  {
+   "id": "priorities",
+   "label": "priorities",
+   "widget": ""
+  },
+  {
+   "id": "deal_breakers",
+   "label": "deal breakers",
+   "widget": ""
+  }
+ ],
+ "lenses": [
+  {
+   "lens": "Fit for wide feet",
+   "site": "Padel Reviews",
+   "url": "https://www.google.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Fit for wide feet",
+   "site": "Padel Reviews",
+   "url": "https://www.google.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Expert review",
+   "site": "Padel Nuestro / Tennis Warehouse reviews",
+   "url": "https://www.tenniswarehouse-europe.com/",
+   "stage": "area",
+   "answered": true
+  },
+  {
+   "lens": "Buy online",
+   "site": "Tennis Warehouse Europe",
+   "url": "https://www.tenniswarehouse-europe.com/",
+   "stage": "listing",
+   "answered": null
+  }
+ ],
+ "glance_filled": [
+  "price"
+ ],
+ "from_run": "130716-c81ded"
+}
