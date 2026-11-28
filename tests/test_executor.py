@@ -59,3 +59,11 @@ def test_plan_skips_scout_and_top_has_evidence():
     assert all(p["stage"] != "scout" for p in evs[0]["data"]["plan"])
     syn = next(e for e in evs if e["type"] == "synthesis")["data"]
     assert all("evidence" in t for t in syn["top"])
+
+
+def test_resynth_from_recording():
+    pack = load_pack("house")
+    run = new_run()
+    asyncio.run(executor.run_plan(run, pack, Intent(pack="house")))
+    synth, done = asyncio.run(executor.resynthesise(pack, Intent(pack="house"), read_events(run)))
+    assert "top" in synth and "stats" in done

@@ -412,7 +412,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
     plan = _plan(pack, seeds)
     _meta.update({p["source"]: {"lens": p["lens"], "name": p["name"], "stage": p["stage"], "url": p.get("url")}
                   for p in plan})
-    log_event(run_id, "run.started", {"plan": plan})
+    log_event(run_id, "run.started", {"plan": plan, "intent": intent.model_dump(mode="json")})
     sem = _slots()
     stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
     results: dict[str, dict] = {}
@@ -453,9 +453,50 @@ async def run_plan(run_id: str, pack, intent) -> None:
 
     synth = await _synthesise(pack, ctx["intent"], results, areas, listings, intent)
     log_event(run_id, "synthesis", synth)
-    log_event(run_id, "run.done", {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
-                                             "steps": stats["holo_steps"] or stats["steps"],
-                                             "seconds": round(time.monotonic() - t0)}})
+    done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
+                      "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
+    board = await _scoreboard(pack, intent, results, synth)
+    if board is not None:
+        done["scoreboard"] = board
+    log_event(run_id, "run.done", done)
+
+
+async def _scoreboard(pack, intent, results, synth):
+    """The intent builder's scoreboard, when it is there; any failure leaves it out."""
+    try:
+        from app.core import scoreboard as sb
+    except ImportError:
+        return None
+    fn = getattr(sb, "scoreboard", None) or getattr(sb, "build", None)
+    if fn is None:
+        return None
+    try:
+        out = fn(pack, intent, synth)
+        return await out if asyncio.iscoroutine(out) else out
+    except Exception:
+        return None
+
+
+async def resynthesise(pack, intent, recorded: list[dict]) -> tuple[dict, dict]:
+    """Rebuild the synthesis (and run.done) from a recording's agent answers, with no agents run."""
+    results, plan = {}, []
+    for ev in recorded:
+        if ev["type"] == "run.started":
+            plan = ev["data"].get("plan") or []
+        elif ev["type"] == "agent.answer":
+            results[ev["data"]["source"]] = ev["data"].get("data") or {}
+    _meta.update({p["source"]: {"lens": p.get("lens", ""), "name": p.get("name", ""), "stage": p.get("stage", ""),
+                                "url": p.get("url")} for p in plan})
+    by = lambda st: [p["source"] for p in plan if p.get("stage") == st and p["source"] in results]
+    areas = await _score_areas(pack, intent_words(pack, intent), results, by(STAGES[0]), _candidate_list(pack, intent))
+    listings = _listings(results, by("listing"))
+    synth = await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent)
+    old = next((e["data"] for e in recorded if e["type"] == "run.done"), {"stats": {}})
+    done = {"stats": old.get("stats", {})}
+    board = await _scoreboard(pack, intent, results, synth)
+    if board is not None:
+        done["scoreboard"] = board
+    return synth, done
 
 
 SCOUT_TEMPLATE = """{task}
