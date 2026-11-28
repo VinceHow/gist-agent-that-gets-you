@@ -353,3 +353,17 @@ def test_photo_flows_from_a_finding_to_the_card():
                                      "facts": {"price": "£1,450 pcm", "photo": "https://img.example/a/1.jpg"}}]}}]
     assert glance.photo(pick, found) == "https://img.example/a/1.jpg"
     assert {g["key"]: g["value"] for g in glance.glance(pack, pick, found)}["price"].startswith("£1,450")
+
+
+def test_recipes_reach_the_prompt(monkeypatch):
+    seen = []
+
+    async def m(system, user, schema, **k):
+        seen.append(user)
+        return {}
+    monkeypatch.setattr(planner, "call_model", m)
+    r = {"title": "Find a car", "fields": [{"id": "budget", "label": "Budget", "widget": "budget_band"}],
+         "lenses": [{"lens": "Reviews", "url": "https://r.example/", "answered": True},
+                    {"lens": "Owners", "url": "https://o.example/", "answered": False}], "glance_filled": ["price"]}
+    asyncio.run(planner.plan_journey("a goal", recipes=[r]))
+    assert "A past journey like this, Find a car" in seen[0] and "Sites that failed (drop): Owners on https://o.example/" in seen[0]
