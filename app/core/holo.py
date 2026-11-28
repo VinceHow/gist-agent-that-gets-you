@@ -157,7 +157,7 @@ class HoloRun:
         self._pump = asyncio.create_task(self._run())
 
     async def _request_send(self, summary: str = ""):
-        return await self._ask(summary or "The form is filled. Send it?", ["Send", "Don't send"])
+        return await self._ask(summary or "The form is filled. Send it?", ["Send", "Don't send"], send=True)
 
     async def _settle_approvals(self, held) -> None:
         """Safety net for calls the platform holds for approval: allowed only after the person's OK."""
@@ -169,14 +169,18 @@ class HoloRun:
             self._decided.add(cid)
             try:
                 if self.allow_irreversible:
+                    self.allow_irreversible = False      # one approval covers one action
                     await self._handle.approve(cid)
                 else:
                     await self._handle.deny(cid, "Not approved by the person. Do not do this; carry on without it.")
             except Exception:
                 pass
 
-    async def _ask(self, question: str, options: list | None = None):
-        await self._q.put({"kind": "ask", "question": _short(question, 240), "options": list(options or [])[:4]})
+    async def _ask(self, question: str, options: list | None = None, send: bool = False):
+        ev = {"kind": "ask", "question": _short(question, 240), "options": list(options or [])[:4]}
+        if send:
+            ev["send"] = True     # the agent is paused before a final send, not asking a question
+        await self._q.put(ev)
         try:
             ans = await asyncio.wait_for(self._reply.get(), self.ask_wait)
         except asyncio.TimeoutError:
@@ -214,11 +218,13 @@ class HoloRun:
                                 act = _action_text(d)
                                 if act:
                                     from app.core.guardrails import is_irreversible
-                                    if not self.allow_irreversible and is_irreversible(act, self.pack):
-                                        await self._q.put({"kind": "error",
-                                                           "error": "stopped before an irreversible step: " + _short(act, 60)})
-                                        await self.cancel()
-                                        return
+                                    if is_irreversible(act, self.pack):
+                                        if not self.allow_irreversible:
+                                            await self._q.put({"kind": "error", "error":
+                                                               "stopped before an irreversible step: " + _short(act, 60)})
+                                            await self.cancel()
+                                            return
+                                        self.allow_irreversible = False  # the approved action, once; never a second
                                 txt = _step_text(kind, d)
                                 if txt:
                                     await self._q.put({"kind": "step", "text": txt})

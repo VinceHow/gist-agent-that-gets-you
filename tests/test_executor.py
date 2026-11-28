@@ -72,3 +72,113 @@ def test_resynth_from_recording():
 def test_fact_table_rows_split_per_candidate():
     rows = executor._rows_for_check([{"subject": "Times", "facts": {"A": "26 min", "B": "45 min"}}])
     assert [r["subject"] for r in rows] == ["A", "B"]
+
+
+class _Ev(dict):
+    def model_dump(self):
+        return dict(self)
+
+
+class _Req:
+    def __init__(self, cid):
+        self.tool_req = type("T", (), {"id": cid})()
+
+    def model_dump(self):
+        return {"tool_req": {"id": self.tool_req.id}}
+
+
+class _FakeHandle:
+    """Ends its first stream with a call held for approval; the second stream answers."""
+    def __init__(self):
+        self.round, self.approved, self.denied, self.cancelled = 0, [], [], False
+
+    async def stream(self, **kw):
+        self.round += 1
+        yield _Ev(type="AgentStartedEvent", data={})
+        if self.round == 1:
+            yield _Ev(type="AgentEvent", data={"kind": "policy_event", "content": "Filling the form",
+                                               "tool_reqs": [{"tool_name": "click_web", "args": {"element": "Name"}}]})
+        else:
+            yield _Ev(type="AgentEvent", data={"kind": "answer_event", "answer": {"sent": True}})
+
+    async def status(self):
+        return type("S", (), {"pending_approvals": [_Req("call-1")] if self.round == 1 else []})()
+
+    async def approve(self, cid):
+        self.approved.append(cid)
+
+    async def deny(self, cid, msg=None):
+        self.denied.append(cid)
+
+    async def cancel(self):
+        self.cancelled = True
+
+
+def _holo_run(allow):
+    r = holo.HoloRun("act-1", "agent", "task", {}, 60, None, None)
+    r._handle = _FakeHandle()
+    r.allow_irreversible = allow
+    return r
+
+
+async def _drain(r):
+    r._pump = asyncio.create_task(r._run())
+    return [e async for e in r.events()]
+
+
+@pytest.mark.parametrize("allow", [False, True])
+def test_held_approval_is_settled_then_stream_reopens(allow):
+    r = _holo_run(allow)
+    evs = asyncio.run(_drain(r))
+    h = r._handle
+    assert h.round == 2 and any(e["kind"] == "answer" for e in evs)
+    assert (h.approved, h.denied) == ((["call-1"], []) if allow else ([], ["call-1"]))
+    assert r.allow_irreversible is False      # one approval covers one action
+
+
+def test_irreversible_click_stopped_unless_approved_and_only_once():
+    class H(_FakeHandle):
+        async def stream(self, **kw):
+            self.round += 1
+            for _ in range(2):
+                yield _Ev(type="AgentEvent", data={"kind": "policy_event", "content": "",
+                          "tool_reqs": [{"tool_name": "click_web", "args": {"element": "Submit enquiry"}}]})
+    r = holo.HoloRun("act-1", "agent", "task", {}, 60, None, None)
+    r._handle, r.allow_irreversible = H(), True
+    evs = asyncio.run(_drain(r))
+    assert r._handle.cancelled and any("irreversible" in e.get("error", "") for e in evs)
+
+
+def test_act_stage_end_to_end_on_recorded_picks(monkeypatch, tmp_path):
+    """Recorded live run -> replay -> act proposes per pick -> approve -> filled form waits -> Send -> sent."""
+    from app.core import act, events as ev
+    monkeypatch.setattr(ev, "RUNS", tmp_path)
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Test Person")
+    monkeypatch.setenv("GIST_CONTACT_EMAIL", "t@example.invalid")
+    monkeypatch.setenv("GIST_CONTACT_PHONE", "+44 7700 900000")
+
+    async def go():
+        from app.core.replay import RECORDED
+        rec = sorted(RECORDED.glob("*.jsonl"))[0].stem
+        run = new_run()
+        assert act.prepare(run, load_pack("house"), Intent(pack="house"))
+        await replay.replay(run, rec, speed=10000)
+        acts = act.propose(run)
+        book = next(a for a in acts if a["kind"] == "book")
+        act.approve(run, book["id"])
+        for _ in range(300):
+            if any(e["type"] == "act.ready" for e in read_events(run)):
+                break
+            await asyncio.sleep(0.01)
+        assert not any(e["type"] == "act.sent" for e in read_events(run))   # nothing sent before the Send tap
+        await act.send(run, book["id"])
+        for _ in range(300):
+            if any(e["type"] == "act.sent" for e in read_events(run)):
+                break
+            await asyncio.sleep(0.01)
+        return run, book
+    run, book = asyncio.run(go())
+    types = [e["type"] for e in read_events(run)]
+    assert "synthesis" in types and "act.proposed" in types and "act.sent" in types
+    assert "Lily Close" in book["title"] or book["title"].startswith("Request a viewing")
+    assert "t@example.invalid" not in (tmp_path / f"{run}.jsonl").read_text()   # contact details scrubbed
