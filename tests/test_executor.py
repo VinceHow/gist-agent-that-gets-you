@@ -182,3 +182,22 @@ def test_act_stage_end_to_end_on_recorded_picks(monkeypatch, tmp_path):
     assert "synthesis" in types and "act.proposed" in types and "act.sent" in types
     assert "Lily Close" in book["title"] or book["title"].startswith("Request a viewing")
     assert "t@example.invalid" not in (tmp_path / f"{run}.jsonl").read_text()   # contact details scrubbed
+
+
+def test_only_the_approved_button_passes():
+    r = holo.HoloRun("act-1", "agent", "task", {}, 60, None, None)
+    r.send_button, r.allow_irreversible = "Send email", True
+    assert not r._passes_once("Submit enquiry")          # a different irreversible button
+    assert r._passes_once("Send email button")           # the approved one, once
+    assert not r._passes_once("Send email button")       # never twice
+
+
+def test_request_send_event_carries_button_and_fields():
+    async def go():
+        r = holo.HoloRun("act-1", "agent", "task", {}, 60, None, None)
+        t = asyncio.create_task(r._request_send("Viewing request", "Send email", {"name": "x"}))
+        ev = await r._q.get()
+        await r.reply("Approved")
+        return ev, await t
+    ev, ans = asyncio.run(go())
+    assert ev["send"] and ev["button"] == "Send email" and ev["fields"] == {"name": "x"} and ans == "Approved"
