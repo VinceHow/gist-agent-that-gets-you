@@ -399,9 +399,27 @@ def test_scrub_hides_name_parts_and_phone_spacings(monkeypatch):
     monkeypatch.setenv("GIST_CONTACT_PHONE", "+44 7700 900123")
     for text in ['"First name": "Zed"', "Last name: sentinelson", "SENTINELSON, Zed", "call 07700 900123",
                  "call 07700900123", "tel +447700900123", "(0)7700-900-123"]:
-        out = events.scrub(text)
+        out = events.scrub(text, name_parts=True)
         assert "Zed" not in out and "entinelson" not in out.lower() and "900123" not in out and "900-123" not in out, out
     assert events.scrub("Zedbra crossing") == "Zedbra crossing"   # whole words only
+
+
+def test_name_parts_masked_only_in_act_events(monkeypatch):
+    monkeypatch.setenv("GIST_CONTACT_NAME", "Zed Sentinelson")
+    monkeypatch.setenv("GIST_CONTACT_EMAIL", "zed@example.invalid")
+    monkeypatch.setenv("GIST_CONTACT_PHONE", "07700 900123")
+    run = events.new_run()
+    research = events.log_event(run, "agent.step", {"source": "schools-1", "text": "St Zed's Primary is Outstanding"})
+    assert research["data"]["text"] == "St Zed's Primary is Outstanding"           # research keeps place names
+    full = events.log_event(run, "agent.step", {"source": "schools-1",
+                                                "text": "Zed Sentinelson, zed@example.invalid, 07700900123"})
+    assert full["data"]["text"] == "[you], [you], [you]"                            # full details: everywhere
+    events.PRIVATE_SOURCES.add("book-9")
+    for typ, data in [("agent.step", {"source": "book-9", "text": "Typing Zed into First name"}),
+                      ("act.ready", {"id": "book-9", "summary": "From Zed"}),
+                      ("agent.answer", {"source": "x", "fields": {"First name": "Zed"}}),
+                      ("calendar.slots", {"note": "Zed's calendar"})]:
+        assert "Zed" not in json.dumps(events.log_event(run, typ, data)), typ
 
 
 def test_ready_card_is_tidy_and_masked(client, me, monkeypatch):  # noqa: F811

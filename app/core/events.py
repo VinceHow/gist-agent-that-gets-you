@@ -7,7 +7,12 @@ RUNS = Path(os.environ.get("GIST_RUNS_DIR", Path(__file__).resolve().parents[2] 
 _subs: dict[str, list[asyncio.Queue]] = {}
 
 
-def scrub(s: str) -> str:
+PRIVATE_SOURCES: set[str] = set()   # agents that handle the person's own details (the act stage registers them)
+
+
+def scrub(s: str, name_parts: bool = False) -> str:
+    """Hide keys and personal details. The full name, email and phone are hidden everywhere; with name_parts, each
+    part of the name on its own too (for events that carry form fields)."""
     for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
@@ -16,18 +21,20 @@ def scrub(s: str) -> str:
         v = (os.environ.get(name) or "").strip()
         if len(v) > 3:
             s = s.replace(v, "[you]")
-    return _scrub_parts(s)
+    return _scrub_parts(s, name_parts)
 
 
-def _scrub_parts(s: str) -> str:
-    """Forms split details up: each part of the name (3+ letters, any case, whole words) and the phone number in
-    any spacing are personal too."""
+def _scrub_parts(s: str, name_parts: bool) -> str:
+    """Forms split details up: each part of the name (3+ letters, any case, whole words) in act-stage events, and
+    the phone number in any spacing everywhere."""
     name = os.environ.get("GIST_CONTACT_NAME") or ""
-    for part in sorted({w for w in re.findall(r"[^\W\d_][\w'-]*", name) if len(w) >= 3}, key=len, reverse=True):
+    parts = sorted({w for w in re.findall(r"[^\W\d_][\w'-]*", name) if len(w) >= 3}, key=len, reverse=True)
+    for part in parts if name_parts else []:
         s = re.sub(r"(?<![\w])" + re.escape(part) + r"(?![\w])", "[you]", s, flags=re.I)
     digits = re.sub(r"\D", "", os.environ.get("GIST_CONTACT_PHONE") or "")
     if len(digits) >= 7:
-        tail = digits[-9:]   # the number without its national prefix
+        tail = digits[2:] if digits.startswith("44") and len(digits) > 10 else digits
+        tail = tail.lstrip("0") or tail   # the national number, without +44 or the leading 0
         sep = r"[\s().-]*"
         pat = r"(?:\+\d{1,3}" + sep + r")?(?:\(?0\)?" + sep + r")?" + sep.join(re.escape(d) for d in tail)
         s = re.sub(pat, "[you]", s)
@@ -41,7 +48,10 @@ def new_run() -> str:
 def log_event(run: str, type: str, data: dict | None = None) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     ev = {"t": round(time.time(), 3), "run": run, "type": type, "data": data or {}}
-    line = scrub(json.dumps(ev, default=str))
+    d = ev["data"] if isinstance(ev["data"], dict) else {}
+    private = (type.startswith(("act.", "calendar.")) or d.get("source") in PRIVATE_SOURCES
+               or "fields" in d or "details" in d)
+    line = scrub(json.dumps(ev, default=str), name_parts=private)
     with open(RUNS / f"{run}.jsonl", "a") as f:
         f.write(line + "\n")
     ev = json.loads(line)
