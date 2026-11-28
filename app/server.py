@@ -307,11 +307,8 @@ def _act_call(fn, run: str, act_id: str):
 
 @app.post("/api/run/{run}/act/approve_all")
 async def act_approve_all(run: str):
-    """Approve the calendar and every request at once; each request still needs its own Send."""
-    try:
-        return act.approve_all(run)
-    except KeyError:
-        raise HTTPException(404, "no such run")
+    """Refused: every request that sends or pays is approved on its own (the calendar check starts by itself)."""
+    raise HTTPException(410, "approve each action on its own")
 
 
 @app.post("/api/run/{run}/act/{act_id}/approve")

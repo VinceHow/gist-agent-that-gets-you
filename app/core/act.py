@@ -107,7 +107,21 @@ def propose(run_id: str) -> list[dict]:
             st.actions[a.id] = a
     out = [{"id": a.id, "kind": a.kind, "title": a.title, "detail": a.detail} for a in st.actions.values()]
     log_event(run_id, "act.proposed", {"actions": out})
+    _auto_calendar(run_id, st)
     return out
+
+
+def _auto_calendar(run_id: str, st: "ActState") -> None:
+    """Reading the calendar changes nothing, so it starts on its own; anything that sends or pays still waits for its
+    own approve and Send."""
+    cal = next((x for x in st.actions.values() if x.kind == "calendar" and x.status == "proposed"), None)
+    if cal is None:
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return   # called outside the server's loop (some tests): it starts when approved or when a request needs it
+    approve(run_id, cal.id, auto=True)
 
 
 def _get(run_id: str, act_id: str) -> tuple[ActState, Action]:
@@ -121,17 +135,6 @@ def _bg(st: ActState, coro) -> None:
     t = asyncio.create_task(coro)
     st.tasks.add(t)
     t.add_done_callback(st.tasks.discard)
-
-
-def approve_all(run_id: str) -> dict:
-    """Approve every proposed action, the calendar first. Each request still waits for its own Send."""
-    st = ACTS.get(run_id)
-    if not st:
-        raise KeyError(run_id)
-    for x in sorted(st.actions.values(), key=lambda x: x.kind != "calendar"):
-        if x.status == "proposed":
-            approve(run_id, x.id)
-    return {x.id: x.status for x in st.actions.values()}
 
 
 _CONTACT = re.compile(r"name|e-?mail|phone|tel|mobile", re.I)
@@ -165,13 +168,15 @@ def ready_card(ev: dict, our_message: str = "") -> dict:
             "button": ev.get("button", ""), "fields": fields}
 
 
-def approve(run_id: str, act_id: str) -> dict:
+def approve(run_id: str, act_id: str, auto: bool = False) -> dict:
     st, a = _get(run_id, act_id)
     if a.status != "proposed":
         return {"status": a.status}
+    if auto and a.kind != "calendar":
+        raise ValueError("only the read-only calendar check may start without the person's approval")
     a.status = "running"
     events.PRIVATE_SOURCES.add(a.id)   # its steps may carry the person's details
-    log_event(run_id, "act.approved", {"id": a.id})
+    log_event(run_id, "act.approved", {"id": a.id, **({"auto": True} if auto else {})})
     _bg(st, _run_action(run_id, st, a))
     return {"status": a.status}
 
