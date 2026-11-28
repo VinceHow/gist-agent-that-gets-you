@@ -25,9 +25,11 @@ RUN_PLACEHOLDERS = {"intent", "guardrails", "candidates", "candidate", "areas", 
                     "city", "goal"}
 ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email", "contact_phone", "url",
                     "listing_url", "city"}
+PHOTO_ASK = (" Put the listing's main photo image address in facts.photo: the https URL of the first gallery image "
+             "(ending in .jpg/.jpeg/.png/.webp, or from the site's image CDN), never a page link.")
 TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
                     r"get the keys|need it by|in time for)\b")
-WHEN_CHOICES = ["As soon as possible", "Within a month", "In 1–3 months", "In 3–6 months", "No rush"]
+WHEN_CHOICES = ["As soon as possible", "Within a month", "1–3 months", "3–6 months", "Flexible"]   # the widget's own
 GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
                       "send a message or enquiry"]
 
@@ -61,7 +63,8 @@ From their goal, write the whole journey as JSON:
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
   travel time, when for ANY timing or deadline question: chips like "As soon as possible" / "Within 3 months" plus
-  an optional date). Use text only for a genuinely open description, at most one per survey, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
+  an optional date). Use text only for a genuinely open description, at most one per survey, and give it 3-5
+  short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
@@ -143,7 +146,7 @@ SCHEMA = {"type": "object", "properties": {
         "role": {"type": "string", "enum": ["destination", "search_area", "other"]},
         "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
         "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
-        "prompt": {"type": "string"}, "why": {"type": "string"}},
+        "prompt": {"type": "string"}, "why": {"type": "string"}, "examples": LIST},
         "required": ["id", "label", "kind", "hint", "prompt", "why"]}},
     "candidates": {"type": "object", "properties": {"label": {"type": "string"}, "seed": LIST},
                    "required": ["label", "seed"]},
@@ -293,6 +296,13 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             inv["default"] = d["default"]
         if opts:
             inv["options"] = opts
+        if hint == "text":                         # never a blank box: a few tap-to-fill answers
+            ex = [str(x).strip() for x in d.get("examples") or [] if str(x).strip() and len(str(x).split()) <= 6]
+            if len(ex) < 3:
+                errs.append(f"dimension {did}: a text question needs 3-5 short example answers in 'examples'")
+            inv["examples"] = ex[:5]
+            if re.search(r"\b(describe|description|tell us about|in your own words)\b", inv["prompt"].lower()):
+                inv["long"] = True
         if hint == "points":
             inv["total"] = 100
         if hint == "swipe":
@@ -423,14 +433,16 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                             f"as the page shows it, with its currency symbol.")
     listing_keys = [g for g in glance if g["from"] == "listing"]
     result_schema = copy.deepcopy(RESULT_SCHEMA)
-    if listing_keys:
-        result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {
-            "type": "object", "properties": {g["key"]: {"type": "string"} for g in listing_keys}}
-        ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
-        for src in sources:
-            if src["stage"] in ("listing", "check"):
+    fact_keys = {g["key"]: {"type": "string"} for g in listing_keys}
+    fact_keys["photo"] = {"type": "string"}
+    result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {"type": "object", "properties": fact_keys}
+    ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
+    for src in sources:
+        if src["stage"] in ("listing", "check"):
+            if ask:
                 src["task"] += (f" For each result give the page link as url and put these in facts, using exactly "
                                 f"these keys: {ask}. Write \"unknown\" when the page doesn't say.")
+            src["task"] += PHOTO_ASK
 
     a = raw.get("act") or {}
     act, actions = {}, []
@@ -527,7 +539,8 @@ def generic_plan(goal: str) -> Pack:
     scripted = [{"id": "q-budget", "widget": "slider", "dimension": "budget", "prompt": "What's your budget?",
                  "why": "We search a little under it.", "min": 0, "max": 1000, "step": 10, "default": 200, "unit": "£"},
                 {"id": "q-must_have", "widget": "text", "dimension": "must_have", "prompt": "Anything it must have?",
-                 "why": "We check every option against it."},
+                 "why": "We check every option against it.",
+                 "examples": ["Good reviews", "Free returns", "Delivered this week", "Nothing special"]},
                 {"id": "q-priorities", "widget": "rank", "dimension": "priorities", "prompt": "Put these in order.",
                  "why": "This breaks ties.", "options": ["Price", "Quality", "Reviews", "Speed"]},
                 {"id": "q-deal_breakers", "widget": "toggle_set", "dimension": "deal_breakers",
@@ -557,13 +570,27 @@ def generic_plan(goal: str) -> Pack:
 
 # ---------- the seam ----------
 
+def _recipe_line(r: dict) -> str:
+    """One past journey, as the planner should read it: fields to reuse, sites that answered, sites that failed."""
+    fields = ", ".join(f"{f.get('label') or f.get('id')} ({f.get('widget', '')})" for f in r.get("fields") or [])[:800]
+    lens = r.get("lenses") or []
+    ok = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is True]
+    bad = [f"{l.get('lens')} on {l.get('url') or l.get('site')}" for l in lens if l.get("answered") is False]
+    return (f"A past journey like this, {r.get('title', 'untitled')}, used these fields: {fields}. "
+            + (f"Sites whose agents answered (keep): {'; '.join(ok)}. " if ok else "")
+            + (f"Sites that failed (drop): {'; '.join(bad)}. " if bad else "")
+            + (f"Key facts that filled: {', '.join(map(str, r.get('glance_filled') or []))}. " if r.get("glance_filled") else "")
+            + "Reuse the fields that fit.\n")
+
+
 async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None = None,
-                       memory: list[str] | None = None) -> Pack:
+                       memory: list[str] | None = None, recipes: list[dict] | None = None) -> Pack:
     budget = {**DEFAULT_BUDGET, **(budget or {})}
     memory = [str(m).strip() for m in memory or [] if str(m).strip()]
     user = (f"Their goal, in their words: {goal}\n"
             + ("What we know about this person from before (use it: questions it answers become quick "
                "confirmations, and it can shape the lenses): " + " ".join(memory) + "\n" if memory else "")
+            + "".join(_recipe_line(r) for r in (recipes or [])[:2] if isinstance(r, dict))
             + (f"A quick first look found: {json.dumps(scout, ensure_ascii=False)[:3000]}\n" if scout else "")
             + f"Budget: at most {budget['max_agents']} agents, {budget['max_minutes']} minutes.")
     system = SYSTEM + _examples()

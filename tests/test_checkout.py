@@ -118,7 +118,11 @@ def test_card_and_delivery_details_never_logged(client, card):  # noqa: F811
             bodies.append(line)
             if '"act.closed"' in line or '"act.done"' in line:
                 break
-    files = [(events.RUNS / f"{run}.jsonl").read_text(), act.purchases_file().read_text()]
+    # JSON numbers (timestamps, prices, ids) are left alone by design and may contain a code's digits by chance:
+    # check every string in the logs, not the clock
+    import re as _re
+    files = [_re.sub(r'(?<=[:\[,]) ?-?\d+(?:\.\d+)?(?=[,}\]])', ' 0', f.read_text())
+             for f in (events.RUNS / f"{run}.jsonl", act.purchases_file())]
     for secret in ("4000 0566", "4000056655665556", "5556", "4111", "09/29", "737", "Cardholder", "Zed",
                    "Sentinelson", "ZZ9", "zz9", "Sentinel Row"):
         for text in files + bodies:

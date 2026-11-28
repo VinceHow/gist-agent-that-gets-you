@@ -11,7 +11,7 @@ blocks a journey. Only preferences and situation are stored, never contact detai
 or anything from the act stage. GIST_FAKE=1 keeps memory in this process instead.
 """
 from __future__ import annotations
-import asyncio, os, re
+import asyncio, json, os, re
 
 from app.core.events import scrub
 
@@ -140,3 +140,130 @@ async def recall(goal: str) -> list[str]:
 
 def forget_fake() -> None:
     _fake.clear()
+
+
+# ---------- journey recipes: the shape of a past plan, never the person's answers ----------
+RECIPE_DATASET = os.environ.get("COGNEE_RECIPE_DATASET", "gist_recipes")
+RECIPE_MARK = "Gist recipe:"
+RECIPE_MAX = 3000
+_fake_recipes: list[dict] = []
+
+
+def _safe(x) -> str:
+    """A plan's own words, cleaned; anything that looks personal is dropped."""
+    s = _clean(str(x or ""))
+    return s or ""
+
+
+def recipe_from(pack, events: list[dict]) -> dict:
+    """Plan shape only: title, the questions it asked, its research sites (and whether each agent answered),
+    and which key facts actually filled. Built from the pack and the run's events, never from the intent."""
+    answered, failed = set(), set()
+    for e in events:
+        src = str((e.get("data") or {}).get("source") or "")
+        if e.get("type") == "agent.answer":
+            answered.add(src)
+        elif e.get("type") == "agent.error":
+            failed.add(src)
+
+    def did(sid: str):
+        hits = [s for s in answered | failed if s == sid or s.startswith(sid + "-")]
+        if not hits:
+            return None                      # never started (cut for budget or time)
+        return any(h in answered for h in hits)
+    defaults = {inv.get("dimension"): inv.get("default") for inv in getattr(pack, "scripted", None) or []
+                if isinstance(inv, dict) and isinstance(inv.get("default"), (int, float, str)) and
+                not isinstance(inv.get("default"), bool)}
+    fields = []
+    for d in getattr(pack, "dimensions", None) or []:
+        f = {"id": d.id, "label": _safe(d.label), "widget": d.hint or d.kind}
+        if d.unit:
+            f["unit"] = _safe(d.unit)
+        if d.options:
+            f["options"] = [o for o in (_safe(o) for o in list(d.options)[:8]) if o]
+        if d.id in defaults:
+            f["default"] = _safe(defaults[d.id]) if isinstance(defaults[d.id], str) else defaults[d.id]
+        fields.append(f)
+    lenses = [{"lens": _safe(s.get("lens")), "site": _safe(s.get("name")), "url": str(s.get("url") or "")[:120],
+               "stage": s.get("stage", ""), "answered": did(s["id"])}
+              for s in getattr(pack, "sources", None) or [] if s.get("stage") != "scout"]
+    synth = next((e["data"] for e in reversed(events) if e.get("type") == "synthesis"), {}) or {}
+    filled = sorted({g.get("key") for t in synth.get("top") or [] if isinstance(t, dict)
+                     for g in t.get("glance") or [] if isinstance(g, dict) and g.get("value") not in (None, "")})
+    r = {"title": _safe(getattr(pack, "title", "")) or "A past journey", "fields": fields, "lenses": lenses,
+         "glance_filled": filled}
+    while len(json.dumps(r)) > RECIPE_MAX and (r["fields"] or r["lenses"]):   # keep it compact
+        (r["fields"] if len(r["fields"]) >= len(r["lenses"]) else r["lenses"]).pop()
+    return r
+
+
+async def remember_recipe(pack, events: list[dict]) -> bool:
+    if not enabled():
+        return False
+    try:
+        r = recipe_from(pack, events)
+    except Exception:
+        return False
+    if os.environ.get("GIST_FAKE") == "1":
+        _fake_recipes.append(r)
+        return True
+    try:
+        async with _client() as c:
+            res = await c.post("/api/v1/add", data={"raw_data": [f"{RECIPE_MARK} {json.dumps(r)}"],
+                                                    "datasetName": RECIPE_DATASET})
+            res.raise_for_status()
+            res = await c.post("/api/v1/cognify", json={"datasets": [RECIPE_DATASET], "run_in_background": True})
+            res.raise_for_status()
+        return True
+    except Exception:
+        return False
+
+
+def _parse_recipes(texts: list[str]) -> list[dict]:
+    out, seen = [], set()
+    for t in texts:
+        for line in str(t).splitlines():
+            if RECIPE_MARK not in line:
+                continue
+            raw = line.split(RECIPE_MARK, 1)[1].strip()
+            try:
+                r = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+            except (ValueError, json.JSONDecodeError):
+                continue
+            if isinstance(r, dict) and r.get("title") and r["title"] not in seen:
+                seen.add(r["title"])
+                out.append(r)
+    return out
+
+
+def _words(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", s.lower())}
+
+
+async def _recall_recipes(goal: str, n: int) -> list[dict]:
+    if os.environ.get("GIST_FAKE") == "1":
+        pool = list(_fake_recipes)
+    else:
+        async with _client() as c:
+            res = await c.post("/api/v1/search", json={"query": f"A journey like: {goal}", "search_type": "CHUNKS",
+                                                       "datasets": [RECIPE_DATASET], "top_k": 6})
+            res.raise_for_status()
+            pool = _parse_recipes(_texts(res.json()))
+    g = _words(goal)
+    pool.sort(key=lambda r: -len(g & _words(r.get("title", "") + " " + " ".join(
+        f.get("label", "") for f in r.get("fields") or []))))
+    return pool[:n]
+
+
+async def recall_recipes(goal: str, n: int = 2) -> list[dict]:
+    """The closest past journey recipes (shape only). Empty when off, slow or failing."""
+    if not enabled():
+        return []
+    try:
+        return await asyncio.wait_for(_recall_recipes(goal, n), RECALL_TIMEOUT)
+    except Exception:
+        return []
+
+
+def forget_fake_recipes() -> None:
+    _fake_recipes.clear()

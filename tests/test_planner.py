@@ -197,7 +197,8 @@ def test_buying_needs_a_listing_and_checks_only_open_listings():
 def test_listing_agents_return_the_glance_keys():
     pack, _ = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
     facts = pack.result_schema["properties"]["findings"]["items"]["properties"]["facts"]
-    assert set(facts["properties"]) == {"price"}
+    assert set(facts["properties"]) == {"price", "photo"}
+    assert "facts.photo" in next(s for s in pack.sources if s["stage"] == "listing")["task"]
     shop = next(s for s in pack.sources if s["stage"] == "listing")
     assert "price (Price)" in shop["task"] and "url" in shop["task"]
 
@@ -274,7 +275,8 @@ def test_timing_is_a_when_question_and_text_is_rare():
     d["dimensions"].append({"id": "keys", "label": "Timing", "kind": "text", "hint": "text",
                             "prompt": "Roughly when would you like to get the keys?", "why": "Sets the search window."})
     d["dimensions"].append({"id": "notes", "label": "Anything else", "kind": "text", "hint": "text",
-                            "prompt": "Anything else we should know?", "why": "Free notes."})
+                            "prompt": "Anything else we should know?", "why": "Free notes.",
+                            "examples": ["Near my parents", "Quiet street", "Room for a dog"]})
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == []
     q = next(q for q in pack.scripted if q["dimension"] == "keys")
@@ -287,3 +289,81 @@ def test_timing_is_a_when_question_and_text_is_rare():
     d["dimensions"][-1]["options"] = ["Quiet", "Lively"]                        # options given: chips, not text
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == [] and next(q for q in pack.scripted if q["dimension"] == "more")["widget"] == "choice"
+
+
+def test_text_question_gets_examples():
+    d = _draft()
+    d["dimensions"].append({"id": "notes", "label": "Anything else", "kind": "text", "hint": "text",
+                            "prompt": "Describe your ideal weekend", "why": "Feel."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("example answers" in e for e in errs)
+    d["dimensions"][-1]["examples"] = ["Long walks", "Cafes and markets", "Quiet at home", "A very long example answer that goes on"]
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    q = next(q for q in pack.scripted if q["dimension"] == "notes")
+    assert errs == [] and q["examples"] == ["Long walks", "Cafes and markets", "Quiet at home"] and q["long"] is True
+
+
+def _rental():
+    d = _draft()
+    d["title"] = "Find a flat to rent"
+    d["dimensions"] = [
+        {"id": "budget", "label": "Monthly rent", "kind": "number", "hint": "slider", "unit": "£", "min": 800,
+         "max": 3000, "default": 1500, "prompt": "Top rent?", "why": "We search under it."},
+        {"id": "priorities", "label": "What matters most", "kind": "rank", "hint": "points",
+         "options": ["Short commute", "Furnished", "Balcony", "Quiet street"], "prompt": "Share 100 points", "why": "Ties."},
+        {"id": "deal_breakers", "label": "Must, nice or no", "kind": "text", "hint": "tristate",
+         "options": ["Pets allowed", "Ground floor", "Bills included"], "prompt": "Must, nice or no?", "why": "Filters."},
+        {"id": "area", "label": "Area", "kind": "choice", "hint": "choice", "options": ["North", "South"],
+         "prompt": "Which side?", "why": "Where to look."}]
+    d["sources"][2]["task"] = "Is {candidate} well reviewed?"
+    d["glance"] = [{"key": "price", "label": "Rent", "from": "listing", "kind": "money"},
+                   {"key": "bedrooms", "label": "Bedrooms", "from": "listing", "kind": "count", "words": ["bed"]}]
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [], errs
+    return pack
+
+
+def test_key_facts_follow_the_brief():
+    from app.core import engine
+    from app.core.intent import Intent, Answer
+    pack = _rental()
+    i = Intent(pack=pack.name)
+    i.apply(Answer(invitation_id="x", dimension="priorities",
+                   value={"Short commute": 50, "Furnished": 30, "Balcony": 20, "Quiet street": 0}))
+    i.apply(Answer(invitation_id="x", dimension="deal_breakers",
+                   value={"must": ["Pets allowed"], "nice": [], "no": ["Ground floor"]}))
+    engine.intent_text(pack, i)                                          # what the executor calls at go
+    keys = [g["key"] for g in pack.glance]
+    assert keys[:5] == ["price", "short_commute", "furnished", "balcony", "pets_allowed"], keys
+    shop = next(s for s in pack.sources if s["stage"] == "listing")
+    assert "short_commute (Short commute)" in shop["task"] and "pets_allowed (Pets allowed)" in shop["task"]
+    assert shop["task"].count("Also put these in facts") == 1
+    engine.intent_text(pack, i)                                          # again: nothing doubles up
+    assert next(s for s in pack.sources if s["stage"] == "listing")["task"].count("Also put these") == 1
+    facts = pack.result_schema["properties"]["findings"]["items"]["properties"]["facts"]["properties"]
+    assert {"photo", "short_commute", "pets_allowed"} <= set(facts)
+
+
+def test_photo_flows_from_a_finding_to_the_card():
+    from app.core import glance
+    pack = _rental()
+    pick = {"title": "Flat A, North Street", "url": "https://shop.example/flat-a"}
+    found = [{"source": "shop-1", "stage": "listing", "site": "Lets", "url": "https://shop.example/search",
+              "data": {"findings": [{"subject": "Flat A, North Street", "url": "https://shop.example/flat-a",
+                                     "facts": {"price": "£1,450 pcm", "photo": "https://img.example/a/1.jpg"}}]}}]
+    assert glance.photo(pick, found) == "https://img.example/a/1.jpg"
+    assert {g["key"]: g["value"] for g in glance.glance(pack, pick, found)}["price"].startswith("£1,450")
+
+
+def test_recipes_reach_the_prompt(monkeypatch):
+    seen = []
+
+    async def m(system, user, schema, **k):
+        seen.append(user)
+        return {}
+    monkeypatch.setattr(planner, "call_model", m)
+    r = {"title": "Find a car", "fields": [{"id": "budget", "label": "Budget", "widget": "budget_band"}],
+         "lenses": [{"lens": "Reviews", "url": "https://r.example/", "answered": True},
+                    {"lens": "Owners", "url": "https://o.example/", "answered": False}], "glance_filled": ["price"]}
+    asyncio.run(planner.plan_journey("a goal", recipes=[r]))
+    assert "A past journey like this, Find a car" in seen[0] and "Sites that failed (drop): Owners on https://o.example/" in seen[0]
