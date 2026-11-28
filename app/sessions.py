@@ -8,7 +8,7 @@ import asyncio, os, time, uuid
 from dataclasses import dataclass, field
 
 from app.core.intent import Answer, Intent
-from app.core.packs import Pack, load_pack
+from app.core.packs import Pack, list_packs, load_pack
 from app.core import events
 
 
@@ -25,6 +25,8 @@ class Session:
     scout_started: float = 0.0
     survey: dict | None = None
     survey_task: asyncio.Task | None = None
+    planning: bool = False      # the agent is planning this journey (scout, then a generated pack)
+    planned: bool = False       # the plan is ready and s.pack is the generated one
 
 
 SESSIONS: dict[str, Session] = {}
@@ -169,9 +171,12 @@ async def make_survey(pack: Pack, goal: str, scout: dict | None) -> dict:
 
 
 def scout_result(s: "Session") -> tuple[bool, dict | None]:
-    """(finished, scout.done data). Finished also when the scout errored out or ran past the limit."""
+    """(finished, scout.done data). Finished also when the scout errored out or ran past the limit. A session being
+    planned is finished only once its plan is ready."""
     if not s.scout_run:
         return True, None
+    if s.planning and not s.planned:
+        return False, None
     evs = events.read_events(s.scout_run)
     done = next((e["data"] for e in evs if e["type"] == "scout.done"), None)
     if done is not None:
@@ -380,6 +385,92 @@ def background(coro) -> None:
 
 
 # ---------- session store ----------
+# ---------- planned journeys: the agent scouts, then writes the journey (a generated pack) ----------
+PLANNING_RUNS: set[str] = set()   # scout runs whose stream ends at plan.ready, not scout.done (kept for replays)
+PLAN_TIMEOUT = float(os.environ.get("GIST_PLAN_TIMEOUT", "90"))
+
+
+def budget() -> dict:
+    return {"max_agents": int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6")),
+            "max_minutes": float(os.environ.get("GIST_MAX_MINUTES", "4"))}
+
+
+def scout_pack(goal: str) -> Pack:
+    """A small, domain-free scout for any goal: two quick agents look at the world before anything is planned."""
+    findings = {"type": "object", "properties": {"findings": {"type": "array", "items": {
+        "type": "object", "properties": {"subject": {"type": "string"}, "summary": {"type": "string"},
+                                         "url": {"type": "string"}}, "required": ["subject", "summary"]}},
+        "note": {"type": "string"}}, "required": ["findings"]}
+    return Pack(
+        name="plan", title=(goal.strip()[:80] or "Your goal"), goal=goal, persona={"city": ""}, dimensions=[],
+        scripted=[], task_template="{task}", synthesis="", guardrails=[], result_schema=findings,
+        candidates={"label": "option", "seed": []}, agent="h/web-scraper-flash",
+        sources=[
+            {"id": "scout-options", "stage": "scout", "lens": "What people choose between", "name": "Web search",
+             "url": "https://www.bing.com/", "agent": "h/web-scraper-flash", "max_seconds": 90,
+             "task": "Someone in the UK wants this: {goal}. Find what people usually choose between for it: the "
+                     "main options, kinds or places, and what makes them pick one over another. Name real ones."},
+            {"id": "scout-costs", "stage": "scout", "lens": "Cost and where to get it", "name": "Web search",
+             "url": "https://www.bing.com/", "agent": "h/web-scraper-flash", "max_seconds": 90,
+             "task": "Someone in the UK wants this: {goal}. Find what it typically costs (low, typical, high, in "
+                     "pounds) and the main websites or places in the UK where people find or buy it."},
+        ])
+
+
+async def plan_for(goal: str, scout: dict | None) -> tuple[Pack, bool]:
+    """(pack, planned): the planner's journey for this goal, else the closest written pack."""
+    try:
+        from app.core import planner
+        out = planner.plan_journey(goal, scout or {}, budget())
+        if asyncio.iscoroutine(out):
+            out = await asyncio.wait_for(out, PLAN_TIMEOUT)
+        if isinstance(out, Pack) and out.sources:
+            return out, True
+    except Exception:
+        pass
+    names = list_packs()
+    default = os.environ.get("GIST_DEFAULT_PACK", "")
+    name = default if os.environ.get("GIST_FAKE") == "1" and default in names else await classify(goal, names)
+    return load_pack(name), False
+
+
+def plan_card(pack: Pack, planned: bool) -> dict:
+    lenses = [{"lens": src.get("lens", ""), "name": src.get("name", ""), "url": src.get("url", "")}
+              for src in pack.sources if src.get("stage") != "scout"]
+    acts = [a.get("title", a.get("id", "")) for a in (pack.act or {}).get("actions") or []]
+    return {"title": pack.title, "goal": pack.goal, "lenses": lenses, "questions": len(pack.scripted),
+            "actions": acts, "planned": planned}
+
+
+async def _scout_and_plan(s: "Session", goal: str) -> None:
+    run = s.scout_run
+    try:
+        await run_scout(run, s.pack, goal)
+        _, scout = next(((True, e["data"]) for e in events.read_events(run) if e["type"] == "scout.done"),
+                        (True, None))
+        pack, planned = await plan_for(goal, scout)
+        s.pack = pack
+        s.intent = Intent(pack=pack.name, notes=goal)
+        events.log_event(run, "plan.ready", plan_card(pack, planned))
+    except Exception as exc:
+        events.log_event(run, "agent.error", {"source": "plan", "error": events.scrub(str(exc))[:200]})
+        events.log_event(run, "plan.ready", plan_card(s.pack, False))
+    finally:
+        s.planned = True
+
+
+async def create_planned(goal: str) -> Session:
+    """A session for any goal: scout first, then the agent plans the journey; the survey waits for the plan."""
+    pack = scout_pack(goal)
+    s = Session(id=uuid.uuid4().hex[:10], pack=pack, intent=Intent(pack=pack.name, notes=goal), goal=goal,
+                planning=True)
+    s.scout_run, s.scout_started = events.new_run(), time.time()
+    PLANNING_RUNS.add(s.scout_run)
+    SESSIONS[s.id] = s
+    background(_scout_and_plan(s, goal))
+    return s
+
+
 async def create(pack_name: str, goal: str = "", scout: bool = False, replay: bool = False,
                  speed: float = REPLAY_SPEED) -> Session:
     pack = load_pack(pack_name)
