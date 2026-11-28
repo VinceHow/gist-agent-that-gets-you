@@ -86,3 +86,11 @@ def test_plan_journey_uses_model_and_scout(monkeypatch):
 def test_fakes_fall_back_to_generic_for_unknown_goal():
     p = asyncio.run(planner.plan_journey("Plan a birthday party for twelve children"))
     assert isinstance(p, Pack) and p.sources and p.scripted
+
+
+def test_scout_tasks_only_use_goal_and_city():
+    d = _draft()
+    d["sources"][0]["task"] = "Popular shoes under {budget} for {width} feet"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    t = pack.sources[0]["task"]
+    assert "{budget}" not in t and "{width}" not in t and "{goal}" in t

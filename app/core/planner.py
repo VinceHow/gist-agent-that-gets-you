@@ -65,6 +65,7 @@ From their goal, write the whole journey as JSON:
   optionally 1 stage check source with url "{listing_url}" that opens a listing and verifies it.
   Each task is concrete and short and uses placeholders: {candidates} (all candidates), {candidate} (one, for
   per_candidate), {areas} (the best candidates after research), {city}, and any dimension id in braces.
+  The scout runs BEFORE any answers, so a scout task may use only {goal} and {city}.
 - role: who the agents help, in a few words (e.g. "a family making their first big purchase").
 - synthesis: how to rank (deal-breakers first, then their priority order).
 - guardrails: 3-5 short irreversible actions for this domain the agents must never do (e.g. "book a test drive").
@@ -244,6 +245,12 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if bad:
             errs.append(f"source {sid}: unknown placeholders {sorted(bad)} (use only {sorted(allowed)})")
             continue
+        if stage == "scout":                             # the scout runs before any answers exist
+            for ph in _placeholders(task) - {"goal", "city"}:
+                task = task.replace("{" + ph + "}", "")
+            task = re.sub(r"\s{2,}", " ", task).strip()
+            if "{goal}" not in task:
+                task += " Goal: {goal}"
         per = bool(s.get("per_candidate")) and stage == "area"
         if stage == "area" and per and "{candidate}" not in task:
             task = task + " Candidate: {candidate}."
