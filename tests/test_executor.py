@@ -67,3 +67,8 @@ def test_resynth_from_recording():
     asyncio.run(executor.run_plan(run, pack, Intent(pack="house")))
     synth, done = asyncio.run(executor.resynthesise(pack, Intent(pack="house"), read_events(run)))
     assert "top" in synth and "stats" in done
+
+
+def test_fact_table_rows_split_per_candidate():
+    rows = executor._rows_for_check([{"subject": "Times", "facts": {"A": "26 min", "B": "45 min"}}])
+    assert [r["subject"] for r in rows] == ["A", "B"]
