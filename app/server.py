@@ -165,7 +165,7 @@ async def answers(sid: str, body: AnswersIn):
         if not isinstance(a, dict) or "invitation_id" not in a or "dimension" not in a:
             raise HTTPException(422, "each answer needs invitation_id and dimension")
     sessions.apply_answers(s, body.answers)
-    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s), s.memory)
     return s.brief
 
 
@@ -179,7 +179,7 @@ async def answer(sid: str, body: AnswerIn):
 @app.get("/api/session/{sid}/playback")
 async def playback(sid: str):
     s = _session(sid)
-    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
+    s.brief = await sessions.playback(s.pack, s.intent, sessions.session_scout(s), s.memory)
     return s.brief
 
 
