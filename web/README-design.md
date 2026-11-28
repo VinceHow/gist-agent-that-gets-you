@@ -91,3 +91,15 @@ Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.starte
 | `ruled-out` | `.ruled-out` "What we ruled out": `li` = `b` title, " — why", `.serves` "breaks: <brief_line>"; hidden when `ruled_out` is empty |
 | `scoreboard` | `.scoreboard` in `data-slot="scoreboard"` "Side by side": table, `th/td[data-col=baseline\|gist]` ("A plain agent" / "Gist"), `tr[data-row=<key>]`; from `run.done.scoreboard`, hidden when absent |
 | `stats-strip` | agents run, sites visited, steps taken, minutes (from `run.done.stats`) |
+
+### 7. Act stage (inside the run screen, after the choices; only for packs with actions)
+The stream stays open past `run.done` until `act.closed` when the run proposed actions.
+| data-component | data-state | notes |
+|---|---|---|
+| `act-panel` | `open` / `closed` | `section.acts[data-slot="act"]`: eyebrow, `h2`, `.sub`, `.act-list` of cards; from `act.proposed` |
+| `act-card` | `proposed` / `working` / `ready` / `sending` / `sent` / `done` / `declined` / `error` | `article[data-id][data-kind=calendar\|book]`: `h3` title, `.pill` (same state), `.act-detail`, `.act-body`, `.act-buttons` |
+| `act-button` | | `button.act-btn[data-verb=approve\|decline\|send]`, plus `.primary` / `.ghost` / `.big` (Send). Proposed: Approve / Not now. Ready: Send / Don't send. Calls `POST /api/run/{run}/act/{id}/{verb}` |
+| `act-slots` | | calendar cards: `ul > li.slot` labels from `calendar.slots`, `.act-note` for `note` |
+| `act-step` | | book cards: latest live step (`agent.step` with `source` = action id), `.flash` on update |
+| `act-shot` / `act-summary` | | at `act.ready`: the filled form (re-fetched every 3 s while waiting) and the summary |
+| `act-sent` | | "Sent ✓" + `.act-confirmation` after `act.sent`; `.act-note` holds "Not sent" / "Done ✓" / the error |
