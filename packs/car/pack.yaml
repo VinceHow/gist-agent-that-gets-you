@@ -16,6 +16,7 @@ dimensions:
      options: [Boot space, Running costs, Safety rating, Reliability]}
   - {id: deal_breakers, label: Deal-breakers, kind: text, hint: toggle_set,
      options: ["Over 60,000 miles", Manual gearbox, No ISOFIX]}
+  - {id: models, label: Models worth a look, kind: choice, hint: toggle_set, from_scout: true}
 
 scripted:
   - {id: q-fuel, widget: this_or_that, dimension: fuel, prompt: "Which way are you leaning?",
@@ -24,6 +25,9 @@ scripted:
      why: We search a little under it., min: 5000, max: 40000, step: 500, unit: "£", default: 15000}
   - {id: q-breakers, widget: toggle_set, dimension: deal_breakers, prompt: "Any hard nos?",
      why: Filtered before you see a car., options: ["Over 60,000 miles", Manual gearbox, No ISOFIX]}
+  - {id: q-models, widget: toggle_set, dimension: models, prompt: "Which of these would you be happy to drive?",
+     why: These are the family cars people most often recommend; we'll compare the ones you pick.,
+     options: [Skoda Octavia Estate, Toyota Corolla Touring Sports, Kia Niro, Volvo V60]}
 
 candidates:
   label: model
