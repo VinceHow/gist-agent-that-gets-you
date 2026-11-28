@@ -63,3 +63,5 @@ They stop before any of that and ask you.
 | [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) | LGPL-3.0-or-later |
 
 Gist itself is MIT licensed (see `LICENSE`).
+- [Leaflet](https://leafletjs.com/) 1.9.4, BSD-2-Clause, for the map question.
+- Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL); tiles and place lookups (Nominatim) used under the OSMF usage policies.

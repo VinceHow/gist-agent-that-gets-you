@@ -107,3 +107,6 @@ The stream stays open past `run.done` until `act.closed` when the run proposed a
 | `act-needs-you` | | calendar card: `.act-needs` (`role=alert`, `.act-needs-icon` phone svg + `.act-needs-text`) from `calendar.needs_you {id, message}`; card gets `data-needs-you="1"`; removed when `calendar.slots` arrives. The calendar agent's `agent.step` (source `calendar`) fills the card's `act-step` line |
 
 A booking agent may ask a question before its form is ready (`agent.ask` with `source` = action id): it shows as a normal `checkin-card` (answer → `POST /api/run/{run}/reply`) and the card's `act-step` reads "Waiting for you: …".
+
+### Map question (`widget-map-pin`)
+`div.map-wrap` holds `div.map[data-slot=map]` (Leaflet 1.9.4 from cdnjs, OpenStreetMap tiles with attribution, 320px tall; `.has-map` on the wrap once it loads) above the existing `label.place` text box. The map centres on the invitation's `default` (geocoded once via Nominatim), else its `lat`/`lng` (or `center: [lat, lng]`), else a whole-country view. Click or drag drops one pin; the box then shows a short reverse-geocoded label (debounced ≥1 s; all Nominatim calls are queued at ≤1/s). Typing + Enter moves the pin. The answer sends the label as `value` plus `lat`/`lng`. If Leaflet can't load, only the text box shows. Mock mode geocodes nothing over the network.

@@ -414,3 +414,4 @@ a.ev-chip:hover { border-color: var(--accent); color: var(--accent); }
 .act-fields { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
 .act-fields th { text-align: left; font-weight: 500; opacity: .7; padding: 2px 10px 2px 0; vertical-align: top; }
 .act-needs { display: flex; align-items: center; gap: 10px; padding: 12px; margin: 8px 0; border-radius: 10px; background: var(--bg-2, #f4efe8); font-size: 18px; font-weight: 600; }
+.map-wrap.has-map .map { height: 320px; border-radius: 12px; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--line, #e5ddd2); }
