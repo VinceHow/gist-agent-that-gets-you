@@ -61,6 +61,7 @@ export function createMock(qs) {
       { id: 'calendar', kind: 'calendar', title: 'Find times that work for you', detail: '' },
       { id: 'book-1', kind: 'book', title: 'Ask for a test drive: 2021 Skoda Octavia Estate SE L', detail: '£17,495 · Harrogate' },
       { id: 'book-2', kind: 'book', title: 'Ask for a test drive: 2020 Toyota Corolla Touring', detail: '£16,950 · Wakefield' },
+      { id: 'book-3', kind: 'book', title: 'Ask for a test drive: 2019 Volkswagen Golf Estate', detail: '£15,800 · Bradford' },
     ];
     await sleep(T(400));
     e('act.proposed', { actions });
@@ -74,7 +75,7 @@ export function createMock(qs) {
         e('calendar.needs_you', { id: a.id, message: 'Tap Yes on your phone to let Holo read your calendar' });
         await sleep(T(2500));
         e('agent.step', { source: a.id, text: 'Reading this week' });
-        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec, 18:00–18:45' }, { label: 'Thu 3 Dec, 12:30–13:15' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
+        e('calendar.slots', { slots: [{ label: 'Tue 1 Dec 18:00' }, { label: 'Thu 3 Dec 18:30' }, { label: 'Sat 5 Dec 11:00' }], source: 'profile', note: 'Calendar sign-in timed out; using your saved free times' });
         await sleep(T(400)); e('act.done', { id: a.id }); return;
       }
       e('agent.started', { source: a.id, view_url: 'https://example.com/live/' + a.id });
@@ -82,10 +83,13 @@ export function createMock(qs) {
       if (a.id === 'book-1') {
         e('agent.ask', { source: a.id, question: 'The form asks for a preferred contact method. Which one?', options: ['Email', 'Phone'] });
         await new Promise((r) => { waiters[runId + a.id] = r; setTimeout(r, qs.has('noask') ? 300 : 90000); });
-        e('agent.step', { source: a.id, text: 'Got it, carrying on' });
+        e('agent.step', { source: a.id, text: 'You answered: Email' });
       }
       for (const t of ['Filled in your name and the times', 'Stopped before Send']) { await sleep(T(700)); e('agent.step', { source: a.id, text: t }); }
-      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message', fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
+      e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message',
+        to: a.id === 'book-1' ? 'Harrogate Motors' : 'Wakefield Car Centre',
+        message: 'Hello, we are interested in this car and would like to arrange a test drive. We are free on Tue 1 Dec at 18:00 or Thu 3 Dec at 18:30. Could you confirm one of those times? Thanks.',
+        details: { name: 'Sam Patel', email: 'sam@example.com', phone: '07700 900123' }, fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
       const v2 = await wait(a.id);
       if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
       await sleep(T(900));
@@ -170,7 +174,7 @@ export function createMock(qs) {
         { title: '2018 Ford S-Max Titanium', why: '£21,400 is over your limit of £18,000', brief_line: 'Budget: no more than £18,000' },
         { title: '2019 Kia Ceed Sportswagon', why: 'Hard no: Manual gearbox', brief_line: 'No: Manual gearbox' },
       ],
-      note: 'Ask each seller for the full MOT history. Check the cambelt was changed on schedule. Confirm the tyres are a matching set.',
+      note: 'Ranked against your brief.', headline: 'Three five-star automatic estates under £18k, all within half an hour of Leeds.', caveats: ['Ask each seller for the full MOT history', 'Check the cambelt was changed on schedule', 'Confirm the tyres are a matching set'],
     });
     await sleep(T(300));
     e('run.done', { stats: { agents: plan.length, sites: 4, steps: total, seconds: 412 } });
@@ -240,6 +244,7 @@ export function createMock(qs) {
     // No network geocoding in mock mode: the default text maps to the invitation's own lat/lng.
     async geocode(text, inv) { await sleep(fast ? 10 : 200); return inv && inv.lat != null ? { lat: inv.lat + (text === inv.default ? 0 : 0.01), lng: inv.lng } : { lat: 53.8, lng: -1.55 }; },
     async reverse(lat, lng) { await sleep(fast ? 10 : 200); return `Pinned spot near ${lat.toFixed(3)}, ${lng.toFixed(3)}`; },
+    async approveAll(runId) { await sleep(fast ? 10 : 150); Object.keys(acts).filter((k) => k.startsWith(runId)).forEach((k) => { const w = acts[k]; delete acts[k]; w('approve'); }); return { status: 'approved' }; },
     async act(runId, id, verb) { await sleep(fast ? 10 : 150); const w = acts[runId + id]; delete acts[runId + id]; if (w) w(verb); return { status: verb }; },
   };
 }

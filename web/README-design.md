@@ -123,3 +123,11 @@ A card's `choice-cta` jumps to `act` and spotlights its action card. `.checkpoin
 
 ### Brief focus (`brief-focus`)
 `brief.focus = {label, items, why, line, field}` renders above the brief sections as `.pb-focus`: `.focus-label` + `ul.focus-items[data-field=<field>]` of editable `li` chips, and `.focus-why` in small text. Edited chips get `.edited`; edits go in `POST /go` as `edits[<field>]` (a list), like the other brief lines.
+
+### Next steps, as one flow (replaces the act-card grid above)
+`section.acts[data-slot=act]` (`act-panel`), `.individual` when "Choose individually" is on:
+- `.act-hero`: eyebrow, `h2` "<booking action title before the colon> for all N?", `.sub`, `button.act-all` (`approve-all`, `POST /api/run/{run}/act/approve_all`; falls back to one approve per action if that route fails), `button.act-choose` (`choose-individually`, reveals each card's Approve / Not now, which carry `.act-individual`).
+- Calendar: `article.act-card.cal-row[data-kind=calendar]` (one slim row): `.cal-icon`, `.cal-title`, `.cal-status` ("Checking your calendar…", the latest step, then `.act-slots` = "Free:" + `.slot` chips + `.act-note`), the pill; `calendar.needs_you` adds a full-width centred `.act-needs` (`act-needs-you`) until the slots arrive.
+- One `article.act-card.book` per pick, three columns: `.ac-pick` (`img.ac-thumb` with the same photo → screenshot → placeholder chain as the shortlist, `.ac-price`, `h3`, `.act-detail` area), `.ac-middle` (pill + `.act-step` live line; `.ac-mail` (`message-preview`): `.ac-to` "To: <to>", `blockquote.ac-message`, `.ac-details` "Your details: name · email · phone" from `act.ready.details`; falls back to the `fields` table without booleans; the agent's raw `summary` is not shown; then `.act-buttons`), `.ac-shotbox` (`form-shot`: the live `img.act-shot`, click → `.zoom` overlay).
+- Pill text: waiting → filling the form → ready to send → sending → sent ✓ / not sent / didn't work. Send button: "Send to <to>" (or "Send"), plus "Don't send". After Send: "Sent at HH:MM", "Sent ✓" + `.act-confirmation`.
+- `.act-done` (`act-summary-line`): "N requests sent, M not sent." once every booking is settled.
