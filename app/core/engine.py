@@ -51,7 +51,7 @@ def _answered(intent: Intent) -> set[str]:
     return {k for k in intent.values if not k.startswith("_")}
 
 
-OPTION_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe")
+OPTION_WIDGETS = ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe", "when")
 NUMBER_WIDGETS = ("slider", "dial", "range", "budget_band", "stepper", "scale")
 
 
@@ -179,6 +179,13 @@ def normalize(pack, intent: Intent) -> Intent:
         if "minutes" in keys and ("label" in keys or "place" in keys):                       # map_radius
             v = {"place": v.get("place") or v.get("label") or "", "minutes": v["minutes"]}
             keys = {"place", "minutes"}
+        if "choice" in keys and keys <= {"choice", "date"}:                                   # when
+            choice, date = str(v.get("choice") or "").strip(), str(v.get("date") or "").strip()
+            intent.values[d.id] = f"{choice} (by {date})" if choice and date else (choice or f"by {date}")
+            if date:
+                intent.values[f"{d.id}_date"] = date
+            extra[d.id] = f"{d.label}: {intent.values[d.id]}"
+            continue
         if {"comfort", "comfortable", "stretch"} & keys:
             comfort = v.get("comfortable", v.get("comfort"))
             stretch = v.get("stretch", comfort)

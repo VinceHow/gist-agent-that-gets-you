@@ -293,3 +293,16 @@ def test_planner_takes_memory(monkeypatch):
     monkeypatch.setattr(planner, "call_model", m)
     asyncio.run(planner.plan_journey("a goal", memory=["A hard no for them: On a main road."]))
     assert "What we know about this person from before" in seen[0] and "On a main road" in seen[0]
+
+
+def test_when_answer_becomes_a_brief_line_and_a_value():
+    from app.core.packs import Dimension
+    pack = load_pack("house")
+    pack = __import__("copy").deepcopy(pack)
+    pack.dimensions.append(Dimension(id="keys", label="When you'd like the keys", kind="choice", hint="when",
+                                     options=["As soon as possible", "In 1–3 months"]))
+    i = _answer(pack, keys={"choice": "In 1–3 months", "date": "2027-02-28"}, budget=400000)
+    assert i.values["keys"] == "In 1–3 months (by 2027-02-28)" and i.values["keys_date"] == "2027-02-28"
+    assert "When you'd like the keys: In 1–3 months (by 2027-02-28)" in engine.intent_text(pack, i)
+    j = _answer(pack, keys={"choice": "As soon as possible"})
+    assert j.values["keys"] == "As soon as possible"
