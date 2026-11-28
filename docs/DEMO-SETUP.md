@@ -1,0 +1,56 @@
+# Demo laptop setup (Mac)
+
+About 10 minutes. Run each block in Terminal, in order. Nothing here needs the cloud.
+
+## 1. Get the code and Python
+macOS's own `python3` is too old. You need 3.11 or newer.
+```bash
+python3 --version                  # 3.11+? skip the next line
+brew install python@3.13           # then open a new Terminal window
+git clone https://github.com/VinceHow/Computer-Use-Agent.git
+cd Computer-Use-Agent
+python3 -m venv .venv
+source .venv/bin/activate          # do this again in every new Terminal window
+python3 -m pip install -r requirements.txt
+```
+
+## 2. The H Company key
+Put it in a local file. Never paste it into a chat, a slide or a commit.
+```bash
+cp .env.example .env.local
+open -e .env.local                 # paste the key after HAI_API_KEY=, save, close
+```
+`.env.local` is ignored by git. The app reads it at startup and never prints the key.
+
+## 3. Claude, logged in
+The app calls the `claude` command for the questions and the brief.
+```bash
+claude --version                   # missing? npm install -g @anthropic-ai/claude-code
+claude                             # if it asks you to log in, do it, then type /exit
+claude -p "say ok"                 # should print ok
+```
+
+## 4. Check it works, without spending anything
+```bash
+bash scripts/smoke.sh              # must end with PASS
+```
+
+## 5. Start for the stage
+```bash
+bash scripts/demo.sh
+```
+Wait for `READY`. If it says `NOT READY`, the line tells you what's missing (key, Claude, or a recorded run).
+
+Open **http://127.0.0.1:8000/?pack=house** in the browser.
+- Press **R** to watch the run recorded earlier, without network or cost.
+
+## Reset
+Press `Ctrl-C` in the Terminal, run `bash scripts/demo.sh` again, and reload the page.
+Everything is in memory, so every start is clean.
+
+## If something goes wrong
+- **"Something is already serving on port 8000"**: an old copy is still running. Close that Terminal window, or run
+  `lsof -ti :8000 | xargs kill`.
+- **"Needs Python 3.11 or newer"** or **"Dependencies missing"**: run `source .venv/bin/activate` in this window.
+- **Screenshots show grey boxes**: those screenshots couldn't be fetched (no network). The recorded run shows real
+  ones only if they were saved while recording: record with `GIST_RECORD_SHOTS=1 bash scripts/demo.sh`.

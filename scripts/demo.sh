@@ -6,6 +6,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PORT="${PORT:-8000}"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || {
+  echo "Needs Python 3.11 or newer (found $(python3 --version 2>&1)). Activate the venv: source .venv/bin/activate"; exit 1; }
+python3 -c 'import fastapi, uvicorn, hai_agents' 2>/dev/null || {
+  echo "Dependencies missing. Run: python3 -m pip install -r requirements.txt"; exit 1; }
 unset GIST_FAKE
 export GIST_DEFAULT_PACK="${GIST_DEFAULT_PACK:-house}"
 if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/health"; then
