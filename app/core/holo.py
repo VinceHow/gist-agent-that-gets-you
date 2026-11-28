@@ -1,11 +1,17 @@
 """Seam to H Company agents. One AgentRun per source. GIST_FAKE=1 swaps in app.core.fakes.FakeAgentRun.
 
-Builder 3 owns the real implementation (hai_agents.AsyncClient.start_session, stream(), send_message(),
-answer_schema / tools for the checkpoint question). The interface below is the contract; keep it.
+Real runs use the hai_agents SDK: one session per source, started at the source's URL, with the pack's result
+schema as the answer format and one client-side tool, ask_user, for the checkpoint question. The SDK stream is
+pumped by a background task into a queue of small events: {"kind": "step"|"ask"|"answer"|"error", ...}.
+The API key is read by the SDK from the environment; nothing here prints or stores it.
 """
 from __future__ import annotations
-import os
+import asyncio, json, os, re, time
 from typing import AsyncIterator, Protocol
+
+ASK_WAIT = float(os.environ.get("GIST_ASK_WAIT", "90"))   # seconds to wait for a person before the agent goes on
+QUEUE_WAIT = 300                                            # max seconds waiting for a free agent slot
+CLICKY = {"click_web", "press_key", "press_web", "submit_web", "click"}
 
 
 class AgentRun(Protocol):
@@ -16,8 +22,221 @@ class AgentRun(Protocol):
     async def cancel(self) -> None: ...
 
 
-async def start(source_id: str, agent: str, task: str, result_schema: dict, max_seconds: int = 360) -> AgentRun:
+async def start(source_id: str, agent: str, task: str, result_schema: dict, max_seconds: int = 360,
+                start_url: str | None = None, pack=None) -> AgentRun:
     if os.environ.get("GIST_FAKE") == "1":
         from app.core.fakes import FakeAgentRun
         return FakeAgentRun(source_id, task, result_schema)
-    raise NotImplementedError("real Holo runs land with the executor piece")
+    run = HoloRun(source_id, agent, task, result_schema, max_seconds, start_url, pack)
+    await run.begin()
+    return run
+
+
+def _short(s: str, n: int = 90) -> str:
+    s = re.sub(r"[*_`#>]+", "", s or "")
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def parse_answer(raw) -> dict:
+    """The agent's final answer as a dict per the result schema; prose is wrapped as one finding."""
+    if isinstance(raw, dict):
+        return raw if "findings" in raw else {"findings": [], **raw}
+    text = raw if isinstance(raw, str) else json.dumps(raw, default=str)
+    for cand in (text, *re.findall(r"```(?:json)?\s*(.*?)```", text, re.S)):
+        try:
+            o = json.loads(cand)
+            if isinstance(o, dict):
+                return o if "findings" in o else {"findings": [], **o}
+        except (json.JSONDecodeError, TypeError):
+            pass
+    m = re.search(r"\{.*\}", text, re.S)
+    if m:
+        try:
+            o = json.loads(m.group(0))
+            if isinstance(o, dict):
+                return o if "findings" in o else {"findings": [], **o}
+        except json.JSONDecodeError:
+            pass
+    return {"findings": [{"subject": "answer", "summary": text[:2000]}]}
+
+
+def _step_text(kind: str, d: dict) -> str | None:
+    if kind == "policy_event":
+        if (d.get("content") or "").strip():
+            return _short(d["content"])
+        reqs = d.get("tool_reqs") or []
+        for r in reqs:
+            name, args = r.get("tool_name", ""), r.get("args") or {}
+            if name in ("go_to_web",) and args.get("url"):
+                return _short(f"Opening {args['url']}")
+            if args.get("element"):
+                verb = {"click_web": "Clicking", "select_option": "Choosing", "write_web": "Typing into",
+                        "type_web": "Typing into"}.get(name, "Using")
+                return _short(f"{verb} {args['element']}")
+            if name == "scroll_web":
+                return "Scrolling the page"
+            if name == "go_back_web":
+                return "Going back"
+        rc = (d.get("reasoning_content") or "").strip().splitlines()
+        return _short(rc[0]) if rc else None
+    return None
+
+
+def _action_text(d: dict) -> str:
+    """What the agent is about to do with its hands (clicks and key presses), for the guardrail."""
+    out = []
+    for r in d.get("tool_reqs") or []:
+        if r.get("tool_name") in CLICKY:
+            a = r.get("args") or {}
+            out.append(" ".join(str(a.get(k, "")) for k in ("element", "key", "text")))
+    return " ".join(out)
+
+
+class HoloRun:
+    def __init__(self, source_id, agent, task, schema, max_seconds, start_url, pack):
+        self.source_id, self.agent, self.task, self.schema = source_id, agent, task, schema
+        self.max_seconds, self.start_url, self.pack = max_seconds, start_url, pack
+        self.view_url: str | None = None
+        self.steps = 0
+        self._q: asyncio.Queue = asyncio.Queue()
+        self._reply: asyncio.Queue = asyncio.Queue()
+        self._handle = None
+        self._pump: asyncio.Task | None = None
+        self._done = False
+
+    async def begin(self):
+        import hai_agents
+        from hai_agents.tools import Tool
+        self._client = hai_agents.AsyncClient()
+        overrides = {"agent.answer_format": self.schema}
+        if self.start_url and self.start_url.startswith("http"):
+            overrides["agent.environments[kind=web].start_url"] = self.start_url
+        ask = Tool(name="ask_user",
+                   description="Ask the person one short question when what you find conflicts with what they "
+                               "want. Give two or three concrete options. Returns their answer.",
+                   input_schema={"type": "object", "properties": {
+                       "question": {"type": "string"},
+                       "options": {"type": "array", "items": {"type": "string"}}}, "required": ["question"]},
+                   fn=self._ask)
+        params = dict(agent=self.agent, messages=self.task, overrides=overrides,
+                      max_time_s=float(self.max_seconds) + 30)
+        try:
+            self._handle = await self._client.start_session(tools=[ask], **params)
+        except Exception:
+            self._handle = await self._client.start_session(**params)
+        self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
+        self._pump = asyncio.create_task(self._run())
+
+    async def _ask(self, question: str, options: list | None = None):
+        await self._q.put({"kind": "ask", "question": _short(question, 240), "options": list(options or [])[:4]})
+        try:
+            ans = await asyncio.wait_for(self._reply.get(), ASK_WAIT)
+        except asyncio.TimeoutError:
+            ans = "No answer in time. Use your best judgement, prefer the first option, and say so in your note."
+        await self._q.put({"kind": "step", "text": _short(f"Got the answer: {ans}")})
+        return ans
+
+    async def _run(self):
+        started = None
+        t0 = time.monotonic()
+        await self._q.put({"kind": "step", "text": "Waiting for a free agent"})
+        got_answer = False
+        try:
+            async def consume():
+                nonlocal started, got_answer
+                async for ev in self._handle.stream(until="settled", timeout_seconds=self.max_seconds + QUEUE_WAIT):
+                    e = ev.model_dump() if hasattr(ev, "model_dump") else dict(ev)
+                    typ, d = e.get("type"), e.get("data") or {}
+                    if hasattr(d, "model_dump"):
+                        d = d.model_dump()
+                    if started is None and typ in ("AgentStartedEvent", "AgentEvent"):
+                        started = time.monotonic()
+                        await self._q.put({"kind": "step", "text": "Agent started"})
+                    if typ == "AgentEvent":
+                        kind = d.get("kind")
+                        if kind == "policy_event":
+                            self.steps += 1
+                            act = _action_text(d)
+                            if act:
+                                from app.core.guardrails import is_irreversible
+                                if is_irreversible(act, self.pack):
+                                    await self._q.put({"kind": "error",
+                                                       "error": "stopped before an irreversible step: " + _short(act, 60)})
+                                    await self.cancel()
+                                    return
+                            txt = _step_text(kind, d)
+                            if txt:
+                                await self._q.put({"kind": "step", "text": txt})
+                        elif kind == "answer_event":
+                            got_answer = True
+                            await self._q.put({"kind": "answer", "data": parse_answer(d.get("answer"))})
+                            return
+                        elif kind == "error_event":
+                            msg = d.get("message") or d.get("error") or d.get("content") or "agent error"
+                            await self._q.put({"kind": "step", "text": _short(f"Hit a snag: {msg}")})
+                    elif typ in ("AgentErrorEvent",):
+                        await self._q.put({"kind": "error", "error": _short(str(d.get("error") or d), 200)})
+                        return
+
+            async def clock():
+                while True:
+                    await asyncio.sleep(2)
+                    if started is None and time.monotonic() - t0 > QUEUE_WAIT:
+                        return "queue"
+                    if started is not None and time.monotonic() - started > self.max_seconds:
+                        return "time"
+
+            ct, cl = asyncio.create_task(consume()), asyncio.create_task(clock())
+            done, pending = await asyncio.wait({ct, cl}, return_when=asyncio.FIRST_COMPLETED)
+            for p in pending:
+                p.cancel()
+            if cl in done and not got_answer:
+                why = cl.result()
+                # ask for whatever it has so far before giving up
+                try:
+                    await self._handle.force_answer()
+                    ans = await asyncio.wait_for(self._final_answer(), 45)
+                    if ans is not None:
+                        await self._q.put({"kind": "answer", "data": parse_answer(ans)})
+                        got_answer = True
+                except Exception:
+                    pass
+                if not got_answer:
+                    await self.cancel()
+                    await self._q.put({"kind": "error", "error": "no free agent in time" if why == "queue"
+                                       else f"ran out of time after {self.max_seconds}s"})
+            elif ct in done and ct.exception() is not None:
+                raise ct.exception()
+            elif not got_answer and not self._done:
+                await self._q.put({"kind": "error", "error": "finished without an answer"})
+        except Exception as exc:
+            from app.core.events import scrub
+            await self._q.put({"kind": "error", "error": _short(scrub(f"{type(exc).__name__}: {exc}"), 200)})
+        finally:
+            await self._q.put(None)
+
+    async def _final_answer(self):
+        async for ev in self._handle.stream(until="settled", timeout_seconds=45):
+            e = ev.model_dump() if hasattr(ev, "model_dump") else dict(ev)
+            d = e.get("data") or {}
+            if e.get("type") == "AgentEvent" and d.get("kind") == "answer_event":
+                return d.get("answer")
+        return None
+
+    async def events(self):
+        while True:
+            ev = await self._q.get()
+            if ev is None:
+                return
+            yield ev
+
+    async def reply(self, text: str) -> None:
+        await self._reply.put(text)
+
+    async def cancel(self) -> None:
+        self._done = True
+        try:
+            await self._handle.cancel()
+        except Exception:
+            pass
