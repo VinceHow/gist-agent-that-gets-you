@@ -1,0 +1,233 @@
+[
+ {
+  "source": "safety",
+  "lens": "Safety",
+  "site": "Euro NCAP",
+  "url": "https://www.euroncap.com/",
+  "stage": "area",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-fe81ac76-a907-465d-8089-beaa5eae9e3d.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-bd595d17-862a-49b2-90e6-8a5f6d8cfe18.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-5c5afad8-bb9a-4039-b1dc-f6b6cf30e133.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Volkswagen Golf",
+     "summary": "Adult occupant 80%, Child occupant 86% \u2014 2025 model",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-fe81ac76-a907-465d-8089-beaa5eae9e3d.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-bd595d17-862a-49b2-90e6-8a5f6d8cfe18.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-5c5afad8-bb9a-4039-b1dc-f6b6cf30e133.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "\u0160koda Octavia",
+     "summary": "Adult occupant 85%, Child occupant 82% \u2014 2025 model",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-fe81ac76-a907-465d-8089-beaa5eae9e3d.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-bd595d17-862a-49b2-90e6-8a5f6d8cfe18.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-5c5afad8-bb9a-4039-b1dc-f6b6cf30e133.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Honda Civic",
+     "summary": "Adult occupant 89%, Child occupant 87% \u2014 2022 model",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-fe81ac76-a907-465d-8089-beaa5eae9e3d.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-bd595d17-862a-49b2-90e6-8a5f6d8cfe18.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/3ef4add8-9b65-4700-878e-10332b9cd5b9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/3ef4add8-9b65-4700-878e-10332b9cd5b9/screenshot-5c5afad8-bb9a-4039-b1dc-f6b6cf30e133.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "reliability",
+  "lens": "Reliability and running costs",
+  "site": "What Car?",
+  "url": "https://www.whatcar.com/",
+  "stage": "area",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-15cb9fdf-4748-4717-8a17-9cbce6fcd4d0.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-93eff156-fd37-43e5-b601-cf2014492a1f.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-a7b8d5dc-4125-47de-81b9-1dad9feccf5a.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": "https://www.whatcar.com/volkswagen/golf/hatchback/review/n149",
+     "facts": {
+      "real_world_mpg": "35mpg+",
+      "boot_size_litres": 374,
+      "reliability_rating": "3 stars"
+     },
+     "score": null,
+     "subject": "Volkswagen Golf",
+     "summary": "Reliability: 3 stars (VW ranked 24th/30 in 2025 Reliability Survey). Real-world MPG: 35mpg+ (GTI reviewer). Boot size: 374 litres.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-15cb9fdf-4748-4717-8a17-9cbce6fcd4d0.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-93eff156-fd37-43e5-b601-cf2014492a1f.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-a7b8d5dc-4125-47de-81b9-1dad9feccf5a.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/skoda/octavia/hatchback/review/n39",
+     "facts": {
+      "real_world_mpg": "50mpg",
+      "boot_size_litres": 600,
+      "reliability_rating": "3 stars"
+     },
+     "score": null,
+     "subject": "Skoda Octavia",
+     "summary": "Reliability: 3 stars. Real-world MPG: 50mpg (1.5 e-TSI e-TEC 150). Boot size: 600 litres.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-15cb9fdf-4748-4717-8a17-9cbce6fcd4d0.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-93eff156-fd37-43e5-b601-cf2014492a1f.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-a7b8d5dc-4125-47de-81b9-1dad9feccf5a.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/honda/civic/hatchback/review/n82",
+     "facts": {
+      "real_world_mpg": "56.5-60.1mpg (official figures)",
+      "boot_size_litres": 415,
+      "reliability_rating": "4 stars"
+     },
+     "score": null,
+     "subject": "Honda Civic",
+     "summary": "Reliability: 4 stars (Honda 'traditionally fares well' in reliability surveys). Real-world MPG: Official 60.1mpg (Elegance) / 56.5mpg (higher trims) - no specific real-world figure quoted. Boot size: 415 litres.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-15cb9fdf-4748-4717-8a17-9cbce6fcd4d0.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-93eff156-fd37-43e5-b601-cf2014492a1f.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/e9b6a74e-f068-46c0-be3f-eadb799196f2/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/e9b6a74e-f068-46c0-be3f-eadb799196f2/screenshot-a7b8d5dc-4125-47de-81b9-1dad9feccf5a.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "check-2",
+  "lens": "Listing check",
+  "site": "Listing page",
+  "url": "https://www.euroncap.com/",
+  "stage": "check",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-2bbe94b8-b2f1-4e21-9742-41ce7d2ec0f4.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-075f88a2-e4df-4a29-9ed2-bb73390e47f8.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-7583874e-6e51-4370-968d-3143bd958aac.png"
+  ],
+  "data": {
+   "note": "Unable to complete the full task as no specific car listing was provided to verify. Euroncap.com was used to research safety ratings for potential estate cars, but the site does not contain car sales listings with the details requested (price, mileage, year, service history, MOT).",
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Euro NCAP Safety Ratings Research",
+     "summary": "Explored euroncap.com to research safe family estate cars. Reviewed Toyota models (Corolla, Yaris, RAV4, Prius, etc.) and Volkswagen models (Caddy, T-Cross, ID.4, Tayron). Most vehicles rated 4-5 stars. However, euroncap.com is a safety ratings website, not a car sales platform - it does not contain listings with prices, mileage, service history, or MOT information.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-2bbe94b8-b2f1-4e21-9742-41ce7d2ec0f4.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-075f88a2-e4df-4a29-9ed2-bb73390e47f8.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-7583874e-6e51-4370-968d-3143bd958aac.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Task Limitation - No Specific Listing Provided",
+     "summary": "The task requested verifying a specific car listing (price, mileage, year, service history, MOT) but no listing URL or specific car was provided. Euroncap.com only provides safety ratings, not car listings. Could not verify any specific vehicle's price, mileage, service history, or MOT.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-2bbe94b8-b2f1-4e21-9742-41ce7d2ec0f4.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-075f88a2-e4df-4a29-9ed2-bb73390e47f8.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/60c72fa7-f7df-470e-b211-1e66746aae54/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/60c72fa7-f7df-470e-b211-1e66746aae54/screenshot-7583874e-6e51-4370-968d-3143bd958aac.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "check-1",
+  "lens": "Listing check",
+  "site": "Listing page",
+  "url": "https://www.whatcar.com/skoda/octavia/hatchback/review/n39",
+  "stage": "check",
+  "candidate": null,
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-f1ee81b6-995e-49ea-9b98-e12aebec32d3.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-befc071d-eba4-447e-9ddf-2bd3ae441877.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-03e1f72c-9d88-45f6-ab46-8de9c6150693.png"
+  ],
+  "data": {
+   "note": "Found 3 suitable Skoda Octavia Estate listings within budget. Budget exhausted before being able to open individual listings to verify service history and MOT details. All 3 listings are under \u00a315,000, under 60,000 miles, Petrol, Automatic, and 2020 reg. The Colchester, Essex listing (\u00a312,950, 54,609 miles) is closest to Manchester.",
+   "findings": [
+    {
+     "url": null,
+     "facts": {
+      "listings": [
+       {
+        "name": "Skoda Octavia 1.5 TSI ACT SE Drive DSG Euro 6 (s/s) 5dr",
+        "year": "2020 reg",
+        "price": "\u00a312,950",
+        "mileage": "54,609 Miles",
+        "location": "Colchester, Essex",
+        "price_rating": "Good price"
+       },
+       {
+        "name": "Skoda Octavia 1.5 TSI ACT SE Drive DSG Euro 6 (s/s) 5dr",
+        "year": "2020 reg",
+        "price": "\u00a312,585",
+        "mileage": "49,215 Miles",
+        "location": "Milton Keynes, Buckinghamshire",
+        "price_rating": "Great price"
+       },
+       {
+        "name": "Skoda Octavia 1.5 TSI ACT SE Drive DSG Euro 6 (s/s) 5dr",
+        "year": "2020 reg",
+        "price": "\u00a313,495",
+        "mileage": "49,446 Miles",
+        "location": "Chard, Somerset",
+        "price_rating": "Good price"
+       }
+      ]
+     },
+     "score": null,
+     "subject": "Skoda Octavia Estate - Filtering Results",
+     "summary": "Found 3 Skoda Octavia Estate listings matching all criteria (Petrol, Automatic, max \u00a315,000, max 60,000 miles, from 2020). The closest to Manchester is in Colchester, Essex.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-f1ee81b6-995e-49ea-9b98-e12aebec32d3.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-befc071d-eba4-447e-9ddf-2bd3ae441877.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-03e1f72c-9d88-45f6-ab46-8de9c6150693.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/skoda/octavia/hatchback/review/n39",
+     "facts": null,
+     "score": null,
+     "subject": "Skoda Octavia Review Summary (whatcar.com)",
+     "summary": "The Skoda Octavia (2020-present) is recommended as a used family car with good boot space, reasonable running costs, and strong safety ratings. The 1.5 TSI ACT petrol engine is a reliable choice with DSG automatic transmission.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-f1ee81b6-995e-49ea-9b98-e12aebec32d3.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-befc071d-eba4-447e-9ddf-2bd3ae441877.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/1068ac08-f7e3-473c-91e2-b6b7fc33dca9/screenshot-03e1f72c-9d88-45f6-ab46-8de9c6150693.png"
+     ]
+    }
+   ]
+  }
+ }
+]

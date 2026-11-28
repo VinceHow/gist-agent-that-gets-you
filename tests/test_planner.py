@@ -147,6 +147,7 @@ def test_every_used_question_has_a_default():
     d["dimensions"].append({"id": "court", "label": "Where you play", "kind": "place", "hint": "map_pin",
                             "prompt": "Where do you play?", "why": "Shops near you."})
     d["sources"][3]["task"] = "Find {areas} under {budget} near {court}"
+    d["sources"][2]["task"] = "Travel time from {candidate} to {court}"
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert pack is None and any("court" in e and "default" in e for e in errs)     # no city to fall back on
     d["persona"]["city"] = "Bath"
@@ -181,3 +182,61 @@ def test_trimmed_fanout_keeps_a_fillable_task():
         if s["stage"] == "area" and not s.get("per_candidate"):
             assert "{candidate}" not in s["task"]
     assert planner._agent_count(pack.sources) <= 4
+
+
+def test_buying_needs_a_listing_and_checks_only_open_listings():
+    d = _draft()
+    d["sources"] = [s for s in d["sources"] if s["stage"] != "listing"]
+    d["sources"][-1]["url"] = "https://www.euroncap.com/"                 # a check aimed back at a review site
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("listing" in e for e in errs)
+    pack, _ = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert all(s["url"] == "{listing_url}" for s in pack.sources if s["stage"] == "check")
+
+
+def test_listing_agents_return_the_glance_keys():
+    pack, _ = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    facts = pack.result_schema["properties"]["findings"]["items"]["properties"]["facts"]
+    assert set(facts["properties"]) == {"price"}
+    shop = next(s for s in pack.sources if s["stage"] == "listing")
+    assert "price (Price)" in shop["task"] and "url" in shop["task"]
+
+
+def test_glance_reads_the_agents_own_fields():
+    from app.core import glance
+    pack, _ = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    pack.glance = [{"key": "mileage", "label": "Mileage", "from": "listing", "kind": "text"},
+                   {"key": "price", "label": "Price", "from": "listing", "kind": "money"},
+                   {"key": "year", "label": "Year", "from": "listing", "kind": "count", "words": ["year"]}]
+    pick = {"title": "Shoe A", "url": "https://shop.example/a"}
+    found = [{"source": "shop-1", "stage": "listing", "site": "Shop", "url": "https://shop.example/",
+              "data": {"findings": [{"subject": "Shoe A", "summary": "x", "url": "https://shop.example/a",
+                                     "facts": {"mileage": "45,000 miles", "price": "£14,495", "year": "2019"}}]}}]
+    got = {g["key"]: g["value"] for g in glance.glance(pack, pick, found)}
+    assert got == {"mileage": "45,000 miles", "price": "£14,495", "year": 2019}
+
+
+def test_glance_free_text_area_fact():
+    from app.core import glance
+    assert glance._read({"key": "reliability", "kind": "text"}, "Ok. reliability: Above average; boot 500l") == \
+        "Above average"
+
+def test_a_place_they_travel_to_needs_a_travel_lens():
+    d = _draft()
+    d["persona"]["city"] = "Bath"
+    d["dimensions"].append({"id": "club", "label": "Your club", "kind": "place", "hint": "map_pin",
+                            "prompt": "Where do you play?", "why": "Travel matters.", "default": "Bath Padel Club"})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert pack is None and any("travel time" in e and "{club}" in e for e in errs)
+    d["sources"][2]["task"] = "Public transport time from each of {candidates} to {club}"
+    d["sources"][2]["per_candidate"] = False
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
+    travel = next(s for s in pack.sources if "{club}" in s["task"])
+    assert travel.get("per_candidate") and "{candidate}" in travel["task"]
+    assert [s for s in pack.sources if s["stage"] == "area"][0] is travel        # kept first, trimmed last
+
+
+def test_no_place_no_travel_lens_needed():
+    pack, errs = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
