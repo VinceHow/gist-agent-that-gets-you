@@ -103,3 +103,11 @@ def test_slow_incident_io_never_blocks_a_run(client, inbox, monkeypatch):  # noq
     events.log_event(run, "act.error", {"id": "book-9", "error": "boom"})
     assert time.time() - t0 < 0.2                          # logging returns at once
     assert asyncio.run(incidents.send(incidents.body(run, {"kind": "action_failed", "source": "x", "detail": "d"}))) is None
+
+
+def test_guardrail_alert_matches_the_friendly_wording():
+    from app import incidents
+    for i, text in enumerate(("Stopped before a step that can't be undone, as it should; carrying on.",
+                              "Stopped before typing card details; carrying on.")):
+        a = incidents.alert_for({"run": f"r9{i}", "type": "agent.error", "data": {"source": "s", "error": text}})
+        assert a and a["kind"] == "guardrail"

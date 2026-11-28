@@ -51,7 +51,9 @@ def alert_for(ev: dict) -> dict | None:
     elif typ == "agent.error":
         st["failed"].add(src)
         err = str(d.get("error") or "")
-        if err.startswith(("stopped before an irreversible step", "stopped: tried to type card digits")):
+        low = err.lower()
+        if low.startswith(("stopped before an irreversible step", "stopped: tried to type card digits",
+                           "stopped before a step that can't be undone", "stopped before typing card details")):
             return {"kind": "guardrail", "source": src, "detail": err}
     elif typ == "act.error":
         err = str(d.get("error") or "")
