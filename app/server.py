@@ -209,9 +209,11 @@ async def go(sid: str, body: GoIn | None = None):
     mode = body.mode if body else "live"
     if mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
+    if mode == "replay" and getattr(s, "planning", False) and not _is_example(s.goal):
+        mode = "live"   # a journey the agent planned for a new goal has no recording of its own: run it for real
     if mode == "replay" and sessions.newest_recording(sessions.RECORDED, s.pack) is None:
         if getattr(s, "planning", False):
-            mode = "live"   # a journey the agent planned for a new goal has no recording: run it for real
+            mode = "live"
         else:
             raise HTTPException(404, "no recorded run")
     run = events.new_run()
