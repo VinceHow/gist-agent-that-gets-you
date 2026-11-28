@@ -106,6 +106,12 @@ def widget_params(inv: dict, dim) -> dict:
                 inv[k] = getattr(dim, k)
         if dim.unit and not inv.get("unit"):
             inv["unit"] = dim.unit
+    if w == "budget_band" and isinstance(inv.get("default"), (int, float)) and not isinstance(inv["default"], bool):
+        # the pack's figure is the ceiling they gave: stretch there, comfortable a little under
+        top = inv["default"]
+        step = inv.get("step") or 1
+        comfy = max(inv.get("min") or 0, round(top * 0.95 / step) * step)
+        inv["default"] = {"comfortable": int(comfy) if float(comfy).is_integer() else comfy, "stretch": top}
     if w == "scale":
         inv.update(min=1, max=5, step=1)
     if w == "stepper":
@@ -212,9 +218,26 @@ def normalize(pack, intent: Intent) -> Intent:
     return intent
 
 
+def fill_place_defaults(pack, intent: Intent) -> Intent:
+    """A place they skipped takes the question's default (else the pack's city), so no agent is sent without a
+    destination. Shown on the brief like any answer, so they can see and change it."""
+    city = str((pack.persona or {}).get("city") or "").strip()
+    pdef = (pack.persona or {}).get("defaults") or {}
+    for d in pack.dimensions:
+        if d.kind != "place" or intent.values.get(d.id) not in (None, "", {}, []):
+            continue
+        q = next((q for q in pack.scripted if q["dimension"] == d.id), {})
+        v = q.get("default") or pdef.get(d.id) or (f"{city} city centre" if city else None)
+        if v:
+            intent.values[d.id] = v
+    return intent
+
+
 def derive(pack, intent: Intent) -> Intent:
     """Fill priorities, deal-breakers and trade-offs from the answers. Fields the user edited are left alone."""
     normalize(pack, intent)
+    if intent.answers:                    # only once they have answered something: never before the survey
+        fill_place_defaults(pack, intent)
     edited = set(intent.values.get(EDITED_KEY) or [])
     pri, breakers, trades = [], [], []
     for d in pack.dimensions:
@@ -583,11 +606,27 @@ def _ground(pack, inv: dict, scout: dict) -> dict:
     return inv
 
 
+def _preferred(pack, q: dict) -> dict:
+    """The richer control where it clearly fits better: a money ceiling as comfortable + stretch, a hard-no list
+    as must / nice / no."""
+    d = pack.dimension(q["dimension"])
+    if d is None:
+        return q
+    want = None
+    if d.kind == "number" and d.unit and len(d.unit) == 1 and not d.unit.isalpha() and q.get("widget") == "slider":
+        want = "budget_band"
+    elif d.kind == "text" and q.get("widget") == "toggle_set" and (q.get("options") or d.options):
+        want = "tristate"
+    if want and want in _widgets_for(d, q) and _widget_fits(want, q, d):
+        q = widget_params(dict(q, widget=want), d)
+    return q
+
+
 def fallback_survey(pack, scout: dict | None = None) -> dict:
     """The pack's scripted questions as one survey; real ranges still applied, scripted options kept."""
     scout = dict(scout or {}, candidates=[])
     return {"title": pack.title, "intro": pack.goal,
-            "questions": [_ground(pack, inv, scout) for inv in pack.scripted], "grounded_in": []}
+            "questions": [_preferred(pack, _ground(pack, inv, scout)) for inv in pack.scripted], "grounded_in": []}
 
 
 async def make_survey(pack, goal: str, scout: dict | None) -> dict:
@@ -653,6 +692,7 @@ async def make_survey(pack, goal: str, scout: dict | None) -> dict:
         used.add(dim_id)
         questions.append(inv)
     questions += [by_dim[d] for d in dims if d not in used]   # never lose a question the pack needs
+    questions = [_preferred(pack, q) for q in questions]
     grounded = [{"fact": str(f["fact"]), "source": str(f.get("source", "")), "url": str(f.get("url", ""))}
                 for f in cited]
     return {"title": title, "intro": intro, "questions": questions, "grounded_in": grounded}
