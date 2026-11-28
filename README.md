@@ -62,6 +62,7 @@ They stop before any of that and ask you.
 | [PyYAML](https://pyyaml.org) | MIT |
 | [icalendar](https://github.com/collective/icalendar) | BSD-2-Clause |
 | [Pillow](https://python-pillow.org) | MIT-CMU (HPND) |
+| [incident.io](https://incident.io) alerts (HTTP alert source API, optional: on-call alerts when Gist needs a person) | service, used through its public API |
 | [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) | LGPL-3.0-or-later |
 
 Gist itself is MIT licensed (see `LICENSE`).

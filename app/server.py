@@ -51,6 +51,8 @@ def _ends(ev: dict, run: str) -> bool:
 app = FastAPI(title="Gist")
 from app import voice  # noqa: E402  (after the .env.local load, so the key is seen)
 app.include_router(voice.router)
+from app import incidents  # noqa: E402
+incidents.install()   # alerts to incident.io when something needs a person (off unless configured)
 if WEB.is_dir():
     app.mount("/web", StaticFiles(directory=WEB), name="web")
 
@@ -108,6 +110,7 @@ def health():
     return {"claude_cli": shutil.which("claude") is not None,
             "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
             "privacy": "on" if shots.privacy() else "off",
+            "incidents": "on" if incidents.enabled() else "off",
             "voice": "on" if voice.enabled() else "off",
             "contact_present": all(os.environ.get(f"GIST_CONTACT_{k}", "").strip() for k in ("NAME", "EMAIL", "PHONE")),
             "packs": list_packs(),
