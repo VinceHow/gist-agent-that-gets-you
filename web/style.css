@@ -846,3 +846,21 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
 .goal-wrap:focus-within, .place:focus-within, .textarea:focus-visible { box-shadow: 0 0 0 2.5px var(--ink), 4px 5px 0 1px var(--pop); }
 .btn:disabled { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---- survey notes: crosses for things to rule out; brief phrases are buttons back to their question ---- */
+.chips.rules-out .chip.on:not(.none) { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.chips.rules-out .chip.on:not(.none) .tick { background: var(--bad); border-color: var(--bad); color: #fff; }
+.brief-phrase { font: inherit; color: inherit; letter-spacing: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.brief-phrase:hover { text-decoration-color: var(--ink); }
+.brief-phrase.new { background: var(--pop); border-radius: 4px; padding: 0 4px; margin: 0 -4px; }
+/* fuzzy slider: double-click the handle and the answer blurs into a soft band either side */
+.range-track { position: relative; }
+.fuzz { position: absolute; top: 50%; height: 34px; transform: translateY(-50%); border-radius: 99px; background: var(--pop);
+  filter: blur(7px); opacity: 0; transition: opacity .3s ease, left .15s ease, width .15s ease; pointer-events: none; }
+.slider-wrap.is-fuzzy .fuzz { opacity: .95; }
+.slider-wrap.is-fuzzy input[type=range]::-webkit-slider-thumb { box-shadow: 0 0 0 10px rgba(255, 220, 133, .55), 0 0 18px 14px rgba(255, 220, 133, .5); }
+.slider-wrap.is-fuzzy input[type=range]::-moz-range-thumb { box-shadow: 0 0 0 10px rgba(255, 220, 133, .55), 0 0 18px 14px rgba(255, 220, 133, .5); }
+.big-num .about { font-size: .45em; color: var(--ink-2); font-weight: 500; margin-right: 6px; }
+.big-num .fuzz-range { display: block; font-family: var(--sans); font-size: 15px; font-weight: 500; color: var(--ink-2); margin-top: 4px; letter-spacing: 0; }
+.range-track input[type=range] { position: relative; z-index: 1; }

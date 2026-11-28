@@ -220,7 +220,6 @@ function renderStart() {
   const examples = state.examples || [];
   const el = h('section', { class: 'screen center' },
     h('div', { class: 'start' },
-      h('div', { class: 'eyebrow' }, 'Say what you really want'),
       h('h1', {}, 'What are you trying to do?'),
       h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
       h('div', { class: 'goal-wrap' + (state.voice && micSupported() ? ' has-mic' : '') }, ta,
@@ -384,18 +383,35 @@ function buildWidget(inv) {
       const def = Number(inv.default ?? Math.round((min + max) / 2 / step) * step);
       const num = h('div', { class: 'big-num' });
       const range = h('input', { type: 'range', min, max, step, value: def });
+      const fuzzEl = h('div', { class: 'fuzz', 'aria-hidden': 'true' });
+      // Double-click the handle to make the answer fuzzy: a soft band either side, sent as a range.
+      let fuzzy = false;
+      const band = (v) => {
+        const f = Math.max(step, Math.round((v * 0.1) / step) * step);
+        return { lo: Math.max(min, v - f), hi: Math.min(max, v + f) };
+      };
       const paint = () => {
         const v = Number(range.value);
-        const pct = ((v - min) / (max - min || 1)) * 100;
+        const at = (x) => ((x - min) / (max - min || 1)) * 100;
+        const pct = at(v);
         range.style.background = `linear-gradient(to right, var(--accent) ${pct}%, var(--line) ${pct}%)`;
         const unit = inv.unit || '';
-        if (CURRENCY.has(unit) || !unit) num.textContent = fmtNum(v, unit);
-        else num.replaceChildren(Number(v).toLocaleString('en-GB'), h('small', {}, unit));
+        const big = (x) => (CURRENCY.has(unit) || !unit ? fmtNum(x, unit) : [Number(x).toLocaleString('en-GB'), h('small', {}, unit)]);
+        wrap.classList.toggle('is-fuzzy', fuzzy);
+        if (fuzzy) {
+          const { lo, hi } = band(v);
+          fuzzEl.style.left = `${at(lo)}%`; fuzzEl.style.width = `${at(hi) - at(lo)}%`;
+          num.replaceChildren(h('span', { class: 'about' }, 'about '), ...[big(v)].flat(),
+            h('span', { class: 'fuzz-range' }, `${fmtNum(lo, unit)} to ${fmtNum(hi, unit)}`));
+        } else num.replaceChildren(...[big(v)].flat());
       };
-      range.addEventListener('input', paint); paint();
-      body = h('div', { class: 'slider-wrap' }, num, range,
+      range.addEventListener('input', paint);
+      range.addEventListener('dblclick', () => { fuzzy = !fuzzy; paint(); toast(fuzzy ? 'Fuzzy: a rough range around this.' : 'Back to an exact figure.'); });
+      const wrap = h('div', { class: 'slider-wrap' }, num, h('div', { class: 'range-track' }, fuzzEl, range),
         h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, inv.unit)), h('span', {}, fmtNum(max, inv.unit))));
-      getValue = () => Number(range.value);
+      paint();
+      body = wrap;
+      getValue = () => { const v = Number(range.value); if (!fuzzy) return v; const { lo, hi } = band(v); return { min: lo, max: hi }; };
       break;
     }
     case 'rank': {
@@ -429,13 +445,16 @@ function buildWidget(inv) {
     case 'toggle_set': {
       const picked = new Set(Array.isArray(inv.default) ? inv.default : []);
       let none = false;
-      const wrap = h('div', { class: 'chips' });
+      // A list of things to rule out marks each pick with a cross, not a tick.
+      const rulesOut = /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
+      const mark = rulesOut ? '✕' : '✓';
+      const wrap = h('div', { class: 'chips' + (rulesOut ? ' rules-out' : '') });
       const draw = () => {
         wrap.replaceChildren(
           ...(inv.options || []).map((o) => h('button', {
             class: 'chip' + (picked.has(o) ? ' on' : ''),
             onclick: () => { none = false; picked.has(o) ? picked.delete(o) : picked.add(o); draw(); },
-          }, h('span', { class: 'tick' }, '✓'), o)),
+          }, h('span', { class: 'tick' }, mark), o)),
           h('button', { class: 'chip none' + (none ? ' on' : ''), onclick: () => { none = !none; picked.clear(); draw(); } },
             h('span', { class: 'tick' }, '✓'), 'None of these'));
       };
@@ -582,7 +601,7 @@ function phraseOf(inv, v) {
   if (typeof v === 'object') {
     if (v.label) return clip(v.label);
     if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
-    if ('min' in v && 'max' in v) return `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
+    if ('min' in v && 'max' in v) return inv.widget === 'slider' ? `about ${fmtNum((v.min + v.max) / 2, unit)}` : `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
     if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
     const keen = Object.entries(v).filter(([, x]) => x === true || x === 'must' || x === 'yes').map(([k]) => k);
     return keen.length ? clip(keen.slice(0, 3).join(', ')) : '';
@@ -597,6 +616,7 @@ const SINGLE_PICK = new Set(['this_or_that', 'choice']);
 // played-back headline through the run and the shortlist.
 const $brief = h('div', { class: 'brief-bar', hidden: true });
 document.body.append($brief);
+let surveyJump = null;           // the questions screen's "go to this answer", while it is up
 const briefPhrases = new Map();   // invitation id -> phrase, in question order
 let briefOrder = [];
 let briefNew = null;
@@ -609,7 +629,8 @@ function syncBrief(key) {
       label = 'So far';
       ps.forEach((id, i) => {
         if (i) kids.push(', ');
-        kids.push(h('span', { class: 'brief-phrase' + (id === briefNew ? ' new' : '') }, briefPhrases.get(id)));
+        kids.push(h('button', { type: 'button', class: 'brief-phrase' + (id === briefNew ? ' new' : ''), title: 'Change this answer',
+          onclick: () => surveyJump && surveyJump(id) }, briefPhrases.get(id)));
       });
     }
   } else if (inRun(k) && state.playback && state.playback.headline) {
@@ -639,7 +660,9 @@ function screenSurvey(survey) {
     const card = h('article', { class: 'qcard', 'data-id': inv.id, hidden: i !== 0 },
       h('div', { class: 'qmain' },
         h('h2', {}, inv.prompt),
-        inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
+        inv.widget === 'slider'
+          ? h('p', { class: 'why' }, h('b', {}, 'Not sure exactly? '), 'Double-click the handle to make it fuzzy.')
+          : inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
         h('div', { class: 'widget' }, body),
         reply));
     w.card = card;
@@ -735,6 +758,7 @@ function screenSurvey(survey) {
       e.preventDefault(); next();
     }
   };
+  surveyJump = (id) => { const i = widgets.findIndex((w) => w.inv.id === id); if (i >= 0) { go(i); widgets[i].card.querySelector('button, input, textarea, [tabindex]')?.focus({ preventScroll: true }); } };
   go(0);
   show(el, 'survey');
 }
