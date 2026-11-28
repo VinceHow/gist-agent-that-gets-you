@@ -455,6 +455,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
         if stage != STAGES[-1]:
             await _check_in(run_id, pack, intent, ctx, results, ids, stage)
 
+    log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
     synth = await _synthesise(pack, ctx["intent"], results, areas, listings, intent)
     log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
