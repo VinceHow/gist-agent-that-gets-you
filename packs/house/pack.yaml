@@ -67,12 +67,6 @@ scripted:
     prompt: Any of these a hard no?
     why: Hard nos are filtered out before you ever see a listing.
     options: [On a main road, Flat or maisonette, Leasehold, Needs a full renovation, No parking]
-  - id: q-places
-    widget: toggle_set
-    dimension: places
-    prompt: Which of these areas would you be happy to live in?
-    why: These are the areas families moving here most often look at; we'll compare the ones you pick.
-    options: [Didsbury, Chorlton, Sale, Altrincham, Urmston, Prestwich, Heaton Moor, Marple]
   - id: q-budget
     widget: slider
     dimension: budget
