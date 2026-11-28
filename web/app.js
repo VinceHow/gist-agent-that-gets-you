@@ -95,7 +95,9 @@ function goTo(key) {
   if (inRun(key) && run && run.el === el) {
     const step = key === 'run' ? 'agents' : (run.step === 'agents' ? 'shortlist' : run.step);
     if (!inRun(state.screen)) show(el, key, true);
+    const moved = run.userMoved, same = step === run.step;
     goStep(run, step);
+    if (same) run.userMoved = moved;   // coming back to where the run already was is not a move
     return;
   }
   // An earlier step can be done again until the agents have set off; after that it is there to read.
@@ -250,7 +252,13 @@ function screenScout(scoutRun) {
     status.replaceChildren('Your questions are ready');
     status.classList.add('ok');
     const readFor = planShownAt ? Math.max(0, planShownAt + (FAST ? 800 : 4500) - Date.now()) : 0;   // let the plan be read
-    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, Math.max(scoutDone ? 1600 : 400, readFor));
+    // Move on only while this homework is still the one on the path, and only when the user is looking at it.
+    const goOn = () => {
+      if (visited.scout !== el) return;
+      if (state.screen !== 'scout') { setTimeout(goOn, 400); return; }
+      screenSurvey(surveyReady);
+    };
+    setTimeout(() => { clearInterval(poll); stop && stop(); goOn(); }, Math.max(scoutDone ? 1600 : 400, readFor));
   };
   const planSlot = h('div', { class: 'plan-slot', 'data-slot': 'plan' });
   let planShownAt = 0;
@@ -606,7 +614,7 @@ async function goPlayback(given) {
     return h('div', { class: `pb-sec ${key}${key === 'priorities' ? ' wide' : ''}` }, h('h3', {}, h('i'), label), list);
   });
 
-  const goBtn = h('button', { class: 'btn lg', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
+  const goBtn = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
   const el = h('section', { class: 'screen playback enter' },
     h('div', { class: 'pb-card' },
       h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
