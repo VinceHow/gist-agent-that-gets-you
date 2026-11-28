@@ -1,11 +1,14 @@
 # Gist
 
-![Gist: what are you trying to do?](docs/images/home.png)
+![Gist: the agent that gets you](docs/images/cover.png)
 
 **Agents can now do almost anything on the web. The hard part is explaining to them what you actually want.**
 
 Gist is an agent with a new intent layer. You say a goal in your own words; Gist helps you draw out what really
 matters to you, sends a team of agents across the web to do the job, and comes back with choices you can trust.
+
+### ▶ Watch the demo
+[![Watch the Gist demo on YouTube](https://img.youtube.com/vi/0nS6BJTzMlw/hqdefault.jpg)](https://www.youtube.com/watch?v=0nS6BJTzMlw)
 
 ## The bigger idea
 The things we want are personal, and personal desires are messy. They're full of trade-offs we've never put into
@@ -58,6 +61,37 @@ flowchart LR
 | You choose | Three options, each reason tied to a finding from a named site. | Trust comes from evidence you can check. |
 | It acts with your OK | Free times from your calendar, viewing requests or a basket filled in, each waiting for your Send. | Nothing irreversible happens in your name without you. |
 | It remembers you | Next time, the questions you've answered before are already filled in. | Each journey brings the agent closer to what you mean. |
+
+### See it in action
+Every screen below is from a real run: a couple moving to Manchester, looking for a family home.
+
+**1. You say it.** One box, in your own words. Type it or say it.
+
+![Start screen](docs/images/1-home.png)
+
+**2. Gist asks.** A few questions built for this goal, each saying why it asks. Trade-offs become choices you can
+tap, not paragraphs you have to write.
+
+![If you can only have one, which wins?](docs/images/2-ask.png)
+
+A budget has a comfortable limit and a stretch, because that's how people actually think about money. The strip at
+the bottom builds your intent as you go.
+
+![Where does the budget really top out?](docs/images/3-budget.png)
+
+**3. Agents do the legwork.** A team of agents works real sites side by side: Ofsted reports, Google Maps, Rightmove.
+When the world doesn't fit what you asked for, Gist comes back with one sharp question instead of guessing.
+
+![Agents at work, and Gist needs you](docs/images/4-agents.png)
+
+**4. You choose.** The three that fit you best, with the facts you said matter, each backed by what the agents found.
+
+![The 3 that fit you best](docs/images/5-shortlist.png)
+
+**5. It acts with your OK.** Gist checks your calendar for free times and fills in each viewing request, then stops.
+Nothing goes out until you press Send on that card.
+
+![Request a viewing](docs/images/6-act.png)
 
 Under the hood: H Company's computer-use agents do the browsing, Claude plans each journey and writes the questions,
 Cognee holds the memory, ElevenLabs handles voice, and incident.io pages a person if Gist gets stuck.
