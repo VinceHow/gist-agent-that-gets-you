@@ -3,7 +3,7 @@
 Domain-free: the pack and the intent carry every domain word. Any model failure or timeout means no check-in.
 """
 from __future__ import annotations
-import asyncio, json
+import asyncio, json, re
 
 from app.core.engine import intent_text
 from app.core.intent import Intent
@@ -28,8 +28,92 @@ SCHEMA = {"type": "object", "properties": {
     "required": ["conflict", "question", "options"]}
 
 
+# ---------- deterministic pre-check: a found number over a hard limit always triggers a check-in ----------
+
+def _rows(data) -> list[dict]:
+    if isinstance(data, dict):
+        if isinstance(data.get("findings"), list):
+            return [r for r in data["findings"] if isinstance(r, dict)]
+        if isinstance(data.get("data"), (dict, list)):
+            return _rows(data["data"])
+        lists = [v for v in data.values() if isinstance(v, list) and v and all(isinstance(x, dict) for x in v)]
+        return max(lists, key=len) if lists else [data]
+    if isinstance(data, list):
+        out = []
+        for x in data:
+            out += _rows(x) if isinstance(x, dict) and ("findings" in x or "data" in x) else \
+                ([x] if isinstance(x, dict) else [])
+        return out
+    return []
+
+
+def _n(s: str) -> float | None:
+    m = re.match(r"(\d[\d,]*\.?\d*)\s*([kKmM](?![a-zA-Z]))?", s.strip())
+    if not m:
+        return None
+    v = float(m.group(1).replace(",", ""))
+    return v * {"k": 1e3, "m": 1e6}.get((m.group(2) or "").lower(), 1)
+
+
+def _values_for(row: dict, dim) -> list[float]:
+    """Numbers in this row carrying the dimension's unit, or in facts named after the dimension or unit."""
+    unit = dim.unit
+    vals = []
+    facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
+    for k, v in {**{k: v for k, v in row.items() if k != "facts"}, **facts}.items():
+        kl = str(k).lower()
+        if (unit.isalpha() and unit.lower() in kl) or dim.id in kl or kl in dim.id:
+            n = v if isinstance(v, (int, float)) and not isinstance(v, bool) else _n(str(v)) if v else None
+            if n is not None:
+                vals.append(float(n))
+    text = " ".join(str(row.get(k, "")) for k in ("summary", "subject", "text", "description"))
+    if unit.isalpha():
+        pat = r"(\d[\d,]*\.?\d*)\s*" + re.escape(unit) + r"[a-z]*\b"
+        vals += [float(m.replace(",", "")) for m in re.findall(pat, text, re.I)]
+    elif unit:
+        pat = re.escape(unit) + r"\s*(\d[\d,]*\.?\d*\s*[kKmM]?)"
+        vals += [v for v in (_n(m) for m in re.findall(pat, text)) if v is not None]
+    return vals
+
+
+def _fmtn(v: float, unit: str) -> str:
+    n = int(v) if float(v).is_integer() else v
+    s = f"{n:,}" if isinstance(n, int) and abs(n) >= 10000 else str(n)
+    return f"{unit}{s}" if unit and not unit.isalpha() else f"{s} {unit}".strip()
+
+
+def limit_conflict(pack, intent: Intent, findings) -> dict | None:
+    """A candidate over a numeric limit. Money-like units fire only when nothing found fits (the shortlist already
+    drops single over-limit picks); other units fire on the worst offender."""
+    rows = [r for r in _rows(findings) if str(r.get("subject") or r.get("title") or r.get("name") or "").strip()]
+    for dim in pack.dimensions:
+        lim = intent.values.get(dim.id)
+        if dim.kind != "number" or not dim.unit or not isinstance(lim, (int, float)) or isinstance(lim, bool):
+            continue
+        seen = []
+        for r in rows:
+            vals = _values_for(r, dim)
+            if vals:
+                seen.append((str(r.get("subject") or r.get("title") or r.get("name")).strip(), max(vals)))
+        over = [(c, v) for c, v in seen if v > lim]
+        if not over or (not dim.unit.isalpha() and len(over) < len(seen)):
+            continue
+        cand, v = max(over, key=lambda cv: cv[1])
+        n, l = _fmtn(v, dim.unit), _fmtn(lim, dim.unit)
+        return {"question": f"{cand} is {n}, over your {l} limit. Drop it, or stretch?",
+                "options": [f"Drop {cand}", f"Stretch to {n}", "Keep it but rank it lower"]}
+    return None
+
+
 async def find_conflict(pack, intent: Intent, findings) -> dict | None:
-    """findings: whatever the agents returned so far (list or dict of JSON). Returns {question, options} or None."""
+    """findings: whatever the agents returned so far (list or dict of JSON). Returns {question, options} or None.
+    A found number over a hard limit always asks (no model needed); softer clashes go to the model."""
+    try:
+        hard = limit_conflict(pack, intent, findings)
+    except Exception:
+        hard = None
+    if hard:
+        return hard
     try:
         blob = json.dumps(findings, ensure_ascii=False, default=str)[:MAX_FINDINGS_CHARS]
         user = f"What they want:\n{intent_text(pack, intent)}\n\nWhat the agents found so far:\n{blob}"
