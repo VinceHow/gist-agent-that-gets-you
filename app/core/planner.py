@@ -59,6 +59,8 @@ From their goal, write the whole journey as JSON:
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
   travel time), options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
+  EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
+  goal (e.g. the city's main station or centre); choices to what they hinted at.
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
   the candidates: picking which ones to research is the agents' job.
 - candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
@@ -194,6 +196,41 @@ def _fit_budget(sources: list[dict], max_agents: int) -> list[dict]:
     return sources
 
 
+def _defaults(dims: list, scripted: list[dict], city: str, errs: list[str]) -> dict:
+    """A value for every question, used when they skip it: what the plan proposed, else a sensible neutral one.
+    Also written onto the question so the widget starts there."""
+    out = {}
+    by = {q["dimension"]: q for q in scripted}
+    for d in dims:
+        q = by.get(d.id)
+        v = q.get("default") if q else None
+        if d.hint in ("toggle_set", "tristate"):           # a skipped hard-no list means none, never an option
+            v = "none"
+        elif d.hint in ("rank", "points") and d.options:     # a skipped ranking keeps the order offered
+            v = list(d.options)
+        if v in (None, "", []):
+            if d.kind == "place":
+                v = f"{city} city centre" if city else None
+                if v is None:
+                    errs.append(f"dimension {d.id}: a place question needs a default (e.g. the main station or "
+                                f"centre of the city in the goal)")
+            elif d.kind == "number" and d.min is not None and d.max is not None:
+                v = (d.min + d.max) / 2
+            elif d.kind in ("rank",) and d.options:
+                v = list(d.options)
+            elif d.kind == "text" and d.options:          # deal-breakers left blank: none
+                v = "none"
+            elif d.kind == "choice":
+                v = "no preference"
+            elif d.kind == "bool":
+                v = "no preference"
+        if v not in (None, "", []):
+            out[d.id] = v
+            if q is not None and q.get("default") in (None, "", []) and d.kind in ("place", "number"):
+                q["default"] = v
+    return out
+
+
 def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack | None, list[str]]:
     """Turn the model's draft into a Pack, or return the problems found."""
     errs: list[str] = []
@@ -258,6 +295,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if stage != "check" and not _https(url):
             errs.append(f"source {sid}: url must be a real https address, got {url!r}")
             continue
+        task = re.sub(r"[£$€](\{[a-zA-Z_]+\})", r"\1", task)   # values already carry their unit
         bad = _placeholders(task) - allowed
         if bad:
             errs.append(f"source {sid}: unknown placeholders {sorted(bad)} (use only {sorted(allowed)})")
@@ -294,7 +332,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if d.options and len({o.lower() for o in d.options} & pool) >= 2:
             d.from_scout, d.options = True, []
             scripted = [q for q in scripted if q["dimension"] != d.id]
-    if not 3 <= len(scripted) <= 7:
+    if not 3 <= len(scripted) <= 8:
         errs.append(f"need 4-7 questions that are not a pick among the candidates, got {len(scripted)}")
     seed = [str(c) for c in (scout or {}).get("candidates") or [] if str(c).strip()] or \
            [str(c) for c in cands.get("seed") or [] if str(c).strip()]
@@ -351,14 +389,29 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     if any(x["kind"] == "calendar" for x in actions):
         act["slot_rules"] = dict(SLOT_RULES)
 
+    persona = raw.get("persona") or {}
+    city = str(persona.get("city") or "").strip()
+    defaults = _defaults(dims, scripted, city, errs)
+    used = set()
+    for src in sources:
+        used |= _placeholders(src["task"])
+    for x in act.get("actions", []):
+        used |= _placeholders(str(x.get("task", "")) + " " + str(x.get("message", "")) + " " +
+                              json.dumps(x.get("variant") or {}))
+    for d in dims:
+        if d.id in used and d.id not in defaults:
+            errs.append(f"dimension {d.id} is used in a task but has no default; give it one")
+        if d.id in used and d.kind == "place":                   # degrade gracefully if they clear it
+            for src in sources:
+                if "{" + d.id + "}" in src["task"]:
+                    src["task"] += f" If {d.label.lower()} is not given, use {defaults.get(d.id, 'the city centre')}."
     if errs:
         return None, errs
     title = str(raw.get("title") or "Your plan").strip()
-    persona = raw.get("persona") or {}
     name = f"plan_{_slug(title)}_{hashlib.sha1(goal.encode()).hexdigest()[:6]}"
     pack = Pack(name=name, title=title, goal=str(raw.get("goal") or goal).strip(),
                 persona={"name": "you", "situation": str(persona.get("situation") or goal),
-                         "opening": str(persona.get("opening") or goal), "city": str(persona.get("city") or "")},
+                         "opening": str(persona.get("opening") or goal), "city": city, "defaults": defaults},
                 dimensions=dims, scripted=scripted, sources=sources,
                 task_template=TASK_TEMPLATE.replace("{role}", str(raw.get("role") or "someone").strip()),
                 synthesis=str(raw.get("synthesis") or "Rank against the brief: deal-breakers first, then priorities."),
