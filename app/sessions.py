@@ -114,7 +114,7 @@ async def _fb_run_plan(run_id: str, pack: Pack, intent: Intent) -> None:
                                                     "seconds": round(time.time() - t0, 1)}})
 
 
-SCOUT_FAST_CAP = 30.0   # seconds of scout when a past journey closely matches the goal
+SCOUT_FAST_CAP = float(os.environ.get("GIST_SCOUT_FAST_CAP", "15"))   # scout seconds on a close past journey
 SCOUT_LIMIT = 100.0   # seconds before the survey stops waiting for the scout
 CLASSIFY_TIMEOUT = 5.0
 

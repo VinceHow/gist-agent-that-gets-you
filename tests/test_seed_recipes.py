@@ -58,7 +58,7 @@ def test_scout_cap_is_passed_only_when_close(monkeypatch):
         s = sessions.Session(id="t", pack=sessions.scout_pack(goal), intent=sessions.Intent(pack="plan"), goal=goal)
         s.scout_run = sessions.events.new_run()
         asyncio.run(sessions._scout_and_plan(s, goal))
-    assert caps == [sessions.SCOUT_FAST_CAP, None]
+    assert caps == [sessions.SCOUT_FAST_CAP, None] and sessions.SCOUT_FAST_CAP == 15.0
     monkeypatch.setenv("GIST_RECIPE_FASTPATH", "0")
     caps.clear()
     s = sessions.Session(id="t", pack=sessions.scout_pack("x"), intent=sessions.Intent(pack="plan"), goal="x")
@@ -91,3 +91,14 @@ def test_a_recipe_never_replaces_research(client, monkeypatch):   # noqa: F811
 
 
 from tests.test_api import client  # noqa: E402,F401
+
+
+def test_a_capped_scout_still_starts_its_agents(monkeypatch, tmp_path):
+    from app.core import events as ev, executor
+    from app.core.packs import load_pack
+    monkeypatch.setattr(ev, "RUNS", tmp_path)
+    monkeypatch.setenv("GIST_FAKE", "1")
+    run = ev.new_run()
+    asyncio.run(executor.run_scout(run, load_pack("house"), "a goal", cap=15))
+    evs = ev.read_events(run)
+    assert any(e["type"] == "agent.started" for e in evs) and evs[-1]["type"] == "scout.done"

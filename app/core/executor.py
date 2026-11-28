@@ -200,7 +200,8 @@ def _plan(pack, cands: list[str], budget: dict | None = None) -> list[dict]:
     return plan
 
 
-async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None):
+async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None,
+                     floor: float | None = None):
     if sem.locked():
         log_event(run_id, "agent.step", {"source": src_id, "text": "Waiting for a free agent"})
     async with sem:
@@ -208,7 +209,7 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
         own = int(seconds or src.get("max_seconds") or AGENT_SECONDS)
         if deadline is not None:
             left = deadline - time.monotonic()
-            if left < _min_left():
+            if left < (_min_left() if floor is None else floor):   # a short, deliberate cap still starts
                 _agent_error(run_id, src_id, "skipped: the run's time is used up")
                 return
             own = int(min(own, left))
@@ -781,7 +782,7 @@ async def run_scout(run_id: str, pack, goal: str, cap: float | None = None) -> N
     deadline = time.monotonic() + cap if cap else None
     await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, _slots(), stats, results,
                                       seconds=int(min(cap or 10 ** 6, s.get("max_seconds") or SCOUT_SECONDS)),
-                                      deadline=deadline)
+                                      deadline=deadline, floor=1.0 if cap else None)
                            for sid, s, task, url in _jobs(pack, srcs, ctx, SCOUT_TEMPLATE)])
     found = _findings(results, results.keys())
     seed = list((pack.candidates or {}).get("seed", []))
