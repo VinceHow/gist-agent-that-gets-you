@@ -249,3 +249,21 @@ def test_a_search_area_gets_no_travel_lens():
                             "role": "search_area", "prompt": "Where should we look?", "why": "Local shops."})
     pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
     assert errs == [] and not any("{near}" in s["task"] for s in pack.sources if s["stage"] == "area")
+
+
+def test_glance_rows_sharing_a_search_page_url_keep_their_own_facts():
+    # real run: two listings with the same search-results url; the second pick got the first one's facts
+    from app.core import glance
+    pack, _ = planner.build(_draft(), "x", None, {"max_agents": 6, "max_minutes": 4})
+    pack.glance = [{"key": "price", "label": "Price", "from": "listing", "kind": "money"},
+                   {"key": "year", "label": "Year", "from": "listing", "kind": "text"},
+                   {"key": "boot", "label": "Boot space", "from": "area", "lens": "Reviews", "kind": "text"}]
+    page = "https://shop.example/search?model=A"
+    found = [{"source": "shop-1", "stage": "listing", "site": "Shop", "url": page, "candidate": "Model A",
+              "data": {"findings": [
+                  {"subject": "2016 Model A EX", "url": page, "facts": {"price": "£10,950", "year": "2016"}},
+                  {"subject": "2013 Model A SE", "url": page, "facts": {"price": "£4,000", "year": "2013"}}]}},
+             {"source": "reviews-Model A", "stage": "area", "lens": "Reviews", "candidate": "Model A",
+              "data": {"findings": [{"subject": "Boot Space", "summary": "A roomy 500-litre boot. Seats split 60:40."}]}}]
+    got = {g["key"]: g["value"] for g in glance.glance(pack, {"title": "2013 Model A SE", "url": page}, found)}
+    assert got == {"price": "£4,000", "year": "2013", "boot": "A roomy 500-litre boot"}
