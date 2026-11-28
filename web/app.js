@@ -73,19 +73,48 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
 }
 
+// The steps along the top. A dot is a button once its step has been reached: back to look, forward again to where you were.
+const STEPS = [['start', 'Your goal'], ['scout', 'Homework'], ['survey', 'Questions'], ['brief', 'Your brief'], ['run', 'Agents at work'], ['results', 'Your shortlist']];
+const visited = {};   // step -> the screen last shown for it; a step that is not here cannot be jumped to
 function setDots(active) {
-  // start, ask, playback, run, results
-  const steps = ['start', 'scout', 'survey', 'brief', 'run', 'results'];
-  const i = steps.indexOf(active);
-  $dots.replaceChildren(...steps.map((_, j) => h('span', { class: 'dot' + (j < i ? ' done' : j === i ? ' now' : '') })));
+  const i = STEPS.findIndex(([k]) => k === active);
+  $dots.replaceChildren(...STEPS.map(([k, label], j) => {
+    const can = !!visited[k] && j !== i;
+    return h('button', {
+      type: 'button', class: 'dot' + (j < i ? ' done' : j === i ? ' now' : visited[k] ? ' seen' : ''),
+      title: label, 'aria-label': label, 'aria-current': j === i ? 'step' : null, disabled: !can, onclick: () => goTo(k),
+    });
+  }));
 }
 
-function show(screenEl, dotKey) {
+const inRun = (k) => k === 'run' || k === 'results';
+function goTo(key) {
+  const el = visited[key];
+  if (!el || key === state.screen) return;
+  const run = state.run;
+  if (inRun(key) && run && run.el === el) {
+    const step = key === 'run' ? 'agents' : (run.step === 'agents' ? 'shortlist' : run.step);
+    if (!inRun(state.screen)) show(el, key, true);
+    goStep(run, step);
+    return;
+  }
+  // An earlier step can be done again until the agents have set off; after that it is there to read.
+  el.querySelectorAll('button[data-redo]').forEach((b) => { b.textContent = b.dataset.redo; b.disabled = !!visited.run; });
+  show(el, key, true);
+}
+
+function show(screenEl, dotKey, revisit) {
+  if (!revisit) {   // moving on: whatever came after this step belongs to an older path
+    const i = STEPS.findIndex(([k]) => k === dotKey);
+    STEPS.forEach(([k], j) => { if (j > i) delete visited[k]; });
+    visited[dotKey] = screenEl;
+  }
   state.screen = dotKey;
   screenEl.dataset.screen = dotKey;
   setDots(dotKey);
   const old = $app.firstElementChild;
   const put = () => {
+    screenEl.classList.remove('leave');
     screenEl.classList.add('enter');
     $app.replaceChildren(screenEl);
     window.scrollTo({ top: 0 });
@@ -163,8 +192,9 @@ function renderStart() {
     placeholder: chosen?.persona?.opening ? `e.g. “${chosen.persona.opening}”` : 'Say it the way you’d say it to a friend…',
   });
   if (chosen?.persona?.opening) ta.value = chosen.persona.opening;
-  const go = h('button', { class: 'btn lg', onclick: () => submit() }, 'Go');
+  const go = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => submit() }, 'Go');
   const submit = () => {
+    if (go.disabled) return;
     const goal = ta.value.trim() || (chosen?.persona?.opening || '');
     if (!goal) { ta.focus(); toast('Tell us in a sentence or two what you’re trying to do.'); return; }
     go.disabled = true;
@@ -215,6 +245,7 @@ function screenScout(scoutRun) {
   let scoutDone = false, surveyReady = null, advanced = false;
   const advance = () => {
     if (advanced || !surveyReady) return;
+    if (visited.scout !== el) { advanced = true; clearInterval(poll); stop && stop(); return; }   // started over since
     advanced = true;
     status.replaceChildren('Your questions are ready');
     status.classList.add('ok');
@@ -507,7 +538,7 @@ function screenSurvey(survey) {
       h('h2', {}, inv.prompt),
       inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
       h('div', { class: 'widget' }, body))));
-  const submitBtn = h('button', { class: 'btn lg', onclick: () => submit() }, 'Play it back');
+  const submitBtn = h('button', { class: 'btn lg', 'data-redo': 'Play it back', onclick: () => submit() }, 'Play it back');
   const submit = async () => {
     const answers = [];
     for (const w of widgets) {
@@ -663,6 +694,7 @@ function startRunView(runId, isReplay) {
   run.step = 'agents';
 
   const el = h('section', { class: 'screen' }, checkpoints, steps.agents, steps.shortlist, steps.act);
+  run.el = el;
   show(el, 'run');
 
   timerInt = setInterval(() => {
@@ -680,7 +712,11 @@ function goStep(run, name) {
   run.step = name;
   run.userMoved = true;
   Object.entries(run.els.steps).forEach(([k, el]) => { el.hidden = k !== name; });
-  if (name !== 'agents') setDots('results');
+  if (visited.run !== run.el) return;   // an older run, no longer on the path
+  if (name !== 'agents') visited.results = run.el;
+  if (!inRun(state.screen)) return;     // the user is looking at an earlier step
+  state.screen = name === 'agents' ? 'run' : 'results';
+  setDots(state.screen);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -713,6 +749,7 @@ function finishAgents(run, stats) {
 function offerShortlist(run) {
   if (!run.done || !run.hasResults) return;
   run.els.toShortlist.hidden = false;
+  if (visited.run === run.el) { visited.results = run.el; if (inRun(state.screen)) setDots(state.screen); }
   if (!run.autoTimer) run.autoTimer = setTimeout(() => { if (!run.userMoved && run.step === 'agents') { goStep(run, 'shortlist'); run.userMoved = false; } }, 2500);
 }
 
@@ -1434,5 +1471,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- boot
+// The name in the corner starts over: back to the goal screen with nothing carried along.
+document.getElementById('brand').addEventListener('click', (e) => { e.preventDefault(); location.assign(location.pathname + location.search); });
 if (MOCK) mock = (await import('/web/mock.js')).createMock(qs);
 screenStart();

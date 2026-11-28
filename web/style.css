@@ -46,7 +46,13 @@ a { color: var(--accent); }
 .brand { font-family: var(--serif); font-size: 24px; font-weight: 600; display: flex; align-items: center; gap: 10px; letter-spacing: -.01em; }
 .brand-mark { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(from 200deg, var(--accent), var(--accent-2), var(--accent)); box-shadow: 0 0 0 4px var(--accent-soft); }
 .dots { display: flex; gap: 8px; }
-.dot { width: 8px; height: 8px; border-radius: 99px; background: var(--line); transition: all .35s ease; }
+.brand { color: inherit; text-decoration: none; cursor: pointer; justify-self: start; }
+.brand:focus-visible, .dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.dot { width: 8px; height: 8px; border-radius: 99px; background: var(--line); transition: all .35s ease; border: 0; padding: 0; position: relative; appearance: none; }
+.dot::after { content: ''; position: absolute; inset: -12px -4px; }
+.dot:enabled { cursor: pointer; }
+.dot:enabled:hover { transform: scale(1.5); background: var(--accent); }
+.dot.seen { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-2); }
 .dot.done { background: var(--accent-2); }
 .dot.now { background: var(--accent); width: 24px; }
 .topbar-right { justify-self: end; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
