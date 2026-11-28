@@ -54,9 +54,13 @@ From their goal, write the whole journey as JSON:
 - dimensions: 4-7 things to ask them, the ones that change what the agents search and how they rank. Each has
   id (snake_case), label, kind (number|choice|rank|bool|place|text), hint (widget: slider for numbers,
   this_or_that for a two-way choice, choice for 3+, rank to order 4-6 options, toggle_set for deal-breakers,
-  map_pin for a place, text otherwise), options (for choice/rank/toggle_set), unit/min/max/default for numbers
+  map_pin for a place, text otherwise; richer ones when they fit better: budget_band for a money ceiling,
+  points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
+  for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
+  travel time), options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
-  Include their budget if money is involved, and a toggle_set of deal-breakers.
+  Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
+  the candidates: picking which ones to research is the agents' job.
 - candidates: label (what the first stage compares, singular, e.g. "area" or "model") and 4-8 seed names.
 - sources (the sites): 1 scout source (quick web search for candidates and typical prices/ranges, stage scout);
   2-3 research lenses (stage area) that judge each candidate on what matters to them, each on a REAL public site
@@ -74,7 +78,7 @@ From their goal, write the whole journey as JSON:
 - act: calendar (true only if the next step is meeting someone in person), action_title (e.g.
   "Request a viewing: {title}"), action_task (open the pick's page and fill the real request/basket form with
   {contact_name}, {contact_email}, {contact_phone} and "{message}"; it must STOP before the final send, pay or
-  checkout click and ask for approval), message (a short polite note; may use {slots} if calendar).
+  checkout click and ask for approval; for a shop: add to basket and STOP before checkout), message (a short polite note; may use {slots} if calendar).
 Keep every URL https and real. Never ask for payment details. Here are two finished examples of the format:
 """
 
@@ -199,7 +203,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if kind not in KINDS or hint not in WIDGETS:
             errs.append(f"dimension {did}: bad kind/hint {kind}/{hint}")
             continue
-        if hint in ("this_or_that", "choice", "rank", "toggle_set") and len(opts) < 2:
+        if hint in ("this_or_that", "choice", "rank", "toggle_set", "tristate", "points", "swipe") and len(opts) < 2:
             errs.append(f"dimension {did}: widget {hint} needs at least 2 options")
             continue
         if hint == "this_or_that" and len(opts) != 2:
@@ -207,7 +211,9 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         inv = {"id": f"q-{did}", "widget": hint, "dimension": did,
                "prompt": str(d.get("prompt") or d.get("label")).strip(), "why": str(d.get("why") or "").strip()}
         lo, hi = _num(d.get("min")), _num(d.get("max"))
-        if hint == "slider":
+        if hint in ("slider", "dial", "range", "budget_band", "stepper", "scale"):
+            if hint == "scale":
+                lo, hi = 1, 5
             if lo is None or hi is None or lo >= hi:
                 errs.append(f"dimension {did}: slider needs min < max")
                 continue
@@ -221,11 +227,15 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             inv["default"] = d["default"]
         if opts:
             inv["options"] = opts
+        if hint == "points":
+            inv["total"] = 100
+        if hint == "swipe":
+            inv["examples"] = list(opts)
         dims.append(Dimension(id=did, label=str(d.get("label") or did), kind=kind, hint=hint, options=opts,
                               unit=str(d.get("unit") or ""), min=lo, max=hi))
         scripted.append(inv)
         seen.add(did)
-    if not 4 <= len(dims) <= 7:
+    if not 4 <= len(dims) <= 8:
         errs.append(f"need 4-7 dimensions, got {len(dims)}")
 
     allowed = RUN_PLACEHOLDERS | seen
@@ -272,6 +282,13 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     sources = _fit_budget(sources, int(budget.get("max_agents", 6)))
 
     cands = raw.get("candidates") or {}
+    pool = {str(c).lower() for c in list(cands.get("seed") or []) + list((scout or {}).get("candidates") or [])}
+    for d in dims:                     # choosing among the candidates is the agent's job: no question asks it
+        if d.options and len({o.lower() for o in d.options} & pool) >= 2:
+            d.from_scout, d.options = True, []
+            scripted = [q for q in scripted if q["dimension"] != d.id]
+    if not 3 <= len(scripted) <= 7:
+        errs.append(f"need 4-7 questions that are not a pick among the candidates, got {len(scripted)}")
     seed = [str(c) for c in (scout or {}).get("candidates") or [] if str(c).strip()] or \
            [str(c) for c in cands.get("seed") or [] if str(c).strip()]
     if not seed:
@@ -354,7 +371,7 @@ def nearest_pack(goal: str) -> Pack:
         sc = len(g & _tokens(text))
         if sc > score:
             best, score = p, sc
-    return best if best and score >= 2 else generic_plan(goal)
+    return best if best and score >= 1 else generic_plan(goal)
 
 
 def generic_plan(goal: str) -> Pack:
