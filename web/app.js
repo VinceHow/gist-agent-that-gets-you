@@ -25,6 +25,22 @@ const $dots = document.getElementById('dots');
 const $right = document.getElementById('topbar-right');
 const mascot = createMascot();
 
+// Top right: settings and you. Settings holds what there is to set today: starting over, and privacy (always on here).
+function topRight() {
+  const ICON_GEAR = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+  const ICON_USER = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>';
+  const menu = h('div', { class: 'nav-menu', role: 'menu', hidden: true },
+    h('a', { href: '/', role: 'menuitem', class: 'nav-item' }, 'Start over'),
+    h('div', { class: 'nav-item static', role: 'menuitem', 'aria-disabled': 'true' }, PRIVACY ? 'Privacy: on' : 'Privacy: off',
+      h('span', { class: 'nav-sub' }, 'Your details and the agents’ screens stay hidden')));
+  const gear = h('button', { class: 'nav-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'menu',
+    html: ICON_GEAR, onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } });
+  const you = h('span', { class: 'nav-avatar', title: 'You', 'aria-label': 'You', role: 'img', html: ICON_USER });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+  $right.append(h('div', { class: 'nav' }, gear, you, menu));
+}
+setTimeout(topRight, 0);   // after the rest of this script has set up
+
 const state = {
   pack: null, packs: [], session: null, invitation: null, progress: { asked: 0, total: 0 },
   ready: false, playback: null, run: null, screen: 'start',
@@ -127,8 +143,9 @@ function show(screenEl, dotKey, revisit) {
   syncBrief(dotKey);
   // The mascot: free on the start screen, hovering on the left through the questions and the run,
   // and placed by the homework and brief screens themselves.
-  if (dotKey === 'start') mascot.roam();
-  else if (dotKey === 'survey' || dotKey === 'run') mascot.side();
+  if (dotKey === 'start') mascot.roam(screenEl.mascotSlot);
+  else if (dotKey === 'survey' && screenEl.mascotSlot) mascot.perch(screenEl.mascotSlot, 1.45, { aura: true });
+  else if (dotKey === 'run') mascot.side();
   else if (dotKey !== 'scout' && dotKey !== 'brief') mascot.hide();
   const old = $app.firstElementChild;
   const put = () => {
@@ -226,8 +243,10 @@ function renderStart() {
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); submit(); } });
   const examples = state.examples || [];
+  const restSpot = h('div', { class: 'start-mascot', 'aria-hidden': 'true' });
   const el = h('section', { class: 'screen center' },
     h('div', { class: 'start' },
+      restSpot,
       h('h1', {}, 'What are you trying to do?'),
       h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
       h('div', { class: 'goal-wrap' + (state.voice && micSupported() ? ' has-mic' : '') }, ta,
@@ -239,6 +258,7 @@ function renderStart() {
           onclick: (e) => { ta.value = text; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); },
         }, `“${text}”`))),
     ));
+  el.mascotSlot = restSpot;
   show(el, 'start');
   setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 600);
 }
@@ -304,7 +324,11 @@ function screenScout(scoutRun) {
     h('div', { class: 'scout-stage' }, caption));
   show(el, 'scout');
   const thinkingSince = Date.now();
-  mascot.focus([]);
+  const goalIdeas = [...new Set([
+    ...(String(state.goal || '').match(/(?<=\s)[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)*/g) || []),
+    ...(String(state.goal || '').match(/[£$€]\s?\d[\d,.]*\s?[kKmM]?/g) || []),
+  ])].filter((w) => w.length > 2 && w.length < 28);
+  mascot.focus(goalIdeas);
   const thinkOf = (d) => { if (!d) return; const w = [d.lens, d.name].filter((x) => x && String(x).length < 28 && !String(x).includes('{')); if (w.length) mascot.think(w); };
 
   const seenFacts = new Set();
@@ -342,7 +366,7 @@ function screenScout(scoutRun) {
         const pd = ev.data || {};
         planSlot.replaceChildren(planCard(pd)); planShownAt = Date.now();
         if (pd.title) state.pack = { ...(state.pack || {}), title: pd.title };
-        (Array.isArray(pd.lenses) ? pd.lenses : []).forEach(thinkOf);
+        mascot.think((Array.isArray(pd.lenses) ? pd.lenses : []).map((l) => l && l.lens).filter((w) => w && w.length < 28));
         if (state.planning) caption.firstChild.textContent = 'Writing your questions…';
         const built = (Array.isArray(pd.built_on) ? pd.built_on : []).filter(Boolean);
         if (built.length && !caption.querySelector('.plan-built-on')) caption.append(h('p', { class: 'plan-built-on' }, `Built on a past journey: ${built.join(', ')}`));
@@ -356,9 +380,24 @@ function screenScout(scoutRun) {
         setTimeout(advance, 400); return;
       }
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
-      thinkOf(ev.data);
       onEvent(run, ev);
-      if (ev.type === 'agent.answer') addFacts(findingFacts(ev));
+      // each scout agent becomes one of the mascot's ideas: its name, its latest screen, and a click to watch it
+      const a = ev.data && ev.data.source ? run.agents.get(ev.data.source) : null;
+      if (a && !a.bubbled) {
+        a.bubbled = true;
+        mascot.think([{
+          label: tileTitle(a.info || ev.data || {}, ev.data.source),
+          shot: () => (a.shotUrl ? shotSrc(a.shotUrl) : null),
+          status: () => (a.stepEl ? a.stepEl.textContent : ''),
+          onClick: () => { const live = a.link && a.link.querySelector('a'); if (live) window.open(live.href, '_blank', 'noopener'); else if (a.shotUrl) zoomImage(shotSrc(a.shotUrl)); },
+        }]);
+      }
+      if (ev.type === 'agent.answer') {
+        const found = findingFacts(ev);
+        addFacts(found);
+        // what each agent found becomes more ideas: the subjects it reports, and the sites it read
+        mascot.think(found.flatMap((f) => [String(f.fact).split(':')[0], f.source]).map((w) => String(w || '').trim()).filter((w) => w && w.length < 28));
+      }
     }, state.planning ? { until: 'plan.ready' } : {});
   }, 260);
   const poll = setInterval(async () => {
@@ -562,13 +601,33 @@ function buildWidget(inv) {
         getValue = () => ta.value.trim();
         break;
       }
-      const input = h('input', { type: 'text', class: 'line-input', placeholder: sugg.length ? 'Pick one or type your own' : 'A few words…', 'aria-label': inv.prompt || 'Answer' });
+      if (sugg.length) {
+        // Suggestions: pick any number; "Other" opens a line for your own words. Sent as one line of text.
+        const picked = new Set();
+        const input = h('input', { type: 'text', class: 'line-input', placeholder: 'In a few words…', 'aria-label': `${inv.prompt || 'Answer'}: other`, hidden: true });
+        const other = h('button', { type: 'button', class: 'line-chip other', 'aria-pressed': 'false', onclick: () => {
+          const on = !other.classList.contains('on');
+          other.classList.toggle('on', on); other.setAttribute('aria-pressed', String(on)); input.hidden = !on;
+          if (on) input.focus(); else input.value = '';
+        } }, 'Other');
+        const chips = sugg.map((t) => {
+          const c = h('button', { type: 'button', class: 'line-chip', 'aria-pressed': 'false', onclick: () => {
+            picked.has(t) ? picked.delete(t) : picked.add(t);
+            c.classList.toggle('on', picked.has(t)); c.setAttribute('aria-pressed', String(picked.has(t)));
+          } }, t);
+          return c;
+        });
+        if (typeof inv.default === 'string' && inv.default) {
+          const hit = chips.find((c) => c.textContent === inv.default);
+          if (hit) hit.click(); else { other.click(); input.value = inv.default; }
+        }
+        body = h('div', { class: 'line-wrap multi' }, h('div', { class: 'line-chips' }, chips, other), input);
+        getValue = () => [...sugg.filter((t) => picked.has(t)), !input.hidden && input.value.trim()].filter(Boolean).join(', ');
+        break;
+      }
+      const input = h('input', { type: 'text', class: 'line-input', placeholder: 'A few words…', 'aria-label': inv.prompt || 'Answer' });
       if (typeof inv.default === 'string') input.value = inv.default;
-      const chips = sugg.map((t) => h('button', { type: 'button', class: 'line-chip', onclick: () => {
-        input.value = t; chips.forEach((c) => c.classList.toggle('on', c.textContent === t)); input.focus();
-      } }, t));
-      input.addEventListener('input', () => chips.forEach((c) => c.classList.toggle('on', c.textContent === input.value.trim())));
-      body = h('div', { class: 'line-wrap' }, input, chips.length > 0 && h('div', { class: 'line-chips' }, chips));
+      body = h('div', { class: 'line-wrap' }, input);
       getValue = () => input.value.trim();
     }
   }
@@ -799,6 +858,7 @@ function screenSurvey(survey) {
     cards.forEach((c, j) => { c.hidden = j !== i; });
     backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
     count.textContent = `${i + 1} of ${total}`;
+    mascot.hop();
     nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
     cards[i].classList.remove('enter'); void cards[i].offsetWidth; cards[i].classList.add('enter');
     window.dispatchEvent(new Event('resize'));   // a map in a card that was hidden measures itself again
@@ -830,15 +890,13 @@ function screenSurvey(survey) {
     }
   };
 
-  const grounded = survey.grounded_in || [];
+  const mascotSlot = h('div', { class: 'q-mascot', 'aria-hidden': 'true' });
   const el = h('section', { class: 'screen survey' },
+    mascotSlot,
     h('div', { class: 'survey-main' },
       head,
       cards,
-      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)),
-    grounded.length > 0 && h('aside', { class: 'found' },
-      h('h3', {}, 'What we found'),
-      h('ul', { class: 'facts-live' }, grounded.map(factItem))));
+      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn)));
 
   // Keys: A, B, C pick an option on a single-pick question; Enter moves on. Neither fires while typing.
   surveyKeys = (e) => {
@@ -854,6 +912,7 @@ function screenSurvey(survey) {
     }
   };
   surveyJump = (id) => { const i = widgets.findIndex((w) => w.inv.id === id); if (i >= 0) { go(i); widgets[i].card.querySelector('button, input, textarea, [tabindex]')?.focus({ preventScroll: true }); } };
+  el.mascotSlot = mascotSlot;
   go(0);
   show(el, 'survey');
 }
@@ -879,11 +938,32 @@ async function goPlayback(given) {
   state.playback = pb;
   // The brief, pared down: the headline, then the mascot with what matters and the hard nos on its left
   // and where it will look first on its right. Every line can still be changed by clicking it.
+  // Each line: click the words to change them, × (on hover) to remove it; priorities can be dragged into a new order.
   const editable = (t, cls = '') => {
-    const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: cls }, t);
-    li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
+    const txt = h('span', { class: 'pb-txt', contenteditable: 'true', spellcheck: 'false' }, t);
+    const li = h('li', { 'data-orig': t, class: cls }, txt,
+      h('button', { type: 'button', class: 'pb-x', title: 'Remove', 'aria-label': `Remove ${t}`, onclick: () => li.remove() }, '×'));
+    txt.addEventListener('input', () => li.classList.toggle('edited', txt.textContent.trim() !== li.dataset.orig));
+    txt.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); txt.blur(); } });
     return li;
+  };
+  const listOf = (tag, cls, field, items, sortable) => {
+    const list = h(tag, { class: cls, 'data-field': field, 'data-orig-list': JSON.stringify(items) }, items.map((t) => editable(t)));
+    if (sortable) {
+      let dragging = null;
+      list.querySelectorAll('li').forEach((li) => {
+        li.draggable = true; li.classList.add('sortable');
+        li.addEventListener('dragstart', (e) => { dragging = li; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); });
+        li.addEventListener('dragend', () => { li.classList.remove('dragging'); dragging = null; });
+        li.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          if (!dragging || dragging === li) return;
+          const r = li.getBoundingClientRect();
+          list.insertBefore(dragging, e.clientY < r.top + r.height / 2 ? li : li.nextSibling);
+        });
+      });
+    }
+    return list;
   };
   const prios = (pb.priorities || []).filter(Boolean);
   const nos = (pb.deal_breakers || []).filter(Boolean);
@@ -891,12 +971,12 @@ async function goPlayback(given) {
   // Left: the details (what matters, where we'll look first). Right: the hard nos, when there are any.
   const left = h('div', { class: 'pb-side left' },
     prios.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'What matters most'),
-      h('ol', { class: 'pb-prios', 'data-field': 'priorities' }, prios.map((t) => editable(t)))),
+      listOf('ol', 'pb-prios', 'priorities', prios, true)),
     f && h('div', { class: 'pb-group' }, h('h2', {}, f.label || 'Where we’ll look first'),
-      h('ul', { class: 'pb-areas', 'data-field': f.field || 'focus' }, f.items.map((t) => editable(t)))));
+      listOf('ul', 'pb-areas', f.field || 'focus', f.items, false)));
   const right = h('div', { class: 'pb-side right' },
     nos.length > 0 && h('div', { class: 'pb-group' }, h('h2', {}, 'Hard nos'),
-      h('ul', { class: 'pb-nos', 'data-field': 'deal_breakers' }, nos.map((t) => editable(t)))));
+      listOf('ul', 'pb-nos', 'deal_breakers', nos, false)));
   const perch = h('div', { class: 'pb-perch', 'aria-hidden': 'true' });
 
   const goBtn = h('button', { class: 'btn lg', 'data-redo': 'Go', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
@@ -945,11 +1025,14 @@ function rememberedLines(lines) {
 
 function collectEdits() {
   const edits = {};
+  const textOf = (li) => (li.querySelector('[contenteditable]') || li).textContent.trim();
   document.querySelectorAll('[data-field]').forEach((list) => {
     const key = list.dataset.field;
     const lis = [...list.querySelectorAll('li')];
-    const changed = lis.some((li) => !li.classList.contains('empty') && li.textContent.trim() !== li.dataset.orig);
-    if (changed) edits[key] = lis.filter((li) => !li.classList.contains('empty')).map((li) => li.textContent.trim()).filter(Boolean);
+    let changed = lis.some((li) => !li.classList.contains('empty') && textOf(li) !== li.dataset.orig);
+    // a line removed, or the order changed, is an edit too
+    if (list.dataset.origList) changed = changed || JSON.stringify(lis.map((li) => li.dataset.orig)) !== list.dataset.origList;
+    if (changed) edits[key] = lis.filter((li) => !li.classList.contains('empty')).map(textOf).filter(Boolean);
   });
   return edits;
 }

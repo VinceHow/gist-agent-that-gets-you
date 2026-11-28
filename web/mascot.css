@@ -117,3 +117,28 @@
 .m-thought.orbit.wiggle { animation: m-wiggle .7s ease-in-out both; }
 @keyframes m-wiggle { 0%, 100% { transform: translate(-50%, -50%) rotate(0); } 25% { transform: translate(-50%, -50%) rotate(-4deg); } 50% { transform: translate(-50%, -52%) rotate(3deg); } 75% { transform: translate(-50%, -50%) rotate(-2deg); } }
 @media (prefers-reduced-motion: reduce) { .m-thought.orbit.wiggle { animation: none; } }
+/* an idea that is a live agent: its latest screen above its name, and a click opens it */
+.m-thought.has-shot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 10px 9px; border-radius: 16px; font-size: 15px; }
+.m-thought-shot { width: 132px; height: 80px; object-fit: cover; object-position: top; border-radius: 9px; box-shadow: 0 0 0 1px var(--line); background: var(--bg-2); display: block; }
+.m-thoughts .m-thought.clickable { pointer-events: auto; cursor: pointer; }
+.m-thoughts .m-thought.clickable:hover { box-shadow: 0 0 0 2px var(--ink), 5px 6px 0 2px var(--pop); }
+.m-thought-shot[hidden] { display: none; }
+/* ideas sit above the mascot's aura; every idea is the same size */
+.m-thoughts { z-index: 21; }
+.m-thought.orbit { width: 168px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px 10px; border-radius: 16px; font-size: 15px; text-align: center; white-space: normal; line-height: 1.2; }
+.m-thought.orbit .m-thought-shot { width: 148px; height: 84px; }
+.m-thumb { width: 148px; height: 84px; border-radius: 9px; background: var(--bg-2); box-shadow: 0 0 0 1px var(--line); overflow: hidden; flex: none; }
+.m-thumb .m-thought-shot { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+.m-thought.orbit { height: 128px; justify-content: flex-start; }
+.m-thought.orbit .m-thought-text { flex: 1; display: grid; place-items: center; }
+.scout-stage { padding-bottom: 2vh; }
+/* a faint aura behind the mascot (beside the questions) */
+.mascot.aura::before { content: ""; position: absolute; inset: -85%; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 214, 110, .42) 0, rgba(255, 214, 110, .16) 40%, rgba(255, 214, 110, 0) 68%); }
+/* what the agent is doing right now, in the picture area until it has a screen to show */
+.m-status { display: block; padding: 8px 9px; font-family: var(--sans); font-weight: 400; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); text-align: left;
+  letter-spacing: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; height: 100%; }
+.m-status[hidden] { display: none; }
+.m-status.fresh { animation: m-fresh .6s ease; }
+@keyframes m-fresh { from { opacity: .2; } to { opacity: 1; } }

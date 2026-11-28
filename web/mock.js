@@ -16,6 +16,7 @@ export function createMock(qs) {
     { id: 'q5', widget: 'rank', dimension: 'priorities', prompt: 'Drag these into your order.', why: 'When options conflict, this is how we break the tie.', options: ['Safety rating', 'Running costs', 'Boot space', 'Reliability', 'Low mileage'] },
     { id: 'q6', widget: 'toggle_set', dimension: 'deal_breakers', prompt: 'Any of these a hard no?', why: 'Hard nos are filtered out before you ever see a listing.', options: ['Manual gearbox', 'Over 80k miles', 'Diesel', 'Private seller', 'No service history'] },
     { id: 'q7', widget: 'choice', dimension: 'age', prompt: 'How new does it need to be?', why: 'Age trades off against price and warranty.', options: ['Under 3 years', 'Under 6 years', "Doesn't matter"] },
+    { id: 'q7b', widget: 'text', dimension: 'must_have', prompt: 'Anything it must have?', why: 'We check every listing against these.', examples: ['Isofix points', 'Parking sensors', 'Heated seats', 'Apple CarPlay'] },
     { id: 'q8', widget: 'text', dimension: 'other', prompt: 'Anything else we should know?', why: 'The small things often decide it.' },
   ];
   // ?mock=1&kit swaps in a survey that shows every widget in the kit (web/widgets.js).
