@@ -27,6 +27,8 @@ def stream(run, timeout=120):
         for line in r:
             if line.startswith(b"data: "):
                 evs.append(json.loads(line[6:]))
+                if evs[-1]["type"] in ("run.done", "scout.done"):  # runs with actions stay open after
+                    break
     return evs
 
 def value(q):

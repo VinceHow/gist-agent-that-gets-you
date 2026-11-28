@@ -23,11 +23,13 @@ class AgentRun(Protocol):
 
 
 async def start(source_id: str, agent: str, task: str, result_schema: dict, max_seconds: int = 360,
-                start_url: str | None = None, pack=None) -> AgentRun:
+                start_url: str | None = None, pack=None, overrides: dict | None = None) -> AgentRun:
+    """`pack` supplies the guardrail words (anything with a `guardrails` list); `overrides` adds SDK overrides."""
     if os.environ.get("GIST_FAKE") == "1":
         from app.core.fakes import FakeAgentRun
         return FakeAgentRun(source_id, task, result_schema)
     run = HoloRun(source_id, agent, task, result_schema, max_seconds, start_url, pack)
+    run.extra_overrides = dict(overrides or {})
     await run.begin()
     return run
 
@@ -105,12 +107,17 @@ class HoloRun:
         self._handle = None
         self._pump: asyncio.Task | None = None
         self._done = False
+        self.extra_overrides: dict = {}
+        self.allow_irreversible = False  # set only after the person approves that one action
+        self.ask_wait = ASK_WAIT
+        self.ask_timeout_reply = ("No answer in time. Use your best judgement, prefer the first option, "
+                                  "and say so in your note.")
 
     async def begin(self):
         import hai_agents
         from hai_agents.tools import Tool
         self._client = hai_agents.AsyncClient()
-        overrides = {"agent.answer_format": self.schema}
+        overrides = {"agent.answer_format": self.schema, **self.extra_overrides}
         if self.start_url and self.start_url.startswith("http"):
             overrides["agent.environments[kind=web].start_url"] = self.start_url
         ask = Tool(name="ask_user",
@@ -136,9 +143,9 @@ class HoloRun:
     async def _ask(self, question: str, options: list | None = None):
         await self._q.put({"kind": "ask", "question": _short(question, 240), "options": list(options or [])[:4]})
         try:
-            ans = await asyncio.wait_for(self._reply.get(), ASK_WAIT)
+            ans = await asyncio.wait_for(self._reply.get(), self.ask_wait)
         except asyncio.TimeoutError:
-            ans = "No answer in time. Use your best judgement, prefer the first option, and say so in your note."
+            ans = self.ask_timeout_reply
         await self._q.put({"kind": "step", "text": _short(f"Got the answer: {ans}")})
         return ans
 
@@ -169,7 +176,7 @@ class HoloRun:
                             act = _action_text(d)
                             if act:
                                 from app.core.guardrails import is_irreversible
-                                if is_irreversible(act, self.pack):
+                                if not self.allow_irreversible and is_irreversible(act, self.pack):
                                     await self._q.put({"kind": "error",
                                                        "error": "stopped before an irreversible step: " + _short(act, 60)})
                                     await self.cancel()

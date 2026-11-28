@@ -8,10 +8,14 @@ _subs: dict[str, list[asyncio.Queue]] = {}
 
 
 def scrub(s: str) -> str:
-    for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY"):
+    for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "GIST_ICAL_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
             s = s.replace(v, "[redacted]")
+    for name in ("GIST_CONTACT_NAME", "GIST_CONTACT_EMAIL", "GIST_CONTACT_PHONE"):  # personal details
+        v = (os.environ.get(name) or "").strip()
+        if len(v) > 3:
+            s = s.replace(v, "[you]")
     return s
 
 

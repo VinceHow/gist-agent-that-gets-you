@@ -59,5 +59,7 @@ They stop before any of that and ask you.
 | [Uvicorn](https://www.uvicorn.org) | BSD-3-Clause |
 | [Pydantic](https://docs.pydantic.dev) | MIT |
 | [PyYAML](https://pyyaml.org) | MIT |
+| [icalendar](https://github.com/collective/icalendar) | BSD-2-Clause |
+| [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) | LGPL-3.0-or-later |
 
 Gist itself is MIT licensed (see `LICENSE`).
