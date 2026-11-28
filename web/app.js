@@ -648,10 +648,15 @@ function goStep(run, name) {
 }
 
 // After the run: fold the tile grid into one line and offer the shortlist.
-function rememberPhotos(run, data) {
+function rememberPhotos(run, data, agentUrl) {
   const fs = data && Array.isArray(data.findings) ? data.findings : [];
   run.photos = run.photos || new Map();
-  fs.forEach((f) => { const ph = f && (f.photo || (f.facts && f.facts.photo)); if (ph && f.url) run.photos.set(f.url, ph); });
+  run.pageShots = run.pageShots || new Map();
+  fs.forEach((f) => {
+    const ph = f && (f.photo || (f.facts && f.facts.photo)); if (ph && f.url) run.photos.set(f.url, ph);
+    // a screenshot counts as this finding's picture only if the agent was sent to that very page
+    if (f && f.url && sameUrl(f.url, agentUrl) && Array.isArray(f.shots) && f.shots.length) run.pageShots.set(f.url, f.shots[f.shots.length - 1]);
+  });
 }
 
 function finishAgents(run, stats) {
@@ -794,6 +799,7 @@ function onEvent(run, ev) {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
       activateStage(run, a.st.name);
+      if (d.url) a.startUrl = d.url;
       setStatus(run, a, 'working');
       if (d.candidate || d.indicative) {
         if (d.candidate) a.info.candidate = d.candidate;
@@ -838,7 +844,7 @@ function onEvent(run, ev) {
       const a = agentFor(run, d.source);
       if (!a) { if ('agent.answer' === 'agent.answer' || 'agent.answer' === 'agent.error') clearCheckpoint(run, d.source); break; }
       setStatus(run, a, 'done');
-      rememberPhotos(run, d.data);
+      rememberPhotos(run, d.data, a.startUrl || a.info.url);
       const n = d.data && Array.isArray(d.data.findings) ? d.data.findings.length : null;
       a.stepEl.textContent = n != null ? `Finished, ${n} finding${n === 1 ? '' : 's'}` : 'Finished';
       setShot(a, shotOf(d));
@@ -998,28 +1004,54 @@ function glanceItem(g) {
   return g.url && !missing ? h('a', { ...attrs, href: g.url, target: '_blank', rel: 'noopener' }, ...kids) : h('div', attrs, ...kids);
 }
 
-const PHOTO_PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4ede3"/><stop offset="1" stop-color="#ebe3d8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><path d="M700 520l100-90 100 90v110H700z" fill="none" stroke="#c9bdb1" stroke-width="14" stroke-linejoin="round"/></svg>');
 
 // The pick's own photo, else its best screenshot as evidence, else a neutral placeholder.
+// Only images of THIS pick: a photo an agent reported for it, else a screenshot of its own page
+// (a finding whose url is the pick's url). Never a search page or a page about something else.
+const sameUrl = (a, b) => { const n = (u) => String(u || '').split('#')[0].replace(/[?].*$/, '').replace(/\/$/, ''); return !!a && n(a) === n(b); };
+
 function photoChain(t, run) {
+  // Evidence screenshots are skipped: they can come from a search page that only mentions this pick.
   const shots = [];
-  (t.reasons || []).forEach((r) => (r && Array.isArray(r.evidence) ? r.evidence : []).forEach((e) => e.shot && shots.push(e.shot)));
-  (t.evidence || []).forEach((e) => e && e.shot && shots.push(e.shot));
+  const own = run && run.pageShots && t.url && [...run.pageShots.entries()].find(([u]) => sameUrl(u, t.url));
+  if (own) shots.push(own[1]);
   const chain = [];
   const photo = t.photo || (t.facts && t.facts.photo) || (run && run.photos && t.url && run.photos.get(t.url));
   if (photo) chain.push(photo.startsWith('/') || photo.startsWith('data:') ? photo : `/api/photo?u=${encodeURIComponent(photo)}`);
   if (shots[0]) chain.push(shotSrc(shots[0]));
-  chain.push(PHOTO_PLACEHOLDER);
   return chain;
 }
 
+// Try each source; skip errors, non-images and the server's own placeholder (X-Gist-Shot). None left → onNone().
+async function loadPhoto(img, chain, onNone) {
+  await new Promise((r) => setTimeout(r, 0));     // let the card reach the page first
+  for (let i = 0; i < chain.length; i++) {
+    const src = chain[i];
+    if (src.startsWith('data:')) { img.src = src; img.dataset.fallback = String(i); return; }
+    try {
+      const r = await fetch(src);
+      const type = r.headers.get('content-type') || '';
+      if (!r.ok || r.headers.get('x-gist-shot') || !type.startsWith('image/')) continue;
+      img.src = URL.createObjectURL(await r.blob());
+      img.dataset.fallback = String(i);
+      return;
+    } catch (e) { /* next */ }
+  }
+  onNone();
+}
+
+// A calm stand-in: soft gradient, the pick's first line, and what will appear here.
+function photoPlaceholder(t) {
+  const street = String(t.title || '').split(',')[0].trim();
+  return h('div', { class: 'ph-none' }, street && h('b', {}, street), h('span', {}, 'Photo from the listing appears here'));
+}
+
 function choiceCard(run, t, i) {
-  const chain = photoChain(t, run);
-  let k = 0;
-  const img = h('img', { class: 'rc-photo', alt: t.title || '', src: chain[0], loading: 'lazy' });
-  img.onerror = () => { if (k < chain.length - 1) { k += 1; img.src = chain[k]; img.dataset.fallback = String(k); } };
+  const img = h('img', { class: 'rc-photo', alt: t.title || '' });
+  loadPhoto(img, photoChain(t, run), () => { img.replaceWith(photoPlaceholder(t)); });
   const reasons = (t.reasons || []).slice(0, 3);
-  const first = reasons[0];
+  // Prefer a reason tied to a line of the brief; the listing's own blurb only if there is none.
+  const first = reasons.find((r) => r && typeof r === 'object' && r.brief_line) || reasons[0];
   const why = first && typeof first === 'object' ? first.text : first;
   const nEv = reasons.reduce((n, r) => n + (r && typeof r === 'object' && Array.isArray(r.evidence) ? r.evidence.length : 0), 0) + (t.evidence || []).length;
   const digits = (x) => String(x ?? '').replace(/[^\d]/g, '');
@@ -1035,7 +1067,8 @@ function choiceCard(run, t, i) {
       glance.length > 0 && h('div', { class: 'glance', 'data-slot': 'glance' }, glance.map(glanceItem)),
       !glance.length && factsShown(t).length > 0 && h('div', { class: 'facts' },
         factsShown(t).map(([fk, v]) => h('span', { class: 'fact' }, humanKey(fk) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
-      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'), why),
+      why && h('p', { class: 'rc-why' }, h('span', { class: 'reasons-title' }, 'Why it fits you'),
+        first && first.brief_line && h('span', { class: 'rc-for' }, 'For: ' + first.brief_line), why),
       reasons.length > 0 && h('details', { class: 'rc-evidence' },
         h('summary', {}, `See the evidence (${nEv || reasons.length})`),
         h('ul', { class: 'reasons' }, reasons.map((r, ri) => reasonItem(t, r, ri, run))),
@@ -1194,10 +1227,8 @@ function pickFor(run, id) {
 
 function bookCard(run, x) {
   const pick = pickFor(run, x.id) || {};
-  const chain = photoChain(pick, run);
-  let k = 0;
-  const thumb = h('img', { class: 'ac-thumb', alt: '', src: chain[0] });
-  thumb.onerror = () => { if (k < chain.length - 1) { k += 1; thumb.src = chain[k]; } };
+  const thumb = h('img', { class: 'ac-thumb', alt: '' });
+  loadPhoto(thumb, photoChain(pick, run), () => { const ph = photoPlaceholder(pick); ph.classList.add('ac-thumb'); thumb.replaceWith(ph); });
   const step = h('div', { class: 'act-step' }, 'Waiting for your go-ahead');
   const mail = h('div', { class: 'ac-mail' }, h('div', { class: 'ac-mail-empty' }, 'The message appears here once the form is filled.'));
   const shotBox = h('div', { class: 'ac-shotbox' }, h('div', { class: 'ac-shot-empty' }, 'Live form'));
@@ -1304,6 +1335,10 @@ function actSlots(run, d) {
 function detailsLine(d) {
   if (!d) return '';
   if (typeof d === 'string') return d;
+  if (Array.isArray(d)) {                      // [{label, value}]: values are masked, so show what is filled in
+    const labels = d.map((x) => (x && (x.label || x.value)) || '').filter(Boolean);
+    return labels.length ? `${labels.join(' · ')} — your details` : '';
+  }
   return Object.values(d).filter((v) => v != null && v !== '' && typeof v !== 'boolean').join(' · ');
 }
 
@@ -1320,7 +1355,7 @@ function actReady(run, d) {
     d.to && h('div', { class: 'ac-to' }, h('span', {}, 'To: '), h('b', {}, d.to)),
     d.message ? h('blockquote', { class: 'ac-message' }, d.message)
       : fields.length > 0 && h('table', { class: 'act-fields' }, h('tbody', {}, fields.map(([k, v]) => h('tr', {}, h('th', {}, humanKey(k)), h('td', {}, String(v)))))),
-    details && h('div', { class: 'ac-details' }, h('span', {}, 'Your details: '), details));
+    details && h('div', { class: 'ac-details' }, Array.isArray(d.details) ? details : [h('span', {}, 'Your details: '), details]));
   if (d.shot) {
     const fresh = () => (d.shot.startsWith('data:') ? d.shot : d.shot + (d.shot.includes('?') ? '&' : '?') + 't=' + Date.now());
     const img = h('img', { class: 'act-shot', alt: 'The filled form', src: fresh(), title: 'Click to zoom' });

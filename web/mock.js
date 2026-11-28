@@ -89,7 +89,7 @@ export function createMock(qs) {
       e('act.ready', { id: a.id, shot: form(a.title), summary: 'Asks to view on Tue 1 Dec 18:00 or Thu 3 Dec 12:30; your name, email and phone are filled in.', button: 'Send message',
         to: a.id === 'book-1' ? 'Harrogate Motors' : 'Wakefield Car Centre',
         message: 'Hello, we are interested in this car and would like to arrange a test drive. We are free on Tue 1 Dec at 18:00 or Thu 3 Dec at 18:30. Could you confirm one of those times? Thanks.',
-        details: { name: 'Sam Patel', email: 'sam@example.com', phone: '07700 900123' }, fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
+        details: [{ label: 'First name', value: '[you]' }, { label: 'Last name', value: '[you]' }, { label: 'Email', value: '[you]' }, { label: 'Phone', value: '[you]' }], fields: { name: '[you]', email: '[you]', phone: '[you]', message: 'Could we arrange a test drive on Tue 1 Dec 18:00 or Thu 3 Dec 12:30?' } });
       const v2 = await wait(a.id);
       if (v2 !== 'send') { e('act.declined', { id: a.id }); return; }
       await sleep(T(900));

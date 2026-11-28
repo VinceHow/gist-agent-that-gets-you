@@ -19,6 +19,15 @@ MAX_CANDIDATES = 3
 LATER_TOP = 2
 SCOUT_SECONDS = int(os.environ.get("GIST_SCOUT_SECONDS", "75"))
 STAGES = ["area", "listing", "check"]
+MAX_PER_RUN = int(os.environ.get("GIST_MAX_AGENTS_PER_RUN", "6"))      # agents one run may start, fan-outs included
+MAX_MINUTES = float(os.environ.get("GIST_MAX_MINUTES", "6"))           # wall clock for a run's agents
+SYNTH_RESERVE = 45 if os.environ.get("GIST_FAKE") != "1" else 0       # seconds kept back for the final ranking
+FORCE_GRACE = 60.0
+
+
+def _min_left() -> float:
+    """Below this many seconds left, don't start another stage or agent (a tenth of the cap, at most 25 s)."""
+    return min(25.0, MAX_MINUTES * 60 * 0.1)       # after the deadline, how long an agent may take to hand in what it has
 CHECKIN_WAIT = 0.2 if os.environ.get("GIST_FAKE") == "1" else float(os.environ.get("GIST_CHECKIN_WAIT", "90"))
 _sems: dict[int, asyncio.Semaphore] = {}
 _last_scout: dict[str, dict] = {}              # pack name -> latest scout.done, for {candidates}
@@ -35,8 +44,8 @@ _live: dict[tuple[str, str], object] = {}      # (run_id, source) -> AgentRun, f
 
 
 class _Safe(dict):
-    def __missing__(self, k):
-        return "{" + k + "}"
+    def __missing__(self, k):      # a placeholder the answers don't fill reads as plain words, never "{x}"
+        return "(not given)"
 
 
 def _fill(text: str, ctx: dict) -> str:
@@ -103,36 +112,107 @@ def _candidate_list(pack, intent) -> list[str]:
     return (list(sc) or list((pack.candidates or {}).get("seed", [])))[:MAX_CANDIDATES]
 
 
-def _plan(pack, cands: list[str]) -> list[dict]:
+def _fan(s: dict, first: str) -> str:
+    """How a source expands: 'cands' (one per candidate), 'later' (best few found), 'check' (top results), 'one'."""
+    if "{listing_url}" in s.get("url", ""):
+        return "check"
+    if s.get("per_candidate"):
+        return "cands" if s.get("stage") == first else "later"
+    return "one"
+
+
+def _stage_order(pack) -> list[str]:
+    seen = [s.get("stage", "area") for s in pack.sources if s.get("stage") != "scout"]
+    known = [st for st in STAGES if st in seen]
+    return known + [st for st in dict.fromkeys(seen) if st not in known]
+
+
+def fit_budget(pack, cands: list[str], limit: int | None = None) -> dict:
+    """Trim the plan to at most `limit` agents: fewer candidates, then fewer later fan-outs and checks, then fewer
+    sources in the first stage. Returns {cands, later, check, drop:set(source ids), agents}."""
+    limit = MAX_PER_RUN if limit is None else limit
+    stages = _stage_order(pack)
+    first = stages[0] if stages else "area"
+    srcs = [s for s in pack.sources if s.get("stage") != "scout"]
+    b = {"cands": list(cands), "later": LATER_TOP, "check": CHECK_TOP, "drop": set()}
+
+    def count():
+        n = 0
+        for s in srcs:
+            if s["id"] in b["drop"]:
+                continue
+            f = _fan(s, first)
+            n += {"cands": max(1, len(b["cands"])), "later": b["later"], "check": b["check"]}.get(f, 1)
+        return n
+    def drop_first_lens():   # keep at least one source in the first stage
+        firsts = [x for x in srcs if x.get("stage") == first and x["id"] not in b["drop"]]
+        if len(firsts) > 1:
+            b["drop"].add(firsts[-1]["id"])
+            return True
+        return False
+
+    def drop_later():        # a later stage's spare source, else whole later stages, last first
+        live = [x for x in srcs if x["id"] not in b["drop"]]
+        spare = [x for x in reversed(live) if x.get("stage") != first
+                 and sum(1 for y in live if y.get("stage") == x.get("stage")) > 1]
+        rest = spare or [x for x in reversed(live) if x.get("stage") != first]
+        if rest:
+            b["drop"].add(rest[0]["id"])
+            return True
+        return False
+    steps = [lambda: len(b["cands"]) > 2 and b["cands"].pop() is not None,   # compare at least two if we can
+             lambda: b["check"] > 1 and b.update(check=b["check"] - 1) is None,
+             lambda: b["later"] > 1 and b.update(later=b["later"] - 1) is None,
+             drop_first_lens,
+             lambda: len(b["cands"]) > 1 and b["cands"].pop() is not None,
+             lambda: b["check"] > 0 and b.update(check=0) is None,
+             drop_later]
+    while count() > limit:
+        if not any(step() for step in steps):
+            break
+    b["agents"] = count()
+    return b
+
+
+def _plan(pack, cands: list[str], budget: dict | None = None) -> list[dict]:
+    budget = budget or {"cands": cands, "later": LATER_TOP, "check": CHECK_TOP, "drop": set()}
+    first = (_stage_order(pack) or ["area"])[0]
     plan = []
     for s in pack.sources:
-        if s.get("stage") == "scout":
+        if s.get("stage") == "scout" or s["id"] in budget["drop"]:
             continue
         base = {"lens": s.get("lens", ""), "name": s.get("name", ""), "stage": s.get("stage", "area")}
         if s.get("indicative"):
             base["indicative"] = True
-        if s.get("per_candidate") and s.get("stage") != STAGES[0]:
-            for i in range(LATER_TOP):     # later stages fan out over the best few found so far
+        f = _fan(s, first)
+        if f == "later":
+            for i in range(budget["later"]):     # later stages fan out over the best few found so far
                 plan.append({**base, "source": f"{s['id']}-{i + 1}", "url": s.get("url")})
-        elif s.get("per_candidate"):
-            for c in cands:
+        elif f == "cands" and budget["cands"]:
+            for c in budget["cands"]:
                 plan.append({**base, "source": f"{s['id']}-{c}", "url": s.get("url"), "candidate": c})
-        elif "{listing_url}" in s.get("url", ""):
-            for i in range(CHECK_TOP):
+        elif f == "check":
+            for i in range(budget["check"]):
                 plan.append({**base, "source": f"{s['id']}-{i + 1}", "url": None})
         else:
             plan.append({**base, "source": s["id"], "url": s.get("url")})
     return plan
 
 
-async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None):
+async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None):
     if sem.locked():
         log_event(run_id, "agent.step", {"source": src_id, "text": "Waiting for a free agent"})
     async with sem:
         agent = src.get("agent") or pack.agent
+        own = int(seconds or src.get("max_seconds") or AGENT_SECONDS)
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left < _min_left():
+                log_event(run_id, "agent.error", {"source": src_id, "error": "skipped: the run's time is used up"})
+                return
+            own = int(min(own, left))
         try:
-            run = await holo.start(src_id, agent, task, pack.result_schema,
-                                   max_seconds=int(seconds or src.get("max_seconds") or AGENT_SECONDS),
+            run = await holo.start(src_id, agent, task, pack.result_schema, max_seconds=own,
                                    start_url=url, pack=pack)
         except Exception as exc:
             log_event(run_id, "agent.error", {"source": src_id, "error": scrub(str(exc))[:300]})
@@ -148,8 +228,20 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                                              **({"indicative": True} if src.get("indicative") else {}),
                                              **({"candidate": src["_candidate"]} if src.get("_candidate") else {})})
         t0 = time.monotonic()
+        if deadline is not None and hasattr(run, "deadline"):
+            run.deadline = deadline          # the agent hands in what it has at the run's deadline
+        it = run.events().__aiter__()
         try:
-            async for ev in run.events():
+            while True:
+                wait = None if deadline is None else max(1.0, deadline + FORCE_GRACE - time.monotonic())
+                try:
+                    ev = await asyncio.wait_for(it.__anext__(), wait)
+                except StopAsyncIteration:
+                    break
+                except asyncio.TimeoutError:    # past the deadline and the grace: stop it, keep the run going
+                    await run.cancel()
+                    log_event(run_id, "agent.error", {"source": src_id, "error": "stopped: the run's time is up"})
+                    break
                 k = ev.get("kind")
                 if k == "step":
                     stats["steps"] += 1
@@ -185,14 +277,16 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
 _meta: dict[str, dict] = {}     # source id -> {lens, name}
 
 
-async def _run_with_fallback(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None):
-    await _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds)
+async def _run_with_fallback(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None):
+    await _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, seconds, deadline)
     fb = src.get("fallback")
     if src_id not in results and isinstance(fb, dict) and fb.get("url"):
         log_event(run_id, "agent.step", {"source": src_id, "text": f"Trying {fb.get('name') or fb['url']} instead"})
         t2 = task.replace(url, fb["url"]).replace(src.get("name", "\0"), fb.get("name", ""))
+        if stats.get("agents", 0) >= stats.get("limit", 10 ** 6):
+            return      # the fallback would go over the run's agent budget
         await _run_agent(run_id, pack, src_id, {**src, "name": fb.get("name", src.get("name")), "fallback": None},
-                         t2, fb["url"], sem, stats, results, seconds)
+                         t2, fb["url"], sem, stats, results, seconds, deadline)
 
 
 def _findings(results: dict, ids) -> list[dict]:
@@ -306,19 +400,18 @@ def _found(results: dict) -> list[dict]:
 
 
 def _add_glance(pack, synth: dict, results: dict) -> dict:
-    """Key facts per pick, read from the findings; unknown facts stay None. Never fails the run."""
-    if not getattr(pack, "glance", None):
-        return synth
+    """Key facts (when the pack lists any) and the photo an agent saw, per pick. Never fails the run."""
     try:
         from app.core.glance import glance, photo
         found = _found(results)
         for t in synth.get("top") or []:
-            if isinstance(t, dict):
+            if not isinstance(t, dict):
+                continue
+            if getattr(pack, "glance", None):
                 t["glance"] = glance(pack, t, found)
-                if not t.get("photo"):
-                    p = photo(t, found)
-                    if p:
-                        t["photo"] = p
+            p = photo(t, found)
+            if p:
+                t["photo"] = p
     except Exception:
         pass
     return synth
@@ -401,7 +494,7 @@ class _Waiter:
         await self.q.put(text)
 
 
-async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
+async def _check_in(run_id, pack, intent, ctx, results, ids, stage, wait: float | None = None) -> None:
     """Between stages: does anything found so far clash with the brief? If so, ask once and fold the answer in."""
     found = _findings(results, ids)
     if not found:
@@ -430,7 +523,7 @@ async def _check_in(run_id, pack, intent, ctx, results, ids, stage) -> None:
     _live[(run_id, "gist")] = w
     log_event(run_id, "agent.ask", {"source": "gist", "question": out["question"], "options": opts})
     try:
-        ans = await asyncio.wait_for(w.q.get(), CHECKIN_WAIT)
+        ans = await asyncio.wait_for(w.q.get(), CHECKIN_WAIT if wait is None else wait)
     except asyncio.TimeoutError:
         ans = opts[0]
         log_event(run_id, "agent.step", {"source": "gist", "text": f"No answer, going with: {ans}"[:90]})
@@ -458,52 +551,81 @@ def _jobs(pack, srcs, ctx, template=None, cands=None, numbered=False):
 async def run_plan(run_id: str, pack, intent) -> None:
     t0 = time.monotonic()
     ctx = _context(pack, intent)
-    seeds = _candidate_list(pack, intent)
-    plan = _plan(pack, seeds)
+    budget = fit_budget(pack, _candidate_list(pack, intent))
+    end = t0 + MAX_MINUTES * 60
+    checks = [s for s in pack.sources if s.get("stage") != "scout" and s["id"] not in budget["drop"]
+              and _fan(s, (_stage_order(pack) or ["area"])[0]) == "check"] if budget["check"] else []
+    check_reserve = min(90.0, MAX_MINUTES * 60 * 0.3) if checks else 0.0
+    deadline = end - SYNTH_RESERVE - check_reserve   # research shares this; ranking, then checks on the picks, after
+    seeds = budget["cands"]
+    ctx["candidates"] = ", ".join(seeds) or ctx.get("candidates", "")
+    plan = _plan(pack, seeds, budget)
     _meta.update({p["source"]: {"lens": p["lens"], "name": p["name"], "stage": p["stage"], "url": p.get("url")}
                   for p in plan})
-    log_event(run_id, "run.started", {"plan": plan, "intent": intent.model_dump(mode="json")})
+    log_event(run_id, "run.started", {"plan": plan, "intent": intent.model_dump(mode="json"),
+                                      "budget": {"agents": MAX_PER_RUN, "minutes": MAX_MINUTES}})
     sem = _slots()
-    stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
+    stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0, "limit": MAX_PER_RUN}
     results: dict[str, dict] = {}
     areas: list[dict] = []
     listings: list[dict] = []
-    by_stage = {st: [s for s in pack.sources if s.get("stage") == st] for st in STAGES}
+    stages = _stage_order(pack)
+    first = stages[0] if stages else None
+    by_stage = {st: [s for s in pack.sources if s.get("stage") == st and s["id"] not in budget["drop"]]
+                for st in stages}
 
-    for n, stage in enumerate(STAGES):
+    for stage in stages:
         srcs = by_stage.get(stage) or []
         if not srcs:
             continue
-        if stage == "check":
-            targets = [l for l in listings if (l.get("url") or "").startswith("http")][:CHECK_TOP]
-            if not targets:
-                continue
-            jobs = []
-            for s in srcs:
-                for i, l in enumerate(targets):
-                    sid, src, task, url = _jobs(pack, [s], {**ctx, "listing_url": l["url"]})[0]
-                    jobs.append((f"{sid}-{i + 1}", src, task, url))
-        else:
-            if stage == STAGES[0]:
-                jobs = _jobs(pack, srcs, ctx, cands=seeds)
+        if deadline - time.monotonic() < _min_left():
+            log_event(run_id, "agent.step", {"source": "gist", "text": f"Out of time, skipping the {stage} stage"})
+            continue
+        jobs = []
+        for s in srcs:
+            f = _fan(s, first)
+            if f == "check":
+                continue                  # checks run on the final picks, after the ranking
+            elif f == "later":
+                best = ([a["name"] for a in areas] or seeds)[:budget["later"]]
+                jobs += _jobs(pack, [s], ctx, cands=best, numbered=True)
             else:
-                best = [a["name"] for a in areas[:LATER_TOP]] or seeds[:LATER_TOP]
-                jobs = _jobs(pack, srcs, ctx, cands=best, numbered=True)
+                jobs += _jobs(pack, [s], ctx, cands=seeds)
+        jobs = jobs[:max(0, MAX_PER_RUN - stats["agents"])]
+        if not jobs:
+            continue
         log_event(run_id, "stage.started", {"stage": stage})
-        await asyncio.gather(*[_run_with_fallback(run_id, pack, sid, s, task, url, sem, stats, results)
+        await asyncio.gather(*[_run_with_fallback(run_id, pack, sid, s, task, url, sem, stats, results,
+                                                  deadline=deadline)
                                for sid, s, task, url in jobs])
         ids = [j[0] for j in jobs]
-        if stage == "area":
+        if stage == first:
             areas = await _score_areas(pack, ctx["intent"], results, ids, seeds)
             ctx["areas"] = ", ".join(a["name"] for a in areas[:3]) or ctx["candidates"]
-        elif stage == "listing":
-            listings = _listings(results, ids)
-        if stage != STAGES[-1]:
-            await _check_in(run_id, pack, intent, ctx, results, ids, stage)
+        elif any(_fan(s, first) != "check" for s in srcs):
+            listings = _listings(results, ids) or listings
+        if stage != stages[-1] and deadline - time.monotonic() > _min_left():
+            await _check_in(run_id, pack, intent, ctx, results, ids, stage,
+                            wait=min(CHECKIN_WAIT, max(5.0, deadline - time.monotonic())))
 
     log_event(run_id, "agent.step", {"source": "gist", "text": "Comparing what we found against your brief…"})
     synth = _add_glance(pack, await _synthesise(pack, ctx["intent"], results, areas, listings, intent), results)
     log_event(run_id, "synthesis", synth)
+    picks = [t for t in synth.get("top") or [] if isinstance(t, dict) and str(t.get("url", "")).startswith("http")]
+    picks = picks[:min(budget["check"], max(0, MAX_PER_RUN - stats["agents"]))]
+    if checks and picks and end - time.monotonic() > _min_left():
+        jobs = []
+        for i, t in enumerate(picks):
+            sid, src, task, url = _jobs(pack, [checks[0]], {**ctx, "listing_url": t["url"], "title": t.get("title", "")})[0]
+            jobs.append((f"{sid}-{i + 1}", src, task, url))
+            _meta.setdefault(f"{sid}-{i + 1}", {}).update(url=t["url"], stage=checks[0].get("stage", "check"))
+        log_event(run_id, "stage.started", {"stage": checks[0].get("stage", "check")})
+        await asyncio.gather(*[_run_agent(run_id, pack, sid, s, task, url, sem, stats, results, deadline=end)
+                               for sid, s, task, url in jobs])
+        if any(j[0] in results for j in jobs):     # the same picks, now with what their own pages say
+            synth = _add_glance(pack, synth, results)
+            synth["checked"] = [j[0] for j in jobs if j[0] in results]
+            log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                       "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
     log_event(run_id, "run.done", done)
