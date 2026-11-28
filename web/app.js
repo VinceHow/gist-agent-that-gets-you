@@ -1,0 +1,726 @@
+// Gist web client. Domain-free: everything shown comes from the API.
+// ?mock=1 swaps the network for an in-page mock (generic demo data).
+
+const qs = new URLSearchParams(location.search);
+const MOCK = qs.has('mock');
+let mock = null;
+const $app = document.getElementById('app');
+const $dots = document.getElementById('dots');
+const $right = document.getElementById('topbar-right');
+
+const state = {
+  pack: null, packs: [], session: null, invitation: null, progress: { asked: 0, total: 0 },
+  ready: false, playback: null, run: null, screen: 'start',
+};
+
+// ---------------------------------------------------------------- helpers
+// Stable hooks for styling: the first class of an element maps to data-component (see README-design.md).
+const COMPONENTS = {
+  start: 'goal-screen', 'goal-box': 'goal-input', example: 'goal-example',
+  scout: 'scout-screen', 'facts-panel': 'scout-facts', 'fact-item': 'fact', 'scout-status': 'scout-status',
+  survey: 'survey-screen', qcard: 'question-card', found: 'found-sidebar',
+  'tot': 'widget-this-or-that', 'tot-card': 'option-card', choices: 'widget-choice', choice: 'option-button',
+  'slider-wrap': 'widget-slider', rank: 'widget-rank', chips: 'widget-toggle-set', chip: 'toggle-chip',
+  place: 'widget-map-pin', textarea: 'widget-text',
+  'pb-card': 'brief-card', 'pb-sec': 'brief-section',
+  stage: 'stage', tile: 'agent-tile', pill: 'status-pill', checkpoint: 'checkin-card', 'cp-opt': 'checkin-option',
+  results: 'choices', rcard: 'choice-card', 'ev-chip': 'evidence-chip', areas: 'areas-table', stats: 'stats-strip',
+  safe: 'safety-note', timer: 'run-timer',
+};
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') { el.className = v; const c = COMPONENTS[v.split(' ')[0]]; if (c && !el.dataset.component) el.dataset.component = c; }
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '');
+const humanKey = (k) => cap(String(k).replace(/[_-]+/g, ' '));
+const CURRENCY = new Set(['£', '$', '€', '¥']);
+function fmtNum(v, unit) {
+  const n = Number(v);
+  const s = Number.isFinite(n) ? n.toLocaleString('en-GB') : String(v);
+  if (!unit) return s;
+  if (CURRENCY.has(unit)) return unit + s;
+  return `${s} ${unit}`;
+}
+function toast(msg, ms = 2600) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+function setDots(active) {
+  // start, ask, playback, run, results
+  const steps = ['start', 'scout', 'survey', 'brief', 'run', 'results'];
+  const i = steps.indexOf(active);
+  $dots.replaceChildren(...steps.map((_, j) => h('span', { class: 'dot' + (j < i ? ' done' : j === i ? ' now' : '') })));
+}
+
+function show(screenEl, dotKey) {
+  state.screen = dotKey;
+  screenEl.dataset.screen = dotKey;
+  setDots(dotKey);
+  const old = $app.firstElementChild;
+  const put = () => {
+    screenEl.classList.add('enter');
+    $app.replaceChildren(screenEl);
+    window.scrollTo({ top: 0 });
+  };
+  if (old) { old.classList.add('leave'); setTimeout(put, 200); } else put();
+}
+
+// ---------------------------------------------------------------- api
+async function api(method, path, body) {
+  if (MOCK) return mock.handle(method, path, body);
+  const res = await fetch(path, {
+    method, headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
+  return res.json();
+}
+
+function streamRun(runId, onEvent) {
+  if (MOCK) return mock.stream(runId, onEvent);
+  let seen = 0, finished = false, es, poll;
+  const handle = (ev) => { seen++; onEvent(ev); if (ev.type === 'run.done') { finished = true; es && es.close(); clearInterval(poll); } };
+  const startPolling = () => {
+    if (poll || finished) return;
+    poll = setInterval(async () => {
+      try {
+        const { events = [] } = await api('GET', `/api/run/${runId}`);
+        events.slice(seen).forEach(handle);
+      } catch (e) { /* keep trying */ }
+    }, 1200);
+  };
+  try {
+    es = new EventSource(`/api/run/${runId}/stream`);
+    es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (e) { console.warn('bad event', m.data); } };
+    es.onerror = () => { if (!finished) { es.close(); startPolling(); } };
+  } catch (e) { startPolling(); }
+  return () => { finished = true; es && es.close(); clearInterval(poll); };
+}
+
+// ---------------------------------------------------------------- screen 1: goal
+async function screenStart() {
+  setDots('start');
+  $app.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Getting ready…'));
+  try {
+    state.packs = await api('GET', '/api/packs');
+  } catch (e) {
+    $app.replaceChildren(h('div', { class: 'loading' }, 'Could not reach the server. Press ', h('kbd', {}, 'R'), ' for the recorded run.'));
+    return;
+  }
+  const want = qs.get('pack');
+  state.pack = state.packs.find((p) => p.name === want) || null;
+  renderStart();
+}
+
+function renderStart() {
+  const chosen = state.pack;
+  const ta = h('textarea', {
+    class: 'goal-box', rows: 3,
+    placeholder: chosen?.persona?.opening ? `e.g. “${chosen.persona.opening}”` : 'Say it the way you’d say it to a friend…',
+  });
+  if (chosen?.persona?.opening) ta.value = chosen.persona.opening;
+  const go = h('button', { class: 'btn lg', onclick: () => submit() }, 'Go');
+  const submit = () => {
+    const goal = ta.value.trim() || (chosen?.persona?.opening || '');
+    if (!goal) { ta.focus(); toast('Tell us in a sentence or two what you’re trying to do.'); return; }
+    go.disabled = true;
+    startSession(goal);
+  };
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); submit(); } });
+  const examples = state.packs.filter((p) => p.persona?.opening);
+  const el = h('section', { class: 'screen center' },
+    h('div', { class: 'start' },
+      h('div', { class: 'eyebrow' }, 'Say what you really want'),
+      h('h1', {}, 'What are you trying to do?'),
+      h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
+      h('div', { class: 'goal-wrap' }, ta, go),
+      examples.length > 0 && h('div', { class: 'examples' },
+        h('span', { class: 'ex-label' }, 'For example'),
+        examples.map((p) => h('button', {
+          class: 'example' + (chosen && chosen.name === p.name ? ' on' : ''),
+          title: p.persona.situation || '',
+          onclick: () => { state.pack = p; ta.value = p.persona.opening; ta.focus(); document.querySelectorAll('.example').forEach((x) => x.classList.toggle('on', x.textContent.includes(p.persona.opening))); },
+        }, h('b', {}, p.persona.name ? p.persona.name + ': ' : ''), `“${p.persona.opening}”`))),
+      h('div', { class: 'hint' }, 'Press ', h('kbd', {}, 'R'), ' to watch the run recorded earlier today'),
+    ));
+  show(el, 'start');
+  setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 600);
+}
+
+// ---------------------------------------------------------------- screen 2: scout
+async function startSession(goal) {
+  try {
+    const body = { goal };
+    if (state.pack) body.pack = state.pack.name;
+    const s = await api('POST', '/api/session', body);
+    state.session = s.id;
+    state.goal = goal;
+    if (s.pack) state.pack = { ...(state.pack || {}), ...s.pack };
+    screenScout(s.scout_run);
+  } catch (e) { toast('Could not start: ' + e.message); renderStart(); }
+}
+
+function screenScout(scoutRun) {
+  if (stopStream) stopStream();
+  const stagesEl = h('div', { class: 'stages scout-tiles', 'data-slot': 'agents' });
+  const factsEl = h('ul', { class: 'facts-live', 'data-slot': 'facts' });
+  const status = h('div', { class: 'scout-status' }, h('span', { class: 'spinner sm' }), 'Looking around');
+  const dummy = () => h('span');
+  const run = { id: scoutRun, kind: 'scout', stages: new Map(), agents: new Map(), t0: Date.now(), planned: false,
+    els: { stagesEl, checkpoints: h('div'), modePill: dummy(), sub: dummy(), timer: dummy(), results: dummy() } };
+  let scoutDone = false, surveyReady = null, advanced = false;
+  const advance = () => {
+    if (advanced || !surveyReady) return;
+    advanced = true;
+    status.replaceChildren('Your questions are ready');
+    status.classList.add('ok');
+    setTimeout(() => { clearInterval(poll); stop && stop(); screenSurvey(surveyReady); }, scoutDone ? 1600 : 400);
+  };
+  const el = h('section', { class: 'screen scout' },
+    h('div', { class: 'scout-head' },
+      h('div', { class: 'eyebrow' }, state.pack?.title || 'Getting started'),
+      h('h1', {}, 'Doing a little homework first…'),
+      state.goal && h('p', { class: 'scout-goal' }, `“${state.goal}”`),
+      status),
+    stagesEl,
+    h('div', { class: 'facts-panel' }, h('h3', {}, 'What we’re finding'), factsEl));
+  show(el, 'scout');
+  factsEl.append(h('li', { class: 'fact-empty' }, 'Nothing yet. The agents have just set off.'));
+
+  const addFacts = (facts) => {
+    factsEl.querySelector('.fact-empty')?.remove();
+    facts.forEach((f, i) => setTimeout(() => factsEl.append(factItem(f)), i * 260));
+  };
+  let stop = null;
+  setTimeout(() => {
+    stop = streamRun(scoutRun, (ev) => {
+      if (ev.type === 'scout.done') { scoutDone = true; addFacts(ev.data?.facts || []); setTimeout(advance, (ev.data?.facts || []).length * 260 + 400); return; }
+      if (ev.type === 'run.done' || ev.type === 'synthesis') return;
+      onEvent(run, ev);
+    });
+  }, 260);
+  const poll = setInterval(async () => {
+    try {
+      const r = await api('GET', `/api/session/${state.session}/survey`);
+      if (r.status === 'ready' && r.survey) { surveyReady = r.survey; if (scoutDone || Date.now() - run.t0 > 4000) advance(); }
+    } catch (e) { /* keep polling */ }
+  }, 1000);
+}
+
+function factItem(f) {
+  return h('li', { class: 'fact-item' },
+    h('span', { class: 'fact-text' }, f.fact),
+    f.source && (f.url
+      ? h('a', { class: 'src', href: f.url, target: '_blank', rel: 'noopener' }, f.source)
+      : h('span', { class: 'src' }, f.source)));
+}
+
+// ---------------------------------------------------------------- widgets
+function buildWidget(inv) {
+  let getValue = () => null;
+  let body;
+  switch (inv.widget) {
+    case 'this_or_that':
+    case 'choice': {
+      let picked = inv.default ?? null;
+      const tot = inv.widget === 'this_or_that';
+      const btns = (tot ? (inv.options || []).slice(0, 2) : (inv.options || [])).map((o, i) => h('button', {
+        class: (tot ? 'tot-card' : 'choice') + (picked === o ? ' picked' : ''),
+        onclick: (e) => {
+          picked = o;
+          btns.forEach((b) => b.classList.remove('picked'));
+          e.currentTarget.classList.add('picked');
+          e.currentTarget.closest('.qcard')?.classList.add('answered');
+        },
+      }, tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : null, o));
+      body = tot ? h('div', { class: 'tot' }, btns, h('span', { class: 'tot-or' }, 'or')) : h('div', { class: 'choices' }, btns);
+      getValue = () => picked;
+      break;
+    }
+    case 'slider': {
+      const min = Number(inv.min ?? 0), max = Number(inv.max ?? 100), step = Number(inv.step ?? 1);
+      const def = Number(inv.default ?? Math.round((min + max) / 2 / step) * step);
+      const num = h('div', { class: 'big-num' });
+      const range = h('input', { type: 'range', min, max, step, value: def });
+      const paint = () => {
+        const v = Number(range.value);
+        const pct = ((v - min) / (max - min || 1)) * 100;
+        range.style.background = `linear-gradient(to right, var(--accent) ${pct}%, var(--line) ${pct}%)`;
+        const unit = inv.unit || '';
+        if (CURRENCY.has(unit) || !unit) num.textContent = fmtNum(v, unit);
+        else num.replaceChildren(Number(v).toLocaleString('en-GB'), h('small', {}, unit));
+      };
+      range.addEventListener('input', paint); paint();
+      body = h('div', { class: 'slider-wrap' }, num, range,
+        h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, inv.unit)), h('span', {}, fmtNum(max, inv.unit))));
+      getValue = () => Number(range.value);
+      break;
+    }
+    case 'rank': {
+      const items = [...(inv.options || [])];
+      const list = h('ol', { class: 'rank' });
+      let dragIdx = null;
+      const move = (from, to) => {
+        if (to < 0 || to >= items.length || from === to) return;
+        const [x] = items.splice(from, 1); items.splice(to, 0, x); draw();
+      };
+      const draw = () => {
+        list.replaceChildren(...items.map((o, i) => {
+          const li = h('li', { draggable: 'true' },
+            h('span', { class: 'n' }, i + 1), h('span', { class: 'lbl' }, o),
+            h('button', { class: 'mv', 'aria-label': 'Move up', disabled: i === 0, onclick: () => move(i, i - 1) }, '↑'),
+            h('button', { class: 'mv', 'aria-label': 'Move down', disabled: i === items.length - 1, onclick: () => move(i, i + 1) }, '↓'),
+            h('span', { class: 'grip' }, '⋮⋮'));
+          li.addEventListener('dragstart', (e) => { dragIdx = i; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); });
+          li.addEventListener('dragend', () => { li.classList.remove('dragging'); dragIdx = null; });
+          li.addEventListener('dragover', (e) => { e.preventDefault(); li.classList.add('over'); });
+          li.addEventListener('dragleave', () => li.classList.remove('over'));
+          li.addEventListener('drop', (e) => { e.preventDefault(); li.classList.remove('over'); if (dragIdx != null) move(dragIdx, i); });
+          return li;
+        }));
+      };
+      draw();
+      body = list;
+      getValue = () => [...items];
+      break;
+    }
+    case 'toggle_set': {
+      const picked = new Set(Array.isArray(inv.default) ? inv.default : []);
+      let none = false;
+      const wrap = h('div', { class: 'chips' });
+      const draw = () => {
+        wrap.replaceChildren(
+          ...(inv.options || []).map((o) => h('button', {
+            class: 'chip' + (picked.has(o) ? ' on' : ''),
+            onclick: () => { none = false; picked.has(o) ? picked.delete(o) : picked.add(o); draw(); },
+          }, h('span', { class: 'tick' }, '✓'), o)),
+          h('button', { class: 'chip none' + (none ? ' on' : ''), onclick: () => { none = !none; picked.clear(); draw(); } },
+            h('span', { class: 'tick' }, '✓'), 'None of these'));
+      };
+      draw();
+      body = wrap;
+      getValue = () => [...picked];
+      break;
+    }
+    case 'map_pin': {
+      const input = h('input', { type: 'text', value: inv.default || '', placeholder: 'Type a place' });
+      body = h('label', { class: 'place' },
+        h('span', { html: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-7.1 7-12.5A7 7 0 0 0 5 9.5C5 14.9 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.5"/></svg>' }),
+        input);
+      getValue = () => input.value.trim();
+      break;
+    }
+    default: {
+      const ta = h('textarea', { class: 'textarea', placeholder: 'In your own words…' });
+      if (inv.default) ta.value = inv.default;
+      body = ta;
+      getValue = () => ta.value.trim();
+    }
+  }
+  return { body, getValue };
+}
+
+// ---------------------------------------------------------------- screen 3: survey
+function screenSurvey(survey) {
+  const qsList = survey.questions || [];
+  const widgets = qsList.map((inv) => ({ inv, ...buildWidget(inv) }));
+  const cards = widgets.map(({ inv, body }, i) => h('article', { class: 'qcard', 'data-id': inv.id, style: `animation-delay:${0.06 * i}s` },
+    h('div', { class: 'qnum' }, i + 1),
+    h('div', { class: 'qmain' },
+      h('h2', {}, inv.prompt),
+      inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
+      h('div', { class: 'widget' }, body))));
+  const submitBtn = h('button', { class: 'btn lg', onclick: () => submit() }, 'Play it back');
+  const submit = async () => {
+    const answers = [];
+    for (const w of widgets) {
+      const v = w.getValue();
+      const empty = v == null || v === '' && w.inv.widget !== 'text';
+      if (empty && (w.inv.widget === 'this_or_that' || w.inv.widget === 'choice')) {
+        const card = document.querySelector(`.qcard[data-id="${CSS.escape(w.inv.id)}"]`);
+        card.classList.add('missing'); card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => card.classList.remove('missing'), 1600);
+        toast('One more pick, then we’re done.');
+        return;
+      }
+      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: v });
+    }
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Putting it into words…';
+    try {
+      const pb = await api('POST', `/api/session/${state.session}/answers`, { answers });
+      goPlayback(pb && pb.headline ? pb : null);
+    } catch (e) { toast('Hmm, that did not save. Try again.'); submitBtn.disabled = false; submitBtn.textContent = 'Play it back'; }
+  };
+  const grounded = survey.grounded_in || [];
+  const el = h('section', { class: 'screen survey' },
+    h('div', { class: 'survey-main' },
+      h('div', { class: 'survey-head' },
+        h('div', { class: 'eyebrow' }, `${qsList.length} quick questions`),
+        h('h1', {}, survey.title || 'A few questions'),
+        survey.intro && h('p', { class: 'survey-intro' }, survey.intro)),
+      cards,
+      h('div', { class: 'survey-foot' }, h('span', { class: 'note' }, 'Nothing is sent anywhere yet.'), submitBtn)),
+    grounded.length > 0 && h('aside', { class: 'found' },
+      h('h3', {}, 'What we found'),
+      h('p', { class: 'found-sub' }, 'Real facts from the sites, so the questions fit your situation.'),
+      h('ul', { class: 'facts-live' }, grounded.map(factItem))));
+  show(el, 'survey');
+}
+
+// ---------------------------------------------------------------- screen 4: brief
+const PB_FIELDS = [
+  ['priorities', 'What matters most', true],
+  ['deal_breakers', 'Deal-breakers', false],
+  ['trade_offs', "What you'd trade", false],
+  ['may_do_alone', 'Gist may do alone', false],
+  ['must_ask_first', 'Gist asks you first', false],
+];
+
+async function goPlayback(given) {
+  let pb = given;
+  if (!pb) {
+    $app.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Putting it into words…'));
+    setDots('brief');
+    try { pb = await api('GET', `/api/session/${state.session}/playback`); } catch (e) { toast('Could not load the summary.'); return; }
+  }
+  state.playback = pb;
+  const sections = PB_FIELDS.map(([key, label, ordered]) => {
+    const items = pb[key] || [];
+    const list = h(ordered ? 'ol' : 'ul', { 'data-field': key },
+      (items.length ? items : ['']).map((t) => {
+        const li = h('li', { contenteditable: 'true', spellcheck: 'false', 'data-orig': t, class: t ? '' : 'empty' }, t || 'Nothing here, click to add');
+        li.addEventListener('focus', () => { if (li.classList.contains('empty')) { li.textContent = ''; li.classList.remove('empty'); } });
+        li.addEventListener('input', () => li.classList.toggle('edited', li.textContent.trim() !== li.dataset.orig));
+        li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); li.blur(); } });
+        return li;
+      }));
+    return h('div', { class: `pb-sec ${key}${key === 'priorities' ? ' wide' : ''}` }, h('h3', {}, h('i'), label), list);
+  });
+
+  const goBtn = h('button', { class: 'btn lg', onclick: () => { goBtn.disabled = true; sendGo(); } }, 'Go');
+  const el = h('section', { class: 'screen playback enter' },
+    h('div', { class: 'pb-card' },
+      h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
+      h('h1', {}, pb.headline),
+      pb.summary && h('p', { class: 'summary' }, pb.summary),
+      h('div', { class: 'pb-grid' }, sections),
+      h('div', { class: 'pb-foot' },
+        h('span', { class: 'note' }, 'Anything not quite right? Click any line to change it.'),
+        goBtn)));
+  show(el, 'brief');
+}
+
+function collectEdits() {
+  const edits = {};
+  document.querySelectorAll('[data-field]').forEach((list) => {
+    const key = list.dataset.field;
+    const lis = [...list.querySelectorAll('li')];
+    const changed = lis.some((li) => !li.classList.contains('empty') && li.textContent.trim() !== li.dataset.orig);
+    if (changed) edits[key] = lis.filter((li) => !li.classList.contains('empty')).map((li) => li.textContent.trim()).filter(Boolean);
+  });
+  return edits;
+}
+
+async function sendGo() {
+  const edits = collectEdits();
+  try {
+    const r = await api('POST', `/api/session/${state.session}/go`, Object.keys(edits).length ? { edits } : {});
+    startRunView(r.run, false);
+  } catch (e) { toast('Could not start the agents.'); }
+}
+
+// ---------------------------------------------------------------- screen 4/5: run + results
+let stopStream = null;
+let timerInt = null;
+
+function startRunView(runId, isReplay) {
+  if (stopStream) stopStream();
+  clearInterval(timerInt);
+  const run = {
+    id: runId, recorded: !!isReplay, stages: new Map(), agents: new Map(), t0: Date.now(), done: false,
+    els: {},
+  };
+  state.run = run;
+
+  const title = h('h1', {}, (state.pack && state.pack.title) || 'Your agents');
+  const sub = h('div', { class: 'sub' }, 'A team of agents is working the sites for you. They’ll only come back if they really need you.');
+  const timer = h('span', { class: 'timer' }, '0:00');
+  const modePill = h('span', { class: 'pill live' }, 'Live');
+  const checkpoints = h('div', { class: 'checkpoints', 'data-slot': 'checkins' });
+  const stagesEl = h('div', { class: 'stages', 'data-slot': 'stages' });
+  const results = h('div', { class: 'results-slot', 'data-slot': 'choices' });
+  run.els = { title, sub, timer, modePill, checkpoints, stagesEl, results };
+
+  const el = h('section', { class: 'screen' },
+    h('div', { class: 'run-head' },
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Agents at work'), title, sub),
+      h('div', { class: 'run-meta' }, modePill, timer)),
+    checkpoints, stagesEl, results);
+  show(el, 'run');
+
+  timerInt = setInterval(() => {
+    const s = Math.floor((Date.now() - run.t0) / 1000);
+    timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 500);
+
+  // Wait for the screen swap before applying events.
+  setTimeout(() => { stopStream = streamRun(runId, (ev) => onEvent(run, ev)); }, 260);
+}
+
+function markRecorded(run) {
+  if (run.recordedShown) return;
+  run.recordedShown = true;
+  run.els.modePill.className = 'pill recorded';
+  run.els.modePill.textContent = 'Recorded earlier today';
+}
+
+function ensureStage(run, name) {
+  if (run.stages.has(name)) return run.stages.get(name);
+  const idx = run.stages.size + 1;
+  const tiles = h('div', { class: 'tiles' });
+  const count = h('span', { class: 'stage-count' });
+  const el = h('div', { class: 'stage pending', 'data-state': 'pending', 'data-stage': name },
+    h('div', { class: 'stage-head' },
+      h('span', { class: 'stage-num' }, idx), h('span', { class: 'stage-name' }, humanKey(name)),
+      h('span', { class: 'stage-line' }), count),
+    tiles);
+  run.els.stagesEl.append(el);
+  const st = { name, el, tiles, count, sources: [] };
+  run.stages.set(name, st);
+  return st;
+}
+
+function ensureAgent(run, source, info = {}) {
+  if (run.agents.has(source)) return run.agents.get(source);
+  const st = ensureStage(run, info.stage || 'other');
+  const pill = h('span', { class: 'pill queued', 'data-state': 'queued' }, 'queued');
+  const stepEl = h('div', { class: 'tile-step' }, 'Waiting for its turn');
+  const steps = h('span', {}, '0 steps');
+  const link = h('span', {});
+  let host = '';
+  try { host = info.url && !info.url.includes('{') ? new URL(info.url).hostname.replace(/^www\./, '') : ''; } catch (e) { /* ignore */ }
+  const el = h('div', { class: 'tile queued', 'data-state': 'queued', 'data-source': source },
+    h('div', { class: 'tile-top' }, h('div', { class: 'tile-lens' }, info.lens || humanKey(source)), pill),
+    h('div', { class: 'tile-site', title: info.name || '' }, info.name || host || source),
+    stepEl,
+    h('div', { class: 'tile-foot' }, steps, link));
+  st.tiles.append(el);
+  st.sources.push(source);
+  const a = { source, info, st, el, pill, stepEl, steps, link, n: 0, status: 'queued' };
+  run.agents.set(source, a);
+  updateStageCount(st, run);
+  return a;
+}
+
+function setStatus(run, a, status) {
+  a.status = status;
+  a.el.className = 'tile ' + status;
+  a.el.dataset.state = status;
+  a.pill.dataset.state = status;
+  a.pill.className = 'pill ' + status;
+  a.pill.textContent = status;
+  updateStageCount(a.st, run);
+}
+
+function updateStageCount(st, run) {
+  const ags = st.sources.map((s) => run.agents.get(s)).filter(Boolean);
+  const done = ags.filter((a) => a.status === 'done' || a.status === 'error').length;
+  st.count.textContent = `${done} of ${ags.length} done`;
+  if (ags.length && done === ags.length) { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; }
+}
+
+function activateStage(run, name) {
+  const st = ensureStage(run, name);
+  st.el.classList.remove('pending');
+  if (!st.el.classList.contains('complete')) { st.el.classList.add('active'); st.el.dataset.state = 'active'; }
+}
+
+// Sources outside the plan (e.g. the coordinator's check-ins) get no tile.
+function agentFor(run, source) {
+  if (run.agents.has(source)) return run.agents.get(source);
+  return run.planned ? null : ensureAgent(run, source);
+}
+
+function onEvent(run, ev) {
+  const d = ev.data || {};
+  switch (ev.type) {
+    case 'run.started': {
+      if (d.recorded) markRecorded(run);
+      if ((d.plan || []).length) run.planned = true;
+      (d.plan || []).forEach((p) => ensureAgent(run, p.source, p));
+      break;
+    }
+    case 'stage.started': activateStage(run, d.stage); break;
+    case 'agent.started': {
+      const a = agentFor(run, d.source);
+      if (!a) { if ('agent.started' === 'agent.answer' || 'agent.started' === 'agent.error') clearCheckpoint(run, d.source); break; }
+      activateStage(run, a.st.name);
+      setStatus(run, a, 'working');
+      a.stepEl.textContent = 'Opening the site…';
+      if (d.view_url) a.link.replaceChildren(h('a', { href: d.view_url, target: '_blank', rel: 'noopener' }, 'watch live'));
+      break;
+    }
+    case 'agent.step': {
+      const a = agentFor(run, d.source);
+      if (!a) { if ('agent.step' === 'agent.answer' || 'agent.step' === 'agent.error') clearCheckpoint(run, d.source); break; }
+      if (a.status === 'queued') setStatus(run, a, 'working');
+      a.n += 1;
+      a.steps.textContent = `${a.n} step${a.n === 1 ? '' : 's'}`;
+      a.stepEl.textContent = d.text || '';
+      a.stepEl.classList.remove('flash'); void a.stepEl.offsetWidth; a.stepEl.classList.add('flash');
+      break;
+    }
+    case 'agent.ask': {
+      const a = agentFor(run, d.source);
+      if (!a) { showCheckpoint(run, { source: d.source, info: { lens: humanKey(d.source) }, status: 'asking' }, d); break; }
+      setStatus(run, a, 'asking');
+      a.stepEl.textContent = 'Waiting for you: ' + (d.question || '');
+      showCheckpoint(run, a, d);
+      break;
+    }
+    case 'agent.answer': {
+      const a = agentFor(run, d.source);
+      if (!a) { if ('agent.answer' === 'agent.answer' || 'agent.answer' === 'agent.error') clearCheckpoint(run, d.source); break; }
+      setStatus(run, a, 'done');
+      const n = d.data && Array.isArray(d.data.findings) ? d.data.findings.length : null;
+      a.stepEl.textContent = n != null ? `Finished, ${n} finding${n === 1 ? '' : 's'}` : 'Finished';
+      a.link.replaceChildren();
+      clearCheckpoint(run, d.source);
+      break;
+    }
+    case 'agent.error': {
+      const a = agentFor(run, d.source);
+      if (!a) { if ('agent.error' === 'agent.answer' || 'agent.error' === 'agent.error') clearCheckpoint(run, d.source); break; }
+      setStatus(run, a, 'error');
+      a.stepEl.textContent = d.error || 'Something went wrong';
+      a.link.replaceChildren();
+      clearCheckpoint(run, d.source);
+      break;
+    }
+    case 'synthesis': renderResults(run, d); break;
+    case 'run.done': {
+      run.done = true;
+      clearInterval(timerInt);
+      run.stages.forEach((st) => { st.el.classList.remove('active', 'pending'); st.el.classList.add('complete'); st.el.dataset.state = 'complete'; });
+      renderStats(run, d.stats || {});
+      setDots('results');
+      if (!run.recordedShown) { run.els.modePill.className = 'pill done'; run.els.modePill.textContent = 'Finished'; }
+      run.els.sub.textContent = 'Done. Here’s the shortlist, and why each one fits.';
+      break;
+    }
+    default: break;
+  }
+}
+
+function showCheckpoint(run, a, d) {
+  clearCheckpoint(run, a.source);
+  const card = h('div', { class: 'checkpoint', 'data-source': a.source, 'data-state': 'open' },
+    h('div', { class: 'cp-icon' }, '?'),
+    h('div', { class: 'cp-body' },
+      h('div', { class: 'cp-from' }, `${a.info.lens || a.source} needs you`),
+      h('div', { class: 'cp-q' }, d.question),
+      h('div', { class: 'cp-opts' }, (d.options || []).map((o) => h('button', {
+        class: 'cp-opt',
+        onclick: async (e) => {
+          card.querySelectorAll('button').forEach((b) => (b.disabled = true));
+          e.currentTarget.classList.add('picked');
+          try {
+            if (MOCK) await mock.reply(run.id, a.source, o);
+            else await api('POST', `/api/run/${run.id}/reply`, { source: a.source, text: o });
+          } catch (err) { toast('Could not send that answer.'); }
+          setTimeout(() => { card.remove(); if (a.el && a.status === 'asking') { setStatus(run, a, 'working'); a.stepEl.textContent = `Got it: ${o}`; } }, 450);
+        },
+      }, o)))));
+  run.els.checkpoints.prepend(card);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function clearCheckpoint(run, source) {
+  run.els.checkpoints.querySelectorAll(`[data-source="${CSS.escape(source)}"]`).forEach((c) => c.remove());
+}
+
+const SHIELD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
+
+function evidenceChip(e) {
+  const label = [e.lens, e.source].filter(Boolean).join(' · ');
+  const attrs = { class: 'ev-chip', title: e.fact || '' };
+  return e.url ? h('a', { ...attrs, href: e.url, target: '_blank', rel: 'noopener' }, label) : h('span', attrs, label);
+}
+
+function renderResults(run, d) {
+  const top = d.top || [];
+  const areas = d.areas || [];
+  const maxScore = Math.max(1, ...areas.map((a) => Number(a.score) || 0));
+  const scale = maxScore <= 1 ? 1 : maxScore <= 5 ? 5 : maxScore <= 10 ? 10 : 100;
+  const el = h('section', { class: 'results' },
+    h('div', { class: 'results-head' },
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Your shortlist'), h('h2', {}, 'The ones that fit you')),
+      h('span', { class: 'safe', html: `${SHIELD} Stopped before anything irreversible — nothing sent, nothing paid` })),
+    h('div', { class: 'top3' }, top.slice(0, 3).map((t, i) => h('article', { class: 'rcard' },
+      h('span', { class: 'rank-badge' }, i + 1),
+      t.area && h('div', { class: 'area' }, t.area),
+      h('h3', {}, t.title),
+      t.price != null && t.price !== '' && h('div', { class: 'price' }, typeof t.price === 'number' ? fmtNum(t.price, '£') : t.price),
+      t.facts && Object.keys(t.facts).length && h('div', { class: 'facts' },
+        Object.entries(t.facts).map(([k, v]) => h('span', { class: 'fact' }, humanKey(k) + ': ', h('b', {}, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))))),
+      h('div', { class: 'reasons-title' }, 'Why it fits you'),
+      h('ul', { class: 'reasons' }, (t.reasons || []).slice(0, 3).map((r, ri) => h('li', {}, r,
+        (t.evidence || [])[ri] && h('div', { class: 'evidence' }, evidenceChip(t.evidence[ri]))))),
+      (t.evidence || []).length > Math.min(3, (t.reasons || []).length) && h('div', { class: 'evidence more' },
+        h('span', { class: 'ev-label' }, 'Also checked'),
+        t.evidence.slice(Math.min(3, (t.reasons || []).length)).map(evidenceChip)),
+      t.url && h('a', { class: 'open', href: t.url, target: '_blank', rel: 'noopener' }, 'See it on the site →')))),
+    d.note && h('div', { class: 'synth-note' }, d.note),
+    areas.length && h('div', { class: 'areas' }, h('h3', {}, `${areas.length} areas compared`),
+      h('table', {}, h('tbody', {}, areas.map((a) => h('tr', {},
+        h('td', { class: 'name' }, a.name), h('td', { class: 'sum' }, a.summary || ''),
+        h('td', { class: 'score' }, a.score != null && h('div', { class: 'bar' },
+          h('span', {}, h('i', { style: `width:${Math.max(4, Math.min(100, (Number(a.score) / scale) * 100))}%` })),
+          h('b', {}, String(a.score))))))))),
+    h('div', { class: 'stats-slot' }));
+  run.els.results.replaceChildren(el);
+  setDots('results');
+  setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+}
+
+function renderStats(run, s) {
+  const mins = s.seconds != null ? (s.seconds / 60) : (Date.now() - run.t0) / 60000;
+  const stats = h('div', { class: 'stats' },
+    [[s.agents ?? run.agents.size, 'agents run'], [s.sites ?? '—', 'sites visited'], [s.steps ?? '—', 'steps taken'],
+      [mins < 10 ? mins.toFixed(1) : Math.round(mins), 'minutes']].map(([v, k]) => h('div', { class: 'stat' }, h('div', { class: 'v' }, v), h('div', { class: 'k' }, k))));
+  let slot = run.els.results.querySelector('.stats-slot');
+  if (!slot) { slot = h('div', { class: 'stats-slot' }); run.els.results.append(slot); }
+  slot.replaceChildren(stats);
+}
+
+// ---------------------------------------------------------------- replay key
+async function startReplay() {
+  try {
+    const r = await api('GET', '/api/replay');
+    startRunView(r.run, true);
+  } catch (e) { toast('No recorded run available.'); }
+}
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'r' || e.key === 'R') { e.preventDefault(); startReplay(); }
+});
+
+// ---------------------------------------------------------------- boot
+if (MOCK) mock = (await import('/web/mock.js')).createMock(qs);
+screenStart();

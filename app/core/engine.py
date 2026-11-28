@@ -356,24 +356,28 @@ def _ground(pack, inv: dict, scout: dict) -> dict:
             if typ is not None:
                 inv["default"] = _snap(typ, _num(inv["min"]), _num(inv["max"]), step)
     cands = [str(c) for c in (scout.get("candidates") or []) if str(c).strip()]
-    if inv.get("widget") in CHOICE_WIDGETS and not inv.get("options") and not dim.options and cands:
-        inv["options"] = cands[:8]
+    if inv.get("widget") in CHOICE_WIDGETS and cands and (
+            getattr(dim, "from_scout", False) or (not inv.get("options") and not dim.options)):
+        inv["options"] = list(dict.fromkeys(cands))[:8]
     return inv
 
 
 def fallback_survey(pack, scout: dict | None = None) -> dict:
+    """The pack's scripted questions as one survey; real ranges still applied, scripted options kept."""
+    scout = dict(scout or {}, candidates=[])
     return {"title": pack.title, "intro": pack.goal,
-            "questions": [_ground(pack, inv, scout or {}) for inv in pack.scripted], "grounded_in": []}
+            "questions": [_ground(pack, inv, scout) for inv in pack.scripted], "grounded_in": []}
 
 
 async def make_survey(pack, goal: str, scout: dict | None) -> dict:
     scout = scout or {}
     base = fallback_survey(pack, scout)
     facts = [f for f in (scout.get("facts") or []) if isinstance(f, dict) and f.get("fact")]
-    dims = [q["dimension"] for q in base["questions"]]
-    by_dim = {q["dimension"]: q for q in base["questions"]}
+    full = [_ground(pack, inv, scout) for inv in pack.scripted]      # with the scout's candidates
+    dims = [q["dimension"] for q in full]
+    by_dim = {q["dimension"]: q for q in full}
     qs_in = []
-    for q in base["questions"]:
+    for q in full:
         d = pack.dimension(q["dimension"])
         c = {"dimension": q["dimension"], "label": d.label if d else q["dimension"],
              "widgets": _widgets_for(d, q) if d else [q["widget"]], "seed_prompt": q.get("prompt", ""),

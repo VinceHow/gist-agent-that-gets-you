@@ -1,0 +1,86 @@
+# Gist web UI: hooks for design
+
+Three files, no build: `index.html`, `app.js` (vanilla ES module), `style.css` (all styles, CSS variables at the top in
+`:root`). `mock.js` holds offline sample data and is only loaded with `?mock=1`.
+
+- Run against the backend: `uvicorn app.server:app --port 8000`, open `http://localhost:8000/` (add `?pack=<name>` to
+  prefill that pack's example).
+- Run without the backend: `python3 -m http.server 8765` from the repo root, open
+  `http://localhost:8765/web/index.html?mock=1` (`&fast` speeds the mock run up 20x; `&noask` auto-answers check-ins).
+- Press `R` anywhere (outside a text field) to play the recorded run.
+- Keep `web/` free of domain words: every label, question, site and result comes from the API. Sample data belongs in
+  files whose name contains `mock`.
+
+## Styling hooks
+- Every screen root: `<section data-screen="start|scout|survey|brief|run">` (the run screen becomes `results` in the
+  header dots once synthesis arrives; the screen root keeps `run`).
+- Components: `data-component="<name>"` (set automatically from the element's first class; table below).
+- Regions: `data-slot` (`agents`, `facts` on scout; `checkins`, `stages`, `choices` on run).
+- States: `data-state` on tiles, pills, stages, check-in cards (values below). CSS classes mirror the states.
+- Header progress dots: `#dots .dot` with `.done` / `.now`; six steps: start, scout, survey, brief, run, results.
+
+## Screens
+
+### 1. Goal (`data-screen="start"`)
+| data-component | element | notes |
+|---|---|---|
+| `goal-screen` | `.start` wrapper | heading "What are you trying to do?" |
+| `goal-input` | `textarea.goal-box` | Enter submits, Shift+Enter new line |
+| `goal-example` | `button.example` | one per pack persona opening (from `GET /api/packs`); `.on` when picked; click fills the box |
+Driven by: `GET /api/packs`. Go → `POST /api/session {goal, pack?}` → scout.
+
+### 2. Scout (`data-screen="scout"`)
+| data-component | notes |
+|---|---|
+| `scout-status` | spinner + "Looking around"; `.ok` + "Your questions are ready" before advancing |
+| `stage` / `agent-tile` / `status-pill` | same tile component as the run (stage header hidden here) in `data-slot="agents"` |
+| `scout-facts` | panel; list `data-slot="facts"` |
+| `fact` | `li.fact-item`: `.fact-text` + `.src` (link to url when given) |
+Driven by: scout run stream (`run.started`, `agent.*`, then `scout.done {facts}` fills facts). Polls
+`GET /api/session/{id}/survey` every second; advances when `status: ready`.
+
+### 3. Survey (`data-screen="survey"`)
+| data-component | notes |
+|---|---|
+| `survey-screen` | two columns: questions, sidebar |
+| `question-card` | `article.qcard`: `.qnum`, `h2` prompt, `.why` ("Why we ask: …"), widget. State class `.missing` flashes when a required pick is missing |
+| `widget-this-or-that` / `option-card` | two cards; `.picked` |
+| `widget-choice` / `option-button` | stacked; `.picked` |
+| `widget-slider` | `.big-num` value (currency units prefix, others suffix in `small`), `input[type=range]`, `.range-ends` |
+| `widget-rank` | `ol.rank li` draggable, up/down `.mv` buttons |
+| `widget-toggle-set` / `toggle-chip` | chips `.on`; last chip `.none` = "None of these" |
+| `widget-map-pin` | text input with pin icon, default prefilled (no map yet) |
+| `widget-text` | textarea |
+| `found-sidebar` | "What we found": `survey.grounded_in` as `fact` items; sticky |
+Submit ("Play it back") → `POST /api/session/{id}/answers {answers:[{invitation_id, dimension, value}]}` → brief.
+
+### 4. Brief (`data-screen="brief"`)
+| data-component | notes |
+|---|---|
+| `brief-card` | eyebrow, `h1` headline, `.summary` |
+| `brief-section` | `.pb-sec.<field>` for priorities (wide, numbered), deal_breakers, trade_offs, may_do_alone, must_ask_first; each `li` is contenteditable, `.edited` when changed, `.empty` placeholder |
+Go → `POST /api/session/{id}/go {edits?}` → run.
+
+### 5. Run (`data-screen="run"`)
+| data-component | data-state | notes |
+|---|---|---|
+| `run-timer` | | elapsed m:ss |
+| mode pill (`.pill.live` / `.pill.recorded` / `.pill.done`) | | "Live", "Recorded earlier today" (when `run.started.recorded`), "Finished" |
+| `checkin-card` | `open` | in `data-slot="checkins"`; from `agent.ask` (source `gist` = the coordinator's check-in, no tile). `.cp-from`, `.cp-q`, options |
+| `checkin-option` | | button; `.picked` after click → `POST /api/run/{run}/reply {source, text}` |
+| `stage` | `pending` / `active` / `complete` | `data-stage=<name>`; `.stage-num`, `.stage-name`, `.stage-line`, `.stage-count` |
+| `agent-tile` | `queued` / `working` / `asking` / `done` / `error` | `data-source`; `.tile-lens`, `.tile-site`, `.tile-step` (last step, `.flash` on update), `.tile-foot` (step count, "watch live" link when `view_url`) |
+| `status-pill` | same as tile | |
+
+Events: `run.started` builds tiles from `plan` grouped by `stage`; `stage.started` → stage `active`; `agent.started` →
+`working` (+ watch live); `agent.step` → last step + counter; `agent.ask` → `asking` + check-in card;
+`agent.answer` → `done`; `agent.error` → `error`; `synthesis` → choices; `run.done` → stages `complete`, stats strip.
+
+### 6. Choices (inside the run screen, `data-slot="choices"`)
+| data-component | notes |
+|---|---|
+| `choices` | `section.results`: heading + `safety-note` ("Stopped before anything irreversible — nothing sent, nothing paid") |
+| `choice-card` | `.rank-badge`, `.area`, `h3` title, `.price`, `.facts .fact` (key: value), "Why it fits you" `.reasons li` |
+| `evidence-chip` | under each reason (`synthesis.top[].evidence[i]` pairs with `reasons[i]`), "lens · source", linked, fact as tooltip; extra evidence in `.evidence.more` |
+| `areas-table` | `areas[]`: name, summary, score bar |
+| `stats-strip` | agents run, sites visited, steps taken, minutes (from `run.done.stats`) |
