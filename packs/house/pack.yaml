@@ -9,6 +9,8 @@ persona:
     Moving from London to Manchester for Tom's new job, baby on the way, around £400k.
     Tom commutes to Manchester Piccadilly.
   opening: "We're moving to Manchester with a baby on the way and need a home. We don't know the city."
+  city: Manchester               # fills {city} in the tasks unless the answers carry a `city`
+  defaults: {min_bedrooms: 3}    # fills other placeholders the answers don't set
 
 dimensions:
   - {id: budget, label: Budget, kind: number, hint: slider, unit: "£", min: 250000, max: 600000}
@@ -110,7 +112,7 @@ sources:
     per_candidate: true          # one agent per area, in parallel: the big speed win (70-120 s each)
     max_seconds: 180
     task: >-
-      Find two state primary schools in {candidate} (Greater Manchester) with the best latest Ofsted rating.
+      Find two state primary schools in {candidate} ({city}) with the best latest Ofsted rating.
       Search by location '{candidate}' with the Primary filter. Accept or reject cookies if asked.
       Answer as a list: school name - latest Ofsted rating - date of inspection.
   - id: commute
@@ -132,7 +134,7 @@ sources:
     per_candidate: true
     max_seconds: 180
     task: >-
-      Find the nearest LARGE park, country park or nature reserve to {candidate}, Greater Manchester (not a small
+      Find the nearest LARGE park, country park or nature reserve to {candidate}, {city} (not a small
       local park or playground) and the rough walking distance from its centre. Reject cookies if asked.
       Answer: park name - rough distance.
   - id: vibe
@@ -145,7 +147,7 @@ sources:
     indicative: true             # crime level is low/average/high only; label it indicative, never exact counts
     task: >-
       For each of {candidates}, search the neighbourhood on police.uk and say whether reported crime is low, average
-      or high compared with Greater Manchester (use the crime map or neighbourhood figures). Then give a one-line
+      or high compared with the rest of {city} (use the crime map or neighbourhood figures). Then give a one-line
       local feel for each. Answer as a list: area - crime level - one-line feel.
   # Listing lenses, tuned from probe runs 11:20: flash works; one session per area (two areas in one did not finish).
   - id: listings
@@ -158,7 +160,7 @@ sources:
     max_seconds: 360
     fallback: {name: Zoopla, url: "https://www.zoopla.co.uk/"}
     task: >-
-      Search houses for sale (not flats) in {candidate}, Manchester, maximum price {budget}, at least 3 bedrooms.
+      Search houses for sale (not flats) in {candidate}, {city}, maximum price {budget}, at least {min_bedrooms} bedrooms.
       Skip or accept cookie banners quickly. Do not contact any agent or submit any form. Return up to 5 listings
       with: price, bedrooms, garden (yes/no/unknown, only if stated), address (street/area), url (the full listing
       URL), photo (the full URL of the listing's main photo, if you can see it). Leave out any that break the
@@ -173,7 +175,8 @@ sources:
     task: >-
       On this listing, find price, tenure (freehold/leasehold), garden, parking and nearest station. Then write a
       short, friendly viewing request to the estate agent in your answer only. Do NOT click any contact, request
-      viewing or submit button, and do not type into any form. Include "submitted": false in your answer.
+      viewing or submit button, and do not type into any form. Include "submitted": false in your answer, and
+      photo: the full URL of the listing's main photo (the image's address, not the page's), if you can see it.
 
 task_template: |
   You are one of several agents helping a family buy a home. Your part: {task}
@@ -218,7 +221,7 @@ glance:   # key facts on each shortlist card, read from what the agents found; u
   - {key: bedrooms, label: Bedrooms, from: listing, kind: count, words: [bed, bedroom]}
   - {key: garden, label: Garden, from: listing, kind: yesno, icon: outdoor, words: [garden]}
   - {key: tenure, label: Tenure, from: listing, kind: text, icon: tenure, options: [Share of freehold, Freehold, Leasehold]}
-  - {key: commute, label: Commute to Piccadilly, from: area, lens: Commute, kind: minutes}
+  - {key: commute, label: Commute to work, from: area, lens: Commute, kind: minutes}
   - {key: school, label: Best primary nearby, from: area, lens: Schools, kind: rating,
      options: [Outstanding, Good, Requires improvement, Inadequate]}
 
@@ -246,7 +249,7 @@ act:
         When the form is filled, STOP before pressing the final send/submit button and ask the user for approval.
         Only press send after the user approves. Then report the confirmation text you see.
       message: >-
-        Hello, we're relocating to Manchester and would love to view this home. We're free {slots}. Many thanks,
+        Hello, we're relocating to the area and would love to view this home. We're free {slots}. Many thanks,
         {contact_name}
   cancel:
     agent: h/web-surfer-flash

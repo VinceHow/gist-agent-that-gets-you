@@ -1,0 +1,42 @@
+{
+ "pack": "house",
+ "goal": "We're moving from Manchester to London for two new jobs, one near Fenchurch Street and one near King's Cross. Around \u00a3800k, 2 or 3 bedrooms, a garden matters more than a third bedroom, and we love period houses.",
+ "values": {
+  "city": "London",
+  "budget": 800000,
+  "work": "Fenchurch Street station and King's Cross station (both of us commute, one to each)",
+  "commute_max": 40,
+  "min_bedrooms": 2,
+  "priorities": [
+   "Short commute",
+   "A garden",
+   "Good primary school",
+   "Local vibe",
+   "Green space nearby",
+   "More bedrooms"
+  ],
+  "garden_vs_bedroom": "A real garden",
+  "vibe": "Village high street with cafes",
+  "school": "Good or Outstanding",
+  "deal_breakers": [
+   "On a main road",
+   "Flat or maisonette"
+  ]
+ },
+ "priorities": [
+  "Short commute",
+  "A garden",
+  "Good primary school",
+  "Local vibe",
+  "Green space nearby"
+ ],
+ "deal_breakers": [
+  "Not on a main road",
+  "A house, not a flat or maisonette",
+  "At most 40 minutes door to desk to BOTH Fenchurch Street and King's Cross at 8am"
+ ],
+ "trade_offs": [
+  "A real garden over a third bedroom"
+ ],
+ "notes": "Moving from Manchester to London. Two commuters: one to Fenchurch Street, one to King's Cross, each at most 40 minutes. 2-3 bedrooms. Love period properties (Victorian or Edwardian)."
+}

@@ -55,3 +55,16 @@ def test_icon_from_pack_or_kind(found):
             "url": "https://www.rightmove.co.uk/properties/91991991#/?channel=RES_BUY"}, found)
     specs = {s["key"]: s for s in load_pack("house").glance}
     assert all(g[k]["icon"] == (specs[k].get("icon") or specs[k]["kind"]) for k in g)
+
+
+def test_photo_from_listing_field_or_link():
+    from app.core.glance import photo
+    pick = {"title": "Elm Row, Town", "url": "https://example.invalid/l/1"}
+    F = [{"stage": "listing", "source": "listings-1", "data": {"findings": [
+        {"subject": "Elm Row, Town", "summary": "3 bed", "url": "https://example.invalid/l/1",
+         "photo": "https://img.example.invalid/a.jpg"}]}}]
+    assert photo(pick, F) == "https://img.example.invalid/a.jpg"
+    F[0]["data"]["findings"][0].pop("photo")
+    F[0]["data"]["findings"][0]["summary"] = "3 bed, see https://img.example.invalid/b.jpeg?w=800"
+    assert photo(pick, F) == "https://img.example.invalid/b.jpeg?w=800"
+    assert photo({"title": "Nowhere", "url": "x"}, F) is None

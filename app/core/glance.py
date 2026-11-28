@@ -185,3 +185,19 @@ def glance(pack, pick: dict, findings: list[dict]) -> list[dict]:
                 break
         out.append(item)
     return out
+
+
+IMG = re.compile(r"https?://[^\s\"'<>]+?\.(?:jpe?g|png|webp)(?:\?[^\s\"'<>]*)?", re.I)
+
+
+def photo(pick: dict, findings: list[dict]) -> str | None:
+    """The pick's main photo URL as an agent reported it (a `photo` field, else an image link in its finding)."""
+    for f, r in _listing_rows(pick, findings):
+        for src in (r, r.get("facts") if isinstance(r.get("facts"), dict) else {}, f.get("data") if isinstance(f.get("data"), dict) else {}):
+            v = src.get("photo") if isinstance(src, dict) else None
+            if isinstance(v, str) and v.startswith("http"):
+                return v
+        m = IMG.search(_text(r))
+        if m:
+            return m.group(0)
+    return None
