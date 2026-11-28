@@ -49,6 +49,8 @@ def _ends(ev: dict, run: str) -> bool:
     return t in END_TYPES and not act.has(run)
 
 app = FastAPI(title="Gist")
+from app import voice  # noqa: E402  (after the .env.local load, so the key is seen)
+app.include_router(voice.router)
 if WEB.is_dir():
     app.mount("/web", StaticFiles(directory=WEB), name="web")
 
@@ -106,6 +108,7 @@ def health():
     return {"claude_cli": shutil.which("claude") is not None,
             "holo_key_present": bool(os.environ.get("HAI_API_KEY")),
             "privacy": "on" if shots.privacy() else "off",
+            "voice": "on" if voice.enabled() else "off",
             "contact_present": all(os.environ.get(f"GIST_CONTACT_{k}", "").strip() for k in ("NAME", "EMAIL", "PHONE")),
             "packs": list_packs(),
             "recordings": len(list(sessions.RECORDED.glob("*.jsonl"))),
