@@ -70,8 +70,11 @@ From their goal, write the whole journey as JSON:
   candidate at a time; exactly 1 stage listing source on a real marketplace that finds actual items to buy;
   optionally 1 stage check source with url "{listing_url}" that opens a listing and verifies it.
   The listing source runs once per best candidate: its task searches {candidate} (one at a time).
-  If a dimension is a place they travel to, one area lens MUST measure travel time from {candidate} to it
-  (per_candidate, e.g. on Google Maps, using that dimension's id in braces).
+  Every place dimension has a role: "destination" when it is somewhere they will travel to regularly (work,
+  their club, a station), "search_area" when it only says where to look (search near Manchester, within 30 miles).
+  For each destination, one area lens MUST measure travel time from {candidate} to it (per_candidate, e.g. on
+  Google Maps, using that dimension's id in braces). A search area never gets a travel lens; use it in the
+  listing task instead.
   Each task is concrete and short and uses placeholders: {candidates} (all candidates), {candidate} (one, for
   per_candidate), {areas} (the best candidates after research), {city}, and any dimension id in braces.
   The scout runs BEFORE any answers, so a scout task may use only {goal} and {city}.
@@ -133,6 +136,7 @@ SCHEMA = {"type": "object", "properties": {
                 "required": ["situation", "opening", "city"]},
     "dimensions": {"type": "array", "items": {"type": "object", "properties": {
         "id": {"type": "string"}, "label": {"type": "string"}, "kind": {"type": "string", "enum": KINDS},
+        "role": {"type": "string", "enum": ["destination", "search_area", "other"]},
         "hint": {"type": "string", "enum": sorted(WIDGETS)}, "options": LIST, "unit": {"type": "string"},
         "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": ["number", "string"]},
         "prompt": {"type": "string"}, "why": {"type": "string"}},
@@ -242,7 +246,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     errs: list[str] = []
     max_secs = int(min(240, 60 * float(budget.get("max_minutes", 4))))
 
-    dims, scripted, seen = [], [], set()
+    dims, scripted, seen, roles = [], [], set(), {}
     for d in raw.get("dimensions") or []:
         did = _slug(d.get("id") or d.get("label"))
         if did in seen or did in RUN_PLACEHOLDERS:
@@ -283,6 +287,8 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             inv["examples"] = list(opts)
         dims.append(Dimension(id=did, label=str(d.get("label") or did), kind=kind, hint=hint, options=opts,
                               unit=str(d.get("unit") or ""), min=lo, max=hi))
+        if kind == "place":
+            roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
         scripted.append(inv)
         seen.add(did)
     if not 4 <= len(dims) <= 8:
@@ -335,7 +341,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         errs.append(f"need exactly 1 listing source, got {len(by['listing'])}")
     # A place they travel to (work, a club, a station...) means travel time matters: one research lens must measure it
     # from each candidate. It goes first, so a tight agent budget trims other fan-outs before this one.
-    for d in [d for d in dims if d.kind == "place"]:
+    for d in [d for d in dims if d.kind == "place" and roles.get(d.id) == "destination"]:
         travel = [x for x in by["area"] if "{" + d.id + "}" in x["task"]]
         if not travel:
             errs.append(f"dimension {d.id} is a place they travel to: add a stage area source, per_candidate, that "

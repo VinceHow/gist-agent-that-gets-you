@@ -360,6 +360,11 @@ def _candidates(pack, items: list[dict]) -> list[dict]:
             _as_pick(it)
     named = [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout", "check")
              and not (NOT_FOUND.search(it["summary"]) and not it["facts"].get("price"))]
+    if any(s.get("stage") == "listing" for s in pack.sources):
+        # the plan searches a marketplace: only what that search found can be a pick, never a research finding
+        named = [it for it in named if _stage_of(pack, it) == "listing"]
+        named.sort(key=lambda it: not (it["url"] and it["url"] != it["page"]))
+        return named
     named.sort(key=lambda it: not (it["url"] and it["url"] != it["page"]))   # the item's own page first
     return named or [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout")]
 
@@ -367,7 +372,10 @@ def _candidates(pack, items: list[dict]) -> list[dict]:
 def _stage_of(pack, item) -> str:
     if item.get("stage"):
         return item["stage"]
-    s = next((s for s in pack.sources if s.get("id") == item["source"]), None)
+    src = str(item.get("source") or "")
+    s = next((s for s in pack.sources if s.get("id") == src), None) or next(   # fan-outs: "<id>-<candidate>"
+        (s for s in sorted(pack.sources, key=lambda s: -len(str(s.get("id") or "")))
+         if s.get("id") and src.startswith(f"{s['id']}-")), None)
     return (s or {}).get("stage", "")
 
 
