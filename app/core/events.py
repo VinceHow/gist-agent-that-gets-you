@@ -1,6 +1,6 @@
 """Append-only event log per run (runs/<id>.jsonl), plus in-process fan-out for SSE. Everything is scrubbed."""
 from __future__ import annotations
-import asyncio, json, os, time, uuid
+import asyncio, json, os, re, time, uuid
 from pathlib import Path
 
 RUNS = Path(os.environ.get("GIST_RUNS_DIR", Path(__file__).resolve().parents[2] / "runs"))
@@ -16,6 +16,21 @@ def scrub(s: str) -> str:
         v = (os.environ.get(name) or "").strip()
         if len(v) > 3:
             s = s.replace(v, "[you]")
+    return _scrub_parts(s)
+
+
+def _scrub_parts(s: str) -> str:
+    """Forms split details up: each part of the name (3+ letters, any case, whole words) and the phone number in
+    any spacing are personal too."""
+    name = os.environ.get("GIST_CONTACT_NAME") or ""
+    for part in sorted({w for w in re.findall(r"[^\W\d_][\w'-]*", name) if len(w) >= 3}, key=len, reverse=True):
+        s = re.sub(r"(?<![\w])" + re.escape(part) + r"(?![\w])", "[you]", s, flags=re.I)
+    digits = re.sub(r"\D", "", os.environ.get("GIST_CONTACT_PHONE") or "")
+    if len(digits) >= 7:
+        tail = digits[-9:]   # the number without its national prefix
+        sep = r"[\s().-]*"
+        pat = r"(?:\+\d{1,3}" + sep + r")?(?:\(?0\)?" + sep + r")?" + sep.join(re.escape(d) for d in tail)
+        s = re.sub(pat, "[you]", s)
     return s
 
 

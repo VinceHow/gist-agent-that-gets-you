@@ -143,7 +143,9 @@ class HoloRun:
                                           "summary": {"type": "string", "description": "one line: what will be sent"},
                                           "button": {"type": "string", "description": "the exact label of the final "
                                                      "send/submit button you would press"},
-                                          "fields": {"type": "object", "description": "the filled form fields"}},
+                                          "fields": {"type": "object", "description": "the filled form fields"},
+                                          "recipient": {"type": "string", "description": "who receives it, e.g. the "
+                                                        "agent or branch name shown on the page"}},
                                       "required": ["summary", "button"]},
                         fn=self._request_send)
             self._handle = await self._client.start_session(tools=[ask, gate], **params)
@@ -161,10 +163,12 @@ class HoloRun:
         self.view_url = f"https://platform.hcompany.ai/agents/sessions/{self._handle.id}"
         self._pump = asyncio.create_task(self._run())
 
-    async def _request_send(self, summary: str = "", button: str = "", fields: dict | None = None):
+    async def _request_send(self, summary: str = "", button: str = "", fields: dict | None = None,
+                            recipient: str = ""):
         self.send_button = (button or "").strip()
         return await self._ask(summary or "The form is filled. Send it?", ["Send", "Don't send"], send=True,
-                               extra={"button": self.send_button, "fields": dict(fields or {})})
+                               extra={"button": self.send_button, "fields": dict(fields or {}),
+                                      "recipient": (recipient or "").strip()})
 
     def _passes_once(self, act: str) -> bool:
         """After approval, exactly one click on the approved button passes; anything else irreversible stops."""
