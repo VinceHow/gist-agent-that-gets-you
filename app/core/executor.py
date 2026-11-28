@@ -4,7 +4,7 @@ Writes the events in the contract as it goes (run.started, stage.started, agent.
 Domain-free: every word, site and task comes from the pack.
 """
 from __future__ import annotations
-import asyncio, json, os, re, time
+import asyncio, json, logging, os, re, time
 from urllib.parse import urlparse
 
 from app.core import holo
@@ -209,14 +209,14 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
         if deadline is not None:
             left = deadline - time.monotonic()
             if left < _min_left():
-                log_event(run_id, "agent.error", {"source": src_id, "error": "skipped: the run's time is used up"})
+                _agent_error(run_id, src_id, "skipped: the run's time is used up")
                 return
             own = int(min(own, left))
         try:
             run = await holo.start(src_id, agent, task, pack.result_schema, max_seconds=own,
                                    start_url=url, pack=pack)
         except Exception as exc:
-            log_event(run_id, "agent.error", {"source": src_id, "error": scrub(str(exc))[:300]})
+            _agent_error(run_id, src_id, f"{type(exc).__name__}: {exc}")
             return
         _live[(run_id, src_id)] = run
         if src.get("_candidate"):
@@ -241,7 +241,7 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                     break
                 except asyncio.TimeoutError:    # past the deadline and the grace: stop it, keep the run going
                     await run.cancel()
-                    log_event(run_id, "agent.error", {"source": src_id, "error": "stopped: the run's time is up"})
+                    _agent_error(run_id, src_id, "stopped: the run's time is up")
                     break
                 k = ev.get("kind")
                 if k == "step":
@@ -265,9 +265,9 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
                     log_event(run_id, "agent.answer", {"source": src_id, "data": results[src_id],
                                                        "seconds": round(time.monotonic() - t0)})
                 elif k == "error":
-                    log_event(run_id, "agent.error", {"source": src_id, "error": ev.get("error", "")})
+                    _agent_error(run_id, src_id, ev.get("error", ""))
         except Exception as exc:
-            log_event(run_id, "agent.error", {"source": src_id, "error": scrub(str(exc))[:300]})
+            _agent_error(run_id, src_id, f"{type(exc).__name__}: {exc}")
         finally:
             _live.pop((run_id, src_id), None)
             real_steps = getattr(run, "steps", None)
@@ -276,6 +276,32 @@ async def _run_agent(run_id, pack, src_id, src, task, url, sem, stats, results, 
 
 
 _meta: dict[str, dict] = {}     # source id -> {lens, name}
+_log = logging.getLogger("gist.executor")
+
+# What a person sees when an agent stops: one plain line. The technical cause goes to the server log only.
+_PLAIN = [
+    (re.compile(r"irreversible", re.I), "Stopped before a step that can't be undone, as it should; carrying on."),
+    (re.compile(r"card digits|vault", re.I), "Stopped before typing card details; carrying on."),
+    (re.compile(r"time is used up|skipped", re.I), "Skipped: the search ran out of time before this one could start."),
+    (re.compile(r"time is up|ran out of time", re.I), "Ran out of time on {site}; using what the others found."),
+    (re.compile(r"no free agent", re.I), "No agent was free in time for {site}; carrying on with the other sites."),
+    (re.compile(r"without an answer", re.I), "{site} didn't give a clear answer; carrying on with the other sites."),
+]
+
+
+def _plain_error(raw: str, src_id: str) -> str:
+    """One friendly line for an agent's failure; never a stack trace, exception name or status code."""
+    site = (_meta.get(src_id) or {}).get("name") or "this site"
+    for pat, line in _PLAIN:
+        if pat.search(raw or ""):
+            return line.format(site=site)
+    return f"Couldn't finish reading {site}; carrying on with the other sites."
+
+
+def _agent_error(run_id: str, src_id: str, raw) -> None:
+    raw = scrub(str(raw or ""))[:500]
+    _log.warning("agent %s in run %s stopped: %s", src_id, run_id, raw)    # detail for us, not the page
+    log_event(run_id, "agent.error", {"source": src_id, "error": _plain_error(raw, src_id)})
 
 
 async def _run_with_fallback(run_id, pack, src_id, src, task, url, sem, stats, results, seconds=None, deadline=None):

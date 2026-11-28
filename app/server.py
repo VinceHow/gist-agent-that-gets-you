@@ -1,6 +1,6 @@
 """HTTP API: packs, sessions (invitations, playback, go), runs (SSE stream, replies, replay)."""
 from __future__ import annotations
-import asyncio, json, os, shutil
+import asyncio, json, os, re, shutil
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -137,6 +137,16 @@ def packs():
     return [_pack_card(load_pack(n)) for n in names]
 
 
+def _norm(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9£]+", (text or "").lower()))
+
+
+def _is_example(goal: str) -> bool:
+    """True when the goal is one of the start screen's examples (the ones the recordings were made from)."""
+    g = _norm(goal)
+    return bool(g) and any(g == _norm(e) for e in examples())
+
+
 @app.post("/api/session")
 async def new_session(body: NewSession):
     names = list_packs()
@@ -146,6 +156,8 @@ async def new_session(body: NewSession):
         raise HTTPException(422, "give a goal or a pack")
     if body.mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
+    if body.mode == "replay" and not body.pack and not _is_example(body.goal):
+        body.mode = "live"   # a recording only stands in for its own example goal; any other goal is planned live
     if not body.pack and body.mode == "live":
         # the agent plans this journey: scout first, then a generated pack (plan.ready on the scout stream)
         s = await sessions.create_planned(body.goal.strip())
@@ -198,7 +210,10 @@ async def go(sid: str, body: GoIn | None = None):
     if mode not in ("live", "replay"):
         raise HTTPException(422, "mode is live or replay")
     if mode == "replay" and sessions.newest_recording(sessions.RECORDED, s.pack) is None:
-        raise HTTPException(404, "no recorded run")
+        if getattr(s, "planning", False):
+            mode = "live"   # a journey the agent planned for a new goal has no recording: run it for real
+        else:
+            raise HTTPException(404, "no recorded run")
     run = events.new_run()
     s.runs.append(run)
     if mode == "replay":

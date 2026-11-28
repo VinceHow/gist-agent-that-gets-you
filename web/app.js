@@ -299,7 +299,29 @@ function screenScout(scoutRun) {
   mascot.focus(['Hmm…', 'Where to start?']);
   const thinkOf = (d) => { if (!d) return; const w = [d.lens, d.name].filter((x) => x && String(x).length < 28 && !String(x).includes('{')); if (w.length) mascot.think(w); };
 
-  const addFacts = (facts) => facts.forEach((f) => factsEl.append(factItem(f)));
+  const seenFacts = new Set();
+  const addFacts = (facts) => {
+    const fresh = facts.filter((f) => f && f.fact && !seenFacts.has(f.fact.toLowerCase()));
+    fresh.forEach((f) => seenFacts.add(f.fact.toLowerCase()));
+    if (!fresh.length) return;
+    factsEl.querySelector('.fact-empty')?.remove();
+    fresh.forEach((f, i) => setTimeout(() => factsEl.append(factItem(f)), i * 260));
+  };
+  // Each scout agent's findings as they arrive: subject, a one-line summary, and the site.
+  const findingFacts = (ev) => {
+    const d = ev.data || {};
+    const rows = d.data && Array.isArray(d.data.findings) ? d.data.findings : [];
+    const a = run.agents.get(d.source);
+    const site = (a && a.info && a.info.name) || '';
+    return rows.filter((r) => r && typeof r === 'object').map((r) => {
+      const subject = String(r.subject || '').trim();
+      const summary = String(r.summary || '').trim().replace(/\s+/g, ' ');
+      const line = subject && summary ? `${subject}: ${summary}` : subject || summary;
+      let host = '';
+      try { host = r.url ? new URL(r.url).hostname.replace(/^www\./, '') : ''; } catch (e) { /* ignore */ }
+      return { fact: line.length > 160 ? line.slice(0, 157).trimEnd() + '…' : line, source: r.site || site || host, url: r.url || '' };
+    }).filter((f) => f.fact).slice(0, 6);
+  };
   let stop = null;
   setTimeout(() => {
     stop = streamRun(scoutRun, (ev) => {
@@ -326,6 +348,7 @@ function screenScout(scoutRun) {
       if (ev.type === 'run.done' || ev.type === 'synthesis') return;
       thinkOf(ev.data);
       onEvent(run, ev);
+      if (ev.type === 'agent.answer') addFacts(findingFacts(ev));
     }, state.planning ? { until: 'plan.ready' } : {});
   }, 260);
   const poll = setInterval(async () => {

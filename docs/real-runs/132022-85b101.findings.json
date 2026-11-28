@@ -1,0 +1,344 @@
+[
+ {
+  "source": "reliability-Toyota Corolla Hybrid (2019\u20132023)",
+  "lens": "Reliability",
+  "site": "What Car?",
+  "url": "https://www.whatcar.com/",
+  "stage": "area",
+  "candidate": "Toyota Corolla Hybrid (2019\u20132023)",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-36f559f1-890f-4a2c-af63-b2772261235c.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-7c03b68a-c3a4-49ea-940c-70e20fccdf5a.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-4d43dfaf-530f-4b00-aea0-f75d7d5aa328.png"
+  ],
+  "data": {
+   "note": "The user's deal-breakers: SUV/crossover body type (Corolla is a hatchback), and no ISOFIX points (the Corolla is a hatchback which typically does have ISOFIX points, but this wasn't explicitly confirmed in the review). The Corolla Hybrid 2019-2023 fits the budget of \u00a315,000 (available at \u00a311,000-\u00a315,000 for 2019-2020 models).",
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Reliability Rating",
+     "summary": "4 out of 5 stars. The Toyota Corolla earns high marks for reliability according to real-world owner reviews from What Car? Reliability Survey. Most owners report minimal mechanical issues, with only minor complaints about the infotainment system and some electronic components. Dealer service is responsive and professional. Repair costs can be high once warranty expires, though such cases are uncommon.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-36f559f1-890f-4a2c-af63-b2772261235c.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-7c03b68a-c3a4-49ea-940c-70e20fccdf5a.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-4d43dfaf-530f-4b00-aea0-f75d7d5aa328.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Boot Space",
+     "summary": "The boot of the 1.8-litre car is of a good size and is easily accessible. The 2.0-litre car gets a slightly smaller boot, due to having to house the battery underneath its floor.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-36f559f1-890f-4a2c-af63-b2772261235c.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-7c03b68a-c3a4-49ea-940c-70e20fccdf5a.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-4d43dfaf-530f-4b00-aea0-f75d7d5aa328.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Safety",
+     "summary": "The review shows a 5-star badge (likely Euro NCAP safety rating). Every Corolla gets a rear-view camera as standard. The review does not include a dedicated safety section with crash test scores.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-36f559f1-890f-4a2c-af63-b2772261235c.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-7c03b68a-c3a4-49ea-940c-70e20fccdf5a.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-4d43dfaf-530f-4b00-aea0-f75d7d5aa328.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Common Faults",
+     "summary": "Minor complaints about the infotainment system (described as 'a little sluggish, and not of the highest resolution') and some electronic components. The 1.8-litre Hybrid is noted as less refined than the 2.0-litre version. These issues are generally resolved quickly and under warranty.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-36f559f1-890f-4a2c-af63-b2772261235c.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-7c03b68a-c3a4-49ea-940c-70e20fccdf5a.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/9a04278d-2cde-4285-a7aa-77753804401c/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/9a04278d-2cde-4285-a7aa-77753804401c/screenshot-4d43dfaf-530f-4b00-aea0-f75d7d5aa328.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "reliability-Honda CR-V (2018\u20132020)",
+  "lens": "Reliability",
+  "site": "What Car?",
+  "url": "https://www.whatcar.com/",
+  "stage": "area",
+  "candidate": "Honda CR-V (2018\u20132020)",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-d6c5a61e-5291-44c9-b767-89e539ef1433.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-9272dd28-02d9-4d2d-b3e6-92d5165dfecd.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-472d2eab-1d55-475e-9218-1b91b61edbe8.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Reliability Rating",
+     "summary": "The Used Honda CR-V 2018-2023 received a 4 out of 5 stars rating from What Car?. In their Reliability Survey, the CR-V placed 5th out of 24 cars in the large SUV class with an overall score of 97.2%, finishing just below the Lexus NX and Toyota RAV4.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-d6c5a61e-5291-44c9-b767-89e539ef1433.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-9272dd28-02d9-4d2d-b3e6-92d5165dfecd.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-472d2eab-1d55-475e-9218-1b91b61edbe8.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Boot Space",
+     "summary": "Regular five-seat CR-V models have a 'pretty commodious' boot. However, the rear seats only split 60:40 (not the more useful 40:20:40 found in rivals like the Peugeot 5008). Seven-seat models have significantly reduced cargo capacity, and the hybrid version cannot have seven seats at all due to batteries under the boot floor.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-d6c5a61e-5291-44c9-b767-89e539ef1433.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-9272dd28-02d9-4d2d-b3e6-92d5165dfecd.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-472d2eab-1d55-475e-9218-1b91b61edbe8.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Safety",
+     "summary": "The Honda CR-V is a large SUV with generally good safety features. Entry-level S model includes LED headlights, adaptive cruise control, lane-keeping assistance, automatic emergency braking, and traffic sign recognition. Higher trims add blindspot monitoring, rear cross-traffic alert, and more.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-d6c5a61e-5291-44c9-b767-89e539ef1433.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-9272dd28-02d9-4d2d-b3e6-92d5165dfecd.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-472d2eab-1d55-475e-9218-1b91b61edbe8.png"
+     ]
+    },
+    {
+     "url": null,
+     "facts": null,
+     "score": null,
+     "subject": "Common Faults to Avoid",
+     "summary": "1) Fuel pump module issue on CRVs manufactured from start of production until 5 March 2019 - check with Honda dealer for replacement. 2) Airbag recall: moisture absorption into driver's airbag propellant could cause slow deployment or inflator rupture. 3) Hybrid models: occasional warning lights and loss of power reported. 4) Infotainment system: freezing screens and Bluetooth connectivity issues on some units. Check for bodywork dents, alloy wheel kerb damage, and seat upholstery stains.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-d6c5a61e-5291-44c9-b767-89e539ef1433.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-9272dd28-02d9-4d2d-b3e6-92d5165dfecd.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/220c1335-b1a8-44e0-944d-c1b696c11429/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/220c1335-b1a8-44e0-944d-c1b696c11429/screenshot-472d2eab-1d55-475e-9218-1b91b61edbe8.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "reliability-Kia Niro Hybrid (2018\u20132022)",
+  "lens": "Reliability",
+  "site": "What Car?",
+  "url": "https://www.whatcar.com/",
+  "stage": "area",
+  "candidate": "Kia Niro Hybrid (2018\u20132022)",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+  ],
+  "data": {
+   "note": null,
+   "findings": [
+    {
+     "url": "https://www.whatcar.com/kia/niro/estate/used-review/n1000",
+     "facts": null,
+     "score": null,
+     "subject": "Used Kia Niro Hybrid (2018\u20132022) Review Summary",
+     "summary": "Based on the What Car? used review (2016\u20132022) and new car review data:",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/kia/niro/estate/used-review/n1000/reliability",
+     "facts": null,
+     "score": null,
+     "subject": "Reliability Rating",
+     "summary": "The Kia Niro achieved a 99.30% score in the annual What Car? Reliability Survey, coming second out of 12 family SUVs. Kia ranked 7th out of 30 manufacturers. No serious issues reported in the used Niro.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/kia/niro/estate/review/n17190",
+     "facts": null,
+     "score": null,
+     "subject": "Boot Space",
+     "summary": "The regular hybrid Niro offers 451 litres of boot capacity (larger than a Toyota C-HR, but less than a Peugeot 3008 or Skoda Karoq). The plug-in hybrid version has a smaller 348-litre boot due to the battery under the floor.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/kia/niro/estate/review/n17190",
+     "facts": null,
+     "score": null,
+     "subject": "Safety",
+     "summary": "All Niro versions sold in the UK have a five-star Euro NCAP safety rating. Good scores for adult occupant crash protection, but protection of younger children in child seats was 'a little disappointing' in the lateral impact test \u2014 head protection for a typical 10-year-old rated as weak.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+     ]
+    },
+    {
+     "url": "https://www.whatcar.com/kia/niro/estate/used-review/n1000/reliability",
+     "facts": null,
+     "score": null,
+     "subject": "Common Faults to Avoid",
+     "summary": "Two known issues on early models (2016\u20132017 production): 1) Electrical relay overheating (some Niro built November 2016 \u2013 September 2017); 2) Burrs in the hydraulic clutch actuator housing (some Niro produced 1 Nov 2016 \u2013 11 Sep 2017), which could cause oil leaks or, in extreme cases, fire. Later models (2018+) are not affected. All covered under Kia's 7-year warranty.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-0d634945-eb6c-45a6-8a74-b34320deeff5.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-20afd263-d542-47d4-b0f4-373f64f30272.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/66a9e1a1-71a1-475c-bd5e-931d106cf16b/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/66a9e1a1-71a1-475c-bd5e-931d106cf16b/screenshot-1589118c-bcc1-4851-8c6f-7ff89f100572.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "listings-2",
+  "lens": "Cars for sale",
+  "site": "Autotrader",
+  "url": "https://www.autotrader.co.uk/",
+  "stage": "listing",
+  "candidate": "Honda CR-V (2018\u20132020)",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-81615df0-5efa-4d9e-8ef9-0553906dd6aa.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-7a677b78-68d0-492a-889a-50127365afb3.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-5dd6280a-8340-42e6-a068-4717f044a984.png"
+  ],
+  "data": {
+   "note": "Found 3 Honda CR-V listings from Autotrader UK near Manchester (postcode M11AA), all under \u00a315,000. Only the 2019 model meets the 2018-2020 year requirement. The 2016 and 2013 models are shown for reference but fall outside the requested year range. All are petrol SUVs suitable for a family with 2 children.",
+   "findings": [
+    {
+     "url": "https://www.autotrader.co.uk/car-details/202611177970169",
+     "facts": {
+      "year": "2019",
+      "price": "\u00a311,499",
+      "mileage": "97,378 miles"
+     },
+     "score": null,
+     "subject": "2019 Honda CR-V 1.5 VTEC Turbo SR 4WD",
+     "summary": "Red Honda CR-V, 2019 (19 reg), 1.5L Petrol, Manual gearbox, SUV. Price: \u00a311,499. Mileage: 97,378 miles. Seller: Morgan's Motor Vehicles Ltd, Henley-in-Arden (85 miles from Manchester). Marked as 'Good price'.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-81615df0-5efa-4d9e-8ef9-0553906dd6aa.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-7a677b78-68d0-492a-889a-50127365afb3.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-5dd6280a-8340-42e6-a068-4717f044a984.png"
+     ]
+    },
+    {
+     "url": "https://www.autotrader.co.uk/car-search?channel=cars&postcode=M11AA&make=Honda&model=CR-V",
+     "facts": {
+      "year": "2016",
+      "price": "\u00a310,950",
+      "mileage": "81,850 miles"
+     },
+     "score": null,
+     "subject": "2016 Honda CR-V 2.0 i-VTEC EX Auto 4WD",
+     "summary": "Blue Honda CR-V, 2016 (16 reg), 2.0L Petrol, Auto, 4WD. Price: \u00a310,950. Mileage: 81,850 miles. Private seller, Leigh On Sea (180 miles from Manchester).",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-81615df0-5efa-4d9e-8ef9-0553906dd6aa.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-7a677b78-68d0-492a-889a-50127365afb3.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-5dd6280a-8340-42e6-a068-4717f044a984.png"
+     ]
+    },
+    {
+     "url": "https://www.autotrader.co.uk/car-search?channel=cars&postcode=M11AA&make=Honda&model=CR-V",
+     "facts": {
+      "year": "2013",
+      "price": "\u00a34,000",
+      "mileage": "122,000 miles"
+     },
+     "score": null,
+     "subject": "2013 Honda CR-V 2.0 i-VTEC SE-T 4WD",
+     "summary": "White Honda CR-V, 2013 (13 reg), 2.0L Petrol, Manual, 4WD. Price: \u00a34,000. Mileage: 122,000 miles. Private seller, Oxted (180 miles from Manchester).",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-81615df0-5efa-4d9e-8ef9-0553906dd6aa.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-7a677b78-68d0-492a-889a-50127365afb3.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/de419f63-6e87-47a0-be99-2c39d81298dd/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/de419f63-6e87-47a0-be99-2c39d81298dd/screenshot-5dd6280a-8340-42e6-a068-4717f044a984.png"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "source": "listings-1",
+  "lens": "Cars for sale",
+  "site": "Autotrader",
+  "url": "https://www.autotrader.co.uk/",
+  "stage": "listing",
+  "candidate": "Kia Niro Hybrid (2018\u20132022)",
+  "shots": [
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a52e504a-7b77-4c6e-89c3-4e01a76c7f45.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-76a1a28d-fe9a-4a04-82f5-ef0658abede6.png",
+   "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a8bde4a9-05d3-451d-b07a-f4fe987b0c22.png"
+  ],
+  "data": {
+   "note": "Found 3 Kia Niro listings near Manchester under \u00a315,000. Note: The task requested a HYBRID specifically, but only petrol models were found under \u00a315,000. The only hybrid found (\u00a315,913) exceeds the budget. All three cars are from dealers/sellers who appear to be UK-based shops selling in \u00a3 and delivering locally. The 2021 Oldham car (6 miles away) is the best value option at \u00a314,897 with lowest mileage. ISOFIX points were not visible in the search results - would need to check individual listing pages.",
+   "findings": [
+    {
+     "url": "https://www.autotrader.co.uk/car-search?channel=cars&make=Kia&model=Niro&postcode=M11AA&price-to=15000&sort=relevance",
+     "facts": {
+      "year": "2021",
+      "price": "\u00a314,897",
+      "mileage": "32,514 miles"
+     },
+     "score": null,
+     "subject": "Kia Niro Petrol - Oldham",
+     "summary": "Kia Niro 1.6 GDi 2 DCT, \u00a314,897, 32,514 miles, 2021, Oldham (6 miles from Manchester). Petrol fuel. Seller appears to be a dealer.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a52e504a-7b77-4c6e-89c3-4e01a76c7f45.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-76a1a28d-fe9a-4a04-82f5-ef0658abede6.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a8bde4a9-05d3-451d-b07a-f4fe987b0c22.png"
+     ]
+    },
+    {
+     "url": "https://www.autotrader.co.uk/car-search?channel=cars&make=Kia&model=Niro&postcode=M11AA&price-to=15000&sort=relevance",
+     "facts": {
+      "year": "2018",
+      "price": "\u00a310,267",
+      "mileage": "69,000 miles"
+     },
+     "score": null,
+     "subject": "Kia Niro Petrol - Bolton",
+     "summary": "Kia Niro 1.6h GDi 2 DCT, \u00a310,267, 69,000 miles, 2018, Bolton (12 miles from Manchester). Petrol fuel. Seller appears to be a dealer.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a52e504a-7b77-4c6e-89c3-4e01a76c7f45.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-76a1a28d-fe9a-4a04-82f5-ef0658abede6.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a8bde4a9-05d3-451d-b07a-f4fe987b0c22.png"
+     ]
+    },
+    {
+     "url": "https://www.autotrader.co.uk/car-search?channel=cars&make=Kia&model=Niro&postcode=M11AA&sort=relevance",
+     "facts": {
+      "year": "2022",
+      "price": "\u00a315,913",
+      "mileage": "43,260 miles"
+     },
+     "score": null,
+     "subject": "Kia Niro Hybrid - Barnsley (over budget)",
+     "summary": "Kia Niro 1.6 GDi 8.9kWh 3 DCT, \u00a315,913, 43,260 miles, 2022, Barnsley (32 miles from Manchester). This is the hybrid model but exceeds the \u00a315,000 budget by \u00a3913.",
+     "shots": [
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a52e504a-7b77-4c6e-89c3-4e01a76c7f45.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-76a1a28d-fe9a-4a04-82f5-ef0658abede6.png",
+      "https://agp.eu.hcompany.ai/api/v1/trajectories/96e67995-6d3c-4b30-80bb-268ac4f097c4/resources/production-eu-agentplatfo-screenshotbucketv2f6e481-5gugybownpjc/96e67995-6d3c-4b30-80bb-268ac4f097c4/screenshot-a8bde4a9-05d3-451d-b07a-f4fe987b0c22.png"
+     ]
+    }
+   ]
+  }
+ }
+]

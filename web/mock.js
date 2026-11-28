@@ -259,6 +259,11 @@ export function createMock(qs) {
     { fact: 'Most automatic listings within 40 miles of Leeds sit between £14k and £22k', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' },
     { fact: 'Hybrid estates average 55+ mpg on motorway runs', source: 'gov.uk', url: 'https://www.gov.uk/' },
   ];
+  const scoutFindings = {
+    'scout-market': [{ subject: 'Automatic estates near Leeds', summary: '312 listings, most between £14k and £22k', url: 'https://www.autotrader.co.uk/' },
+      { subject: 'Big-boot estates', summary: 'Octavia, Golf and Passat estates have 600+ litre boots', url: 'https://www.autotrader.co.uk/' }],
+    'scout-ratings': [{ subject: 'Five-star family estates', summary: 'Octavia, Golf and Corolla all scored five stars from 2019', url: 'https://www.euroncap.com/' }],
+  };
   async function scoutScript(runId, emit) {
     const e = (type, data) => emit({ t: Date.now() / 1000, run: runId, type, data });
     const st = { 'scout-market': ['Searching estates near Leeds', 'Reading the price spread', 'Counting automatics'], 'scout-ratings': ['Opening family car ratings', 'Filtering 2019 onwards', 'Noting five-star models'] };
@@ -273,7 +278,8 @@ export function createMock(qs) {
     await Promise.all(sp.map(async (p) => {
       e('agent.started', { source: p.source });
       for (const t of st[p.source]) { await sleep(T(800 + Math.random() * 700)); e('agent.step', { source: p.source, text: t }); }
-      e('agent.answer', { source: p.source, data: {} });
+      const fs = (D.scout && D.scout.findings && D.scout.findings[p.source]) || (scoutFindings[p.source] || []);
+      e('agent.answer', { source: p.source, data: { findings: fs } });
     }));
     await sleep(T(400));
     if (!D.planning) { e('plan.ready', D.planReady); await sleep(T(400)); }
