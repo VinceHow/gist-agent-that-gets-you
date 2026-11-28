@@ -29,6 +29,8 @@ PHOTO_ASK = (" Put the listing's main photo image address in facts.photo: the ht
              "(ending in .jpg/.jpeg/.png/.webp, or from the site's image CDN), never a page link.")
 TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
                     r"get the keys|need it by|in time for)\b")
+ACCOUNT_ONLY = ("ebay.co.uk", "ebay.com", "facebook.com", "gumtree.com", "vinted.co.uk", "preloved.co.uk",
+                "depop.com", "craigslist.org")    # contacting a seller there needs the person's own login
 WHEN_CHOICES = ["As soon as possible", "Within a month", "1–3 months", "3–6 months", "Flexible"]   # the widget's own
 GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
                       "send a message or enquiry"]
@@ -62,8 +64,9 @@ From their goal, write the whole journey as JSON:
   map_pin for a place, text otherwise; richer ones when they fit better: budget_band for a money ceiling,
   points to weigh priorities, tristate for deal-breakers vs nice-to-haves, range for a min-max band, dial, stepper
   for a small count, scale for 1-5 importance, swipe for reacting to concrete examples, map_radius for a place and
-  travel time, when for ANY timing or deadline question: chips like "As soon as possible" / "Within 3 months" plus
-  an optional date). Use text only for a genuinely open description, at most one per survey, and give it 3-5
+  travel time, when for ANY timing or deadline question: 3-5 chips you write for this goal (a trip: "This
+  weekend" / "Next weekend" / "In a month"; a move: "As soon as possible" / "Within 3 months"), plus an optional
+  date). Ask a timing question only when timing changes what is found or what is done next. Use text only for a genuinely open description, at most one per survey, and give it 3-5
   short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
   (a sensible slider range around what they said, realistic for what is actually being bought or booked; money
   in whole units of the currency, never in thousands: write 400000, not 400 or "400k"), plus prompt (one warm
@@ -101,7 +104,9 @@ From their goal, write the whole journey as JSON:
   it means meeting in person; message is a short polite note (may use {slots} if calendar). kind "checkout" when
   the next step is buying a product online: action_title like "Buy {title}", variant lists what must be chosen on
   the product page (e.g. label "Size" from the dimension that asks their size; ask for it as a dimension), and
-  leave action_task empty (checkout is handled for them, with a Pay gate).
+  leave action_task empty (checkout is handled for them, with a Pay gate). kind "open" ONLY when the sole way to
+  contact is messaging a private seller on a marketplace that needs the person's own login: nothing is sent for
+  them, they open the listing. Anything with a public enquiry, contact, quote or availability form is "request".
 Keep every URL https and real. Never ask for payment details. Here are two finished examples of the format:
 """
 
@@ -164,7 +169,7 @@ SCHEMA = {"type": "object", "properties": {
         "lens": {"type": "string"}, "kind": {"type": "string", "enum": GLANCE_KINDS}, "words": LIST, "options": LIST},
         "required": ["key", "label", "from", "kind"]}},
     "act": {"type": "object", "properties": {
-        "kind": {"type": "string", "enum": ["request", "checkout"]},
+        "kind": {"type": "string", "enum": ["request", "checkout", "open"]},
         "calendar": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
         "message": {"type": "string"},
         "variant": {"type": "array", "items": {"type": "object", "properties": {
@@ -450,7 +455,20 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
 
     a = raw.get("act") or {}
     act, actions = {}, []
-    if a.get("kind") == "checkout":
+    listing_hosts = {urlparse(x.get("url") or "").netloc.lower().removeprefix("www.")
+                     for x in sources if x.get("stage") in ("listing", "check")}
+    account_only = bool(listing_hosts) and all(any(h == m or h.endswith("." + m) for m in ACCOUNT_ONLY)
+                                               for h in listing_hosts)
+    if a.get("kind") == "open" and not account_only:   # a site with a public form: still offer the enquiry
+        a = {**a, "kind": "request", "action_title": a.get("action_title") or "Ask about {title}",
+             "action_task": a.get("action_task") or ("Open the pick's page and fill its enquiry or contact form with "
+                                                     "{contact_name}, {contact_email}, {contact_phone} and the "
+                                                     "message \"{message}\". STOP before the final send and ask for "
+                                                     "approval."),
+             "message": a.get("message") or "Hello, I'd like to ask about availability and the price."}
+    if account_only and a.get("kind") != "checkout":
+        pass                                          # no act step: contacting needs their login; picks link out
+    elif a.get("kind") == "checkout":
         variant = {}
         for v in a.get("variant") or []:
             dim_id = _slug(v.get("dimension") or "")

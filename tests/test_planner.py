@@ -367,3 +367,35 @@ def test_recipes_reach_the_prompt(monkeypatch):
                     {"lens": "Owners", "url": "https://o.example/", "answered": False}], "glance_filled": ["price"]}
     asyncio.run(planner.plan_journey("a goal", recipes=[r]))
     assert "A past journey like this, Find a car" in seen[0] and "Sites that failed (drop): Owners on https://o.example/" in seen[0]
+
+
+def test_when_keeps_the_plans_own_chips():
+    d = _draft()
+    d["dimensions"].append({"id": "trip", "label": "Which weekend", "kind": "choice", "hint": "when",
+                            "options": ["This weekend", "Next weekend", "In a month"], "prompt": "When?", "why": "Dates."})
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == []
+    assert next(q for q in pack.scripted if q["dimension"] == "trip")["options"] == ["This weekend", "Next weekend", "In a month"]
+    assert not any(q["widget"] == "when" for q in planner.build(_draft(), "x", None,
+                   {"max_agents": 6, "max_minutes": 4})[0].scripted)                 # no timing asked: none forced
+
+
+def test_no_send_step_where_contacting_needs_an_account():
+    d = _draft()
+    d["act"]["kind"] = "request"
+    d["sources"][3]["url"] = "https://www.ebay.co.uk/"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.act["actions"] == []
+    d["sources"][3]["url"] = "https://www.dealer.example.co.uk/"
+    assert planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})[0].act["actions"][-1]["kind"] == "book"
+    d["act"] = {"kind": "open", "calendar": True, "action_title": "", "action_task": "", "message": ""}
+    d["sources"][3]["url"] = "https://www.gumtree.com/"
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.act["actions"] == []
+
+
+def test_open_on_a_site_with_a_public_form_still_offers_the_enquiry():
+    d = _draft()
+    d["act"] = {"kind": "open", "calendar": False, "action_title": "", "action_task": "", "message": ""}
+    pack, errs = planner.build(d, "x", None, {"max_agents": 6, "max_minutes": 4})
+    assert errs == [] and pack.act["actions"][-1]["kind"] == "book" and "STOP" in pack.act["actions"][-1]["task"]
