@@ -1,0 +1,19 @@
+{
+  "error": null,
+  "error_code": null,
+  "outcome": "success",
+  "pending_approvals": [],
+  "pending_tool_calls": [],
+  "status": "completed",
+  "steps": 45,
+  "subagent_session_ids": [],
+  "usage_per_model": [
+    {
+      "cached_tokens": 724000,
+      "input_tokens": 1047391,
+      "name": "holo4-27b",
+      "output_tokens": 18217,
+      "reasoning_tokens": 12563
+    }
+  ]
+}
