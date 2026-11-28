@@ -142,6 +142,26 @@ def _read(spec: dict, text: str):
     for opt in spec.get("options") or []:          # rating: listed best first; text: first one mentioned
         if _mentions(low, opt.lower()):
             return opt
+    if not spec.get("options"):                    # free text: the value given under the fact's own key
+        m = re.search(r"\b" + re.escape(str(spec.get("key", "")).lower()) + r"\s*:\s*([^.;\n]{1,60})", low)
+        if m and m.group(1).strip() not in ("unknown", "n/a", "none"):
+            start = m.start(1)
+            return text[start:start + len(m.group(1))].strip()
+    return None
+
+
+def _direct(spec: dict, rows: list[tuple[dict, dict]]):
+    """(value, finding, url) when a listing row's facts carry the glance key itself, e.g. facts.mileage."""
+    for f, r in rows:
+        facts = r.get("facts") if isinstance(r.get("facts"), dict) else {}
+        v = facts.get(spec["key"])
+        if v in (None, "") or str(v).strip().lower() in ("unknown", "n/a", "not stated", "not given", "none"):
+            continue
+        read = _read(spec, f"{spec['key']}: {v}") if spec.get("kind") in ("money", "minutes", "yesno") else None
+        if spec.get("kind") == "count":
+            m = re.search(r"\d+", str(v).replace(",", ""))
+            read = int(m.group(0)) if m else None
+        return (read if read is not None else str(v).strip()[:60]), f, r.get("url")
     return None
 
 
@@ -177,7 +197,13 @@ def glance(pack, pick: dict, findings: list[dict]) -> list[dict]:
                     out.append(item)
                     continue
         else:
-            cands = [(f, _text(r), r.get("url")) for f, r in _listing_rows(pick, findings)]
+            rows = _listing_rows(pick, findings)
+            direct = _direct(spec, rows)                  # the agent filled this very field: use it as given
+            if direct:
+                item["value"], (item["source"], item["url"]) = direct[0], _src(direct[1], direct[2])
+                out.append(item)
+                continue
+            cands = [(f, _text(r), r.get("url")) for f, r in rows]
             if spec.get("kind") == "money" and pick.get(spec["key"]):
                 cands.insert(0, (cands[0][0] if cands else {}, str(pick[spec["key"]]), pick.get("url")))
         for f, t, u in cands:
