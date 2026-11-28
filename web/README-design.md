@@ -176,6 +176,6 @@ Shown only when `GET /api/health` says `voice: "on"` (the server has an ElevenLa
 The microphone needs a secure page: `localhost` or https.
 
 ### Memory ("Gist remembers you"; everything below is absent when memory is off)
-- Scout: `memory.recalled {facts}` → `article.memory-card` (`memory-card`, `data-slot=memory`, above the plan card): "Remembered from last time" + the facts.
+- Scout: `memory.recalled {facts}` → `article.memory-card` (`memory-card`, `data-slot=memory`, above the plan card): "Gist remembers you" + the facts.
 - Survey: a question with `remembered` gets `span.remembered-tag` (`remembered-tag`) "Remembered" above its prompt; its why text already says what was remembered. It stays pre-filled and editable.
 - Brief: `brief.remembered` → `.pb-remembered` (`brief-remembered`, `data-slot=remembered`): one `li` per line with a `button.rm-remove` (× / Undo, `li.removed` strikes it through). On Go, the kept lines go as `edits.remembered`.
