@@ -84,6 +84,10 @@ def _context(pack, intent) -> dict:
             ctx[d.id] = _fmt_value(intent.values[d.id], d.unit)
     for k, v in intent.values.items():
         ctx.setdefault(k, _fmt_value(v))
+    persona = pack.persona or {}
+    for k, v in (persona.get("defaults") or {}).items():
+        ctx.setdefault(k, _fmt_value(v))
+    ctx.setdefault("city", str(persona.get("city") or ""))
     ctx["intent"] = intent_words(pack, intent)
     ctx["guardrails"] = "\n".join(f"- {r}" for r in rules_for(pack))
     ctx["candidates"] = ", ".join(_candidate_list(pack, intent))
@@ -589,7 +593,7 @@ async def run_scout(run_id: str, pack, goal: str) -> None:
     """A fast look at the world before any question: a few quick agents, then one condensed picture."""
     srcs = [s for s in pack.sources if s.get("stage") == "scout"]
     _meta.update({s["id"]: {"lens": s.get("lens", ""), "name": s.get("name", "")} for s in srcs})
-    ctx = {"goal": goal, "guardrails": "\n".join(f"- {r}" for r in rules_for(pack)),
+    ctx = {"goal": goal, "city": str((pack.persona or {}).get("city") or ""), "guardrails": "\n".join(f"- {r}" for r in rules_for(pack)),
            "candidates": ", ".join((pack.candidates or {}).get("seed", []))}
     stats = {"agents": 0, "sites": set(), "steps": 0, "holo_steps": 0}
     results: dict[str, dict] = {}
