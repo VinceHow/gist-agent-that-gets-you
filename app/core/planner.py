@@ -27,7 +27,7 @@ ACT_PLACEHOLDERS = {"title", "slots", "message", "contact_name", "contact_email"
                     "listing_url", "city"}
 TIMING = re.compile(r"\b(when|how soon|by when|deadline|timeline|timeframe|time frame|date|move in|start date|"
                     r"get the keys|need it by|in time for)\b")
-WHEN_CHOICES = ["As soon as possible", "Within a month", "In 1–3 months", "In 3–6 months", "No rush"]
+WHEN_CHOICES = ["As soon as possible", "Within a month", "1–3 months", "3–6 months", "Flexible"]   # the widget's own
 GENERIC_GUARDRAILS = ["submit any form with personal details", "pay, reserve or check out",
                       "send a message or enquiry"]
 
