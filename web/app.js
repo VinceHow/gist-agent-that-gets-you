@@ -1273,9 +1273,11 @@ function onEvent(run, ev) {
     case 'agent.started': {
       if (run.acts && run.acts.has(d.source)) {
         actStep(run, d.source, 'Agent started');
-        const c = run.acts.get(d.source);           // the live view shows your details being typed: hidden in privacy mode
-        if (d.view_url && !PRIVACY && c.kind !== 'calendar' && /^https:\/\//.test(d.view_url) && !c.card.querySelector('.ac-live')) {
+        const c = run.acts.get(d.source);           // a link to the agent's own live session on H Company (it opens there, not here)
+        if (d.view_url && c.kind !== 'calendar' && /^https:\/\//.test(d.view_url) && !c.card.querySelector('.ac-live')) {
           c.card.querySelector('.act-top').append(h('a', { class: 'ac-live', href: d.view_url, target: '_blank', rel: 'noopener' }, 'Watch live on H Company ↗'));
+          const empty = c.shotBox && c.shotBox.querySelector('.ac-shot-empty');
+          if (empty) empty.replaceChildren(h('a', { href: d.view_url, target: '_blank', rel: 'noopener' }, 'Watch the agent fill it in live ↗'));
         }
         break;
       }
