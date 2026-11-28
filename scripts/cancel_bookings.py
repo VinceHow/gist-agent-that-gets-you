@@ -38,7 +38,7 @@ async def cancel_one(b: dict) -> bool:
         ok, note = False, ""
         async for ev in run.events():
             if ev["kind"] == "step":
-                print("   ", events.scrub(ev.get("text", "")))
+                print("   ", events.scrub(ev.get("text", ""), name_parts=True))
             elif ev["kind"] == "ask":
                 await run.reply("Yes, send the cancellation note.")
             elif ev["kind"] == "answer":
@@ -49,7 +49,7 @@ async def cancel_one(b: dict) -> bool:
     if ok:
         act.record({"run": b["run"], "id": b["id"], "cancelled": True,
                     "cancelled_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "cancel_note": note})
-    print(("  cancelled: " if ok else "  NOT cancelled: ") + b.get("listing", b["id"]), "-", events.scrub(note))
+    print(("  cancelled: " if ok else "  NOT cancelled: ") + b.get("listing", b["id"]), "-", events.scrub(note, name_parts=True))
     return ok
 
 

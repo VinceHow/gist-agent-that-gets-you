@@ -168,6 +168,7 @@ def approve(run_id: str, act_id: str) -> dict:
     if a.status != "proposed":
         return {"status": a.status}
     a.status = "running"
+    events.PRIVATE_SOURCES.add(a.id)   # its steps may carry the person's details
     log_event(run_id, "act.approved", {"id": a.id})
     _bg(st, _run_action(run_id, st, a))
     return {"status": a.status}
@@ -244,7 +245,7 @@ async def _run_action(run_id: str, st: ActState, a: Action) -> None:
             raise RuntimeError(f"unknown action kind {a.kind}")
     except Exception as exc:
         a.status = "error"
-        log_event(run_id, "act.error", {"id": a.id, "error": events.scrub(str(exc))[:200]})
+        log_event(run_id, "act.error", {"id": a.id, "error": events.scrub(str(exc), name_parts=True)[:200]})
     _maybe_close(run_id, st)
 
 
