@@ -279,6 +279,7 @@ export function createMock(qs) {
   return {
     async handle(method, path, body) {
       await sleep(fast ? 10 : 180);
+      if (path === '/api/health') return { voice: qs.has('voice') ? 'on' : 'off' };
       if (path === '/api/packs') return packs;
       if (path === '/api/examples') return ['We need a bigger car before the twins arrive, and we have no idea where to start.', 'I need new running shoes for my first half marathon, I overpronate a bit and my budget is about £120.', 'A week away in August that is actually restful for two adults and two kids.'];
       if (path === '/api/session') { i = 0; scoutDoneAt = 0; D = /shoe|trainer|running|marathon/i.test(body.goal || '') ? datasets.shoe : datasets.car; const p = D === datasets.shoe ? { name: 'generated', title: D.planReady.title, goal: body.goal } : packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now(), planning: !!D.planning, invitation: null }; }
@@ -301,6 +302,18 @@ export function createMock(qs) {
     },
     async reply(runId, source, text) { const w = waiters[runId + source]; if (w) w(text || true); return { ok: true }; },
     // No network geocoding in mock mode: the default text maps to the invitation's own lat/lng.
+    // ?mock=1&voice: the mic and speaker buttons, with a canned transcript and a short tone instead of the network.
+    async transcribe(blob) { await sleep(fast ? 50 : 900); return 'We need a bigger car before the twins arrive, and we have no idea where to start.'; },
+    async speak(text) {
+      await sleep(fast ? 50 : 500);
+      const rate = 8000, n = rate * 0.6, buf = new DataView(new ArrayBuffer(44 + n));
+      const w = (o, str) => [...str].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); buf.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true);
+      buf.setUint16(22, 1, true); buf.setUint32(24, rate, true); buf.setUint32(28, rate, true); buf.setUint16(32, 1, true);
+      buf.setUint16(34, 8, true); w(36, 'data'); buf.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) buf.setUint8(44 + i, 128 + Math.round(40 * Math.sin(i / 6)) * (1 - i / n));
+      return new Blob([buf], { type: 'audio/wav' });
+    },
     async geocode(text, inv) { await sleep(fast ? 10 : 200); return inv && inv.lat != null ? { lat: inv.lat + (text === inv.default ? 0 : 0.01), lng: inv.lng } : { lat: 53.8, lng: -1.55 }; },
     async reverse(lat, lng) { await sleep(fast ? 10 : 200); return `Pinned spot near ${lat.toFixed(3)}, ${lng.toFixed(3)}`; },
     async approveAll(runId) { await sleep(fast ? 10 : 150); Object.keys(acts).filter((k) => k.startsWith(runId)).forEach((k) => { const w = acts[k]; delete acts[k]; w('approve'); }); return { status: 'approved' }; },

@@ -2,6 +2,7 @@
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
 import { WIDGETS } from '/web/widgets.js';
+import { micButton, micSupported, speakButton } from '/web/voice.js';
 
 const qs = new URLSearchParams(location.search);
 // Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
@@ -179,6 +180,10 @@ async function screenStart() {
   $app.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Getting ready…'));
   // Example goals come from the server; older servers only list packs, whose openings serve instead.
   state.examples = [];
+  // Voice buttons show only when the server has a voice key (health says voice: on).
+  if (state.voice == null) {
+    try { state.voice = (await api('GET', '/api/health')).voice === 'on'; } catch (e) { state.voice = false; }
+  }
   try {
     const ex = await api('GET', '/api/examples');
     state.examples = (Array.isArray(ex) ? ex : ex.examples || []).map((x) => (typeof x === 'string' ? x : x.text || x.goal || '')).filter(Boolean).slice(0, 3);
@@ -217,7 +222,8 @@ function renderStart() {
       h('div', { class: 'eyebrow' }, 'Say what you really want'),
       h('h1', {}, 'What are you trying to do?'),
       h('p', { class: 'goal' }, 'Messy is fine. We’ll ask the right questions, then go and do the legwork.'),
-      h('div', { class: 'goal-wrap' }, ta, go),
+      h('div', { class: 'goal-wrap' + (state.voice && micSupported() ? ' has-mic' : '') }, ta,
+        state.voice && micSupported() && micButton(ta, { toast, transcribe: MOCK ? (b) => mock.transcribe(b) : undefined }), go),
       examples.length > 0 && h('div', { class: 'examples' },
         h('span', { class: 'ex-label' }, 'For example'),
         examples.map((text) => h('button', {
@@ -641,7 +647,8 @@ async function goPlayback(given) {
   const el = h('section', { class: 'screen playback enter' },
     h('div', { class: 'pb-card' },
       h('div', { class: 'eyebrow' }, 'Here’s what we heard'),
-      h('h1', {}, pb.headline),
+      h('div', { class: 'pb-head' }, h('h1', {}, pb.headline),
+        state.voice && pb.headline && speakButton(() => pb.headline, { toast, speak: MOCK ? (t) => mock.speak(t) : undefined })),
       pb.summary && h('p', { class: 'summary' }, pb.summary),
       focusLine(pb.focus),
       h('div', { class: 'pb-grid' }, sections),
