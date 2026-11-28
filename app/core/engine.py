@@ -4,7 +4,7 @@ Domain-free. Every dimension, option, bound and wording seed comes from the pack
 missing dimension to ask next and how to word it. Any model failure falls back to the pack's scripted invitations.
 """
 from __future__ import annotations
-import asyncio, json
+import asyncio, json, math
 
 from app.core.guardrails import rules_for
 from app.core.intent import Intent
@@ -14,6 +14,10 @@ INVITE_TIMEOUT = 8
 PLAYBACK_TIMEOUT = 12
 EDITABLE = ("priorities", "deal_breakers", "trade_offs", "may_do_alone", "must_ask_first")
 EDITED_KEY = "_edited"                       # values key listing fields the user rewrote on the playback screen
+FOCUS_DIM_KEY = "_focus_dim"                 # which dimension holds the candidates the agent picked to research
+FOCUS_WHY_KEY = "_focus_why"
+PICK_TIMEOUT = 10
+_LAST_SCOUT: dict[str, dict] = {}            # pack name -> the scout the latest survey was built on
 KIND_WIDGET = {"number": "slider", "place": "map_pin", "rank": "rank", "bool": "toggle_set", "text": "text"}
 
 
@@ -121,7 +125,7 @@ def derive(pack, intent: Intent) -> Intent:
 
 
 def _may_do_alone(pack) -> list[str]:
-    lenses = [s.get("lens") or s.get("name") for s in pack.sources if s.get("stage") != "check"]
+    lenses = [s.get("lens") or s.get("name") for s in pack.sources if s.get("stage") not in ("check", "scout")]
     out = [f"Search and compare across sites ({', '.join(lenses)})" if lenses else "Search and compare across sites",
            "Shortlist and rank against your priorities",
            "Draft messages for you to read before anything is sent"]
@@ -249,6 +253,10 @@ def apply_edits(intent: Intent, edits: dict | None) -> Intent:
             edited.add(field)
         elif field == "notes":
             intent.notes = " ".join(val) if isinstance(val, list) else str(val)
+        elif field in ("focus", intent.values.get(FOCUS_DIM_KEY)) and intent.values.get(FOCUS_DIM_KEY):
+            items = val if isinstance(val, list) else [x for x in str(val).split(",")]
+            intent.values[intent.values[FOCUS_DIM_KEY]] = [str(x).strip() for x in items if str(x).strip()]
+            intent.values[FOCUS_WHY_KEY] = "Your choice."
     if edited:
         intent.values[EDITED_KEY] = sorted(edited)
     return intent
@@ -271,12 +279,93 @@ def fallback_playback(pack, intent: Intent) -> dict:
     summary = f"{who}: {pack.goal}"
     if intent.trade_offs:
         summary += f" You'd take {intent.trade_offs[0].split(': ', 1)[-1]}."
-    return {"headline": headline, "summary": summary, "priorities": list(intent.priorities),
-            "deal_breakers": list(intent.deal_breakers), "trade_offs": list(intent.trade_offs),
-            "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
+    out = {"headline": headline, "summary": summary, "priorities": list(intent.priorities),
+           "deal_breakers": list(intent.deal_breakers), "trade_offs": list(intent.trade_offs),
+           "may_do_alone": list(intent.may_do_alone), "must_ask_first": list(intent.must_ask_first)}
+    focus = _focus_brief(pack, intent)
+    if focus:
+        out["focus"] = focus
+    return out
 
 
-async def playback(pack, intent: Intent) -> dict:
+def _focus_dim(pack):
+    """The from-scout dimension the agent fills itself (no question asks it)."""
+    asked = {q["dimension"] for q in pack.scripted}
+    return next((d for d in pack.dimensions if getattr(d, "from_scout", False) and d.id not in asked), None)
+
+
+def _focus_brief(pack, intent: Intent) -> dict | None:
+    dim = _focus_dim(pack)
+    items = intent.values.get(dim.id) if dim else None
+    if not dim or not isinstance(items, list) or not items:
+        return None
+    noun = str((pack.candidates or {}).get("label") or "").strip()
+    label = f"{noun[:1].upper() + noun[1:]}s we'll research first" if noun else f"{dim.label}: researched first"
+    why = str(intent.values.get(FOCUS_WHY_KEY) or "").strip()
+    line = f"{label}: {', '.join(map(str, items))}" + (f" — {why}" if why else "")
+    return {"label": label, "items": [str(x) for x in items], "why": why, "line": line, "field": "focus"}
+
+
+PICK_SYSTEM = """You choose which few candidates an agent should research first for someone, from a quick first look
+at the real world. Pick exactly the requested number from the list, the ones that best fit their hard limits
+(numbers they gave) and their priorities in order. why: ONE short sentence, under 22 words, naming the one or two facts
+that decided it, said as rough first-look facts ("a quick search suggests..."). No lists of numbers. Never invent facts or candidates."""
+
+
+async def pick_candidates(pack, intent: Intent, scout: dict | None, n: int = 3) -> dict:
+    """{chosen: [n names from the scout's candidates], why}. Fallback: the first n candidates."""
+    cands = list(dict.fromkeys(str(c).strip() for c in (scout or {}).get("candidates") or [] if str(c).strip()))
+    base = {"chosen": cands[:n], "why": ""}
+    if len(cands) <= n:
+        return base
+    facts = [f for f in (scout or {}).get("facts") or [] if isinstance(f, dict) and f.get("fact")]
+    user = (f"Their goal: {pack.goal}\nWhat they told us:\n{_answers_text(pack, intent)}\n\n"
+            f"Facts from a quick first look:\n" + ("\n".join(f"- {f['fact']} (source: {f.get('source', '')})"
+                                                     for f in facts) or "(none)")
+            + f"\n\nCandidates (pick {n}): {json.dumps(cands, ensure_ascii=False)}")
+    schema = {"type": "object", "properties": {
+        "chosen": {"type": "array", "items": {"type": "string", "enum": cands}}, "why": {"type": "string"}},
+        "required": ["chosen", "why"]}
+    try:
+        out = await asyncio.wait_for(call_model(PICK_SYSTEM, user, schema, model="sonnet", timeout=PICK_TIMEOUT),
+                                     PICK_TIMEOUT)
+    except Exception:
+        return base
+    chosen = list(dict.fromkeys(c for c in out.get("chosen") or [] if c in cands))
+    why = str(out.get("why") or "").strip()
+    if len(chosen) != n or len(why) < 12:
+        return base
+    return {"chosen": chosen, "why": why}
+
+
+async def _ensure_focus(pack, intent: Intent, scout: dict | None) -> None:
+    """Fill the from-scout dimension the user is not asked about, once, with the agent's own pick."""
+    dim = _focus_dim(pack)
+    if not dim or intent.values.get(dim.id):
+        return
+    scout = scout if scout is not None else _LAST_SCOUT.get(pack.name)
+    if not (scout or {}).get("candidates"):
+        return
+    got = await pick_candidates(pack, intent, scout)
+    if got["chosen"]:
+        intent.values[dim.id] = got["chosen"]
+        intent.values[FOCUS_DIM_KEY] = dim.id
+        intent.values[FOCUS_WHY_KEY] = got["why"]
+
+
+async def playback(pack, intent: Intent, scout: dict | None = None) -> dict:
+    """The brief. Also picks, once and alongside the wording, which candidates to research first."""
+    res, _ = await asyncio.gather(_playback_text(pack, intent), _ensure_focus(pack, intent, scout),
+                                  return_exceptions=True)
+    if isinstance(res, BaseException):
+        res = fallback_playback(pack, intent)
+    focus = _focus_brief(pack, intent)
+    if focus:
+        res["focus"] = focus
+    return res
+
+
+async def _playback_text(pack, intent: Intent) -> dict:
     base = fallback_playback(pack, intent)
     edited = set(intent.values.get(EDITED_KEY) or [])
     user = (f"Goal: {pack.goal}\nWho: {pack.persona.get('name', '')}. {pack.persona.get('situation', '')}\n\n"
@@ -350,15 +439,15 @@ def _ground(pack, inv: dict, scout: dict) -> dict:
         lo, hi, typ = _num(r.get("min")), _num(r.get("max")), _num(r.get("typical"))
         step = _num(inv.get("step")) or 0
         if plo is not None and phi is not None:
-            nlo = max(plo, lo) if lo is not None else plo
-            nhi = phi       # never cap the top at what's typical: people stretch, and the brief is theirs
-            if nlo < nhi:
-                nlo = _snap(nlo, plo, phi, step) if step else nlo
-                nhi = _snap(nhi, plo, phi, step) if step else nhi
-                inv["min"], inv["max"] = (int(nlo) if float(nlo).is_integer() else nlo,
-                                          int(nhi) if float(nhi).is_integer() else nhi)
-            if typ is not None:
-                inv["default"] = _snap(typ, _num(inv["min"]), _num(inv["max"]), step)
+            # Real ranges may only widen the slider; they never narrow it or move its default (the pack's
+            # default stands: a typical local price is not what this person can spend).
+            nlo = min(plo, lo) if lo is not None else plo
+            nhi = max(phi, hi) if hi is not None else phi
+            if step:
+                nlo = plo - math.ceil((plo - nlo) / step) * step
+                nhi = phi + math.ceil((nhi - phi) / step) * step
+            inv["min"], inv["max"] = (int(nlo) if float(nlo).is_integer() else nlo,
+                                      int(nhi) if float(nhi).is_integer() else nhi)
     cands = [str(c) for c in (scout.get("candidates") or []) if str(c).strip()]
     if inv.get("widget") in CHOICE_WIDGETS and cands and (
             getattr(dim, "from_scout", False) or (not inv.get("options") and not dim.options)):
@@ -375,6 +464,7 @@ def fallback_survey(pack, scout: dict | None = None) -> dict:
 
 async def make_survey(pack, goal: str, scout: dict | None) -> dict:
     scout = scout or {}
+    _LAST_SCOUT[pack.name] = scout
     base = fallback_survey(pack, scout)
     facts = [f for f in (scout.get("facts") or []) if isinstance(f, dict) and f.get("fact")]
     full = [_ground(pack, inv, scout) for inv in pack.scripted]      # with the scout's candidates
