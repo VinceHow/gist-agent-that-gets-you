@@ -5,7 +5,7 @@ parts that must be fixed (invitations, task wrapper, result shape, core guardrai
 with the errors, and otherwise falls back to the nearest example pack or a minimal generic plan.
 """
 from __future__ import annotations
-import asyncio, copy, hashlib, json, re
+import asyncio, copy, hashlib, json, os, re
 from urllib.parse import urlparse
 
 from app.core.model import call_model
@@ -75,10 +75,14 @@ From their goal, write the whole journey as JSON:
 - guardrails: 3-5 short irreversible actions for this domain the agents must never do (e.g. "book a test drive").
 - glance: 4-6 key facts to show per pick: key, label, from (listing|area), lens (for area), kind
   (money|count|yesno|minutes|rating|text), words (for count/yesno), options (for rating/text).
-- act: calendar (true only if the next step is meeting someone in person), action_title (e.g.
-  "Request a viewing: {title}"), action_task (open the pick's page and fill the real request/basket form with
-  {contact_name}, {contact_email}, {contact_phone} and "{message}"; it must STOP before the final send, pay or
-  checkout click and ask for approval; for a shop: add to basket and STOP before checkout), message (a short polite note; may use {slots} if calendar).
+- act: the one next step per pick, in this domain's own words. kind "request" when the next step is asking
+  someone (a viewing, a test drive, availability, a quote): action_title like "Request a test drive: {title}",
+  action_task opens the pick's page and fills the real enquiry form with {contact_name}, {contact_email},
+  {contact_phone} and "{message}", and must STOP before the final send and ask for approval; calendar true only if
+  it means meeting in person; message is a short polite note (may use {slots} if calendar). kind "checkout" when
+  the next step is buying a product online: action_title like "Buy {title}", variant lists what must be chosen on
+  the product page (e.g. label "Size" from the dimension that asks their size; ask for it as a dimension), and
+  leave action_task empty (checkout is handled for them, with a Pay gate).
 Keep every URL https and real. Never ask for payment details. Here are two finished examples of the format:
 """
 
@@ -109,11 +113,10 @@ def _https(url: str) -> bool:
 
 
 def _examples() -> str:
+    """Format examples only: neutral, made-up journeys that are not what people will ask for on the day."""
     out = []
-    for name in list_packs()[:2]:
-        p = PACKS_DIR / name / "pack.yaml"
-        if p.exists():
-            out.append(f"--- example: {name} ---\n" + p.read_text()[:7000])
+    for p in sorted((PACKS_DIR / "_examples").glob("*.yaml")):
+        out.append(f"--- format example ({p.stem}; copy the shape, never the wording) ---\n" + p.read_text()[:7000])
     return "\n".join(out)
 
 
@@ -141,8 +144,12 @@ SCHEMA = {"type": "object", "properties": {
         "lens": {"type": "string"}, "kind": {"type": "string", "enum": GLANCE_KINDS}, "words": LIST, "options": LIST},
         "required": ["key", "label", "from", "kind"]}},
     "act": {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["request", "checkout"]},
         "calendar": {"type": "boolean"}, "action_title": {"type": "string"}, "action_task": {"type": "string"},
-        "message": {"type": "string"}}, "required": ["calendar", "action_title", "action_task", "message"]}},
+        "message": {"type": "string"},
+        "variant": {"type": "array", "items": {"type": "object", "properties": {
+            "label": {"type": "string"}, "dimension": {"type": "string"}}, "required": ["label", "dimension"]}}},
+        "required": ["kind", "calendar", "action_title", "action_task", "message"]}},
     "required": ["title", "goal", "role", "persona", "dimensions", "candidates", "sources", "synthesis",
                  "guardrails", "glance", "act"]}
 
@@ -314,26 +321,35 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
     glance = glance[:6]
 
     a = raw.get("act") or {}
-    act_task = str(a.get("action_task") or "").strip()
-    act = {}
-    if act_task:
+    act, actions = {}, []
+    if a.get("kind") == "checkout":
+        variant = {}
+        for v in a.get("variant") or []:
+            dim_id = _slug(v.get("dimension") or "")
+            if dim_id in seen and str(v.get("label") or "").strip():
+                variant[str(v["label"]).strip()] = "{" + dim_id + "}"
+            else:
+                errs.append(f"act.variant: {v.get('dimension')!r} is not one of the dimension ids")
+        actions.append({"id": "buy", "kind": "checkout", "per_pick": True,
+                        "title": str(a.get("action_title") or "Buy {title}"), **({"variant": variant} if variant else {})})
+    else:
+        act_task = str(a.get("action_task") or "").strip()
+        if not act_task:
+            errs.append("act.action_task is empty")
         if not re.search(r"\bstop\b", act_task, re.I):
             act_task += " STOP before the final send, pay or checkout button and ask for approval."
         bad = _placeholders(act_task + " " + str(a.get("message") or "") + " " + str(a.get("action_title") or "")) \
             - ACT_PLACEHOLDERS - seen
         if bad:
             errs.append(f"act: unknown placeholders {sorted(bad)} (use only {sorted(ACT_PLACEHOLDERS)})")
-        actions = []
         if a.get("calendar"):
             actions.append({"id": "calendar", "kind": "calendar", "title": "Check your calendar for free times"})
         actions.append({"id": "book", "kind": "book", "per_pick": True,
                         "title": str(a.get("action_title") or "Next step: {title}"), "agent": RUN_AGENT,
                         "max_seconds": 360, "task": act_task, "message": str(a.get("message") or "")})
-        act = {"actions": actions}
-        if a.get("calendar"):
-            act["slot_rules"] = dict(SLOT_RULES)
-    else:
-        errs.append("act.action_task is empty")
+    act = {"actions": actions}
+    if any(x["kind"] == "calendar" for x in actions):
+        act["slot_rules"] = dict(SLOT_RULES)
 
     if errs:
         return None, errs
@@ -428,10 +444,14 @@ async def plan_journey(goal: str, scout: dict | None = None, budget: dict | None
             break
         pack, errs = build(raw, goal, scout, budget)
         if pack:
+            pack.planned = True
             return pack
         user += "\n\nYour last plan had these problems; fix every one:\n- " + "\n- ".join(errs[:15])
-    fb = nearest_pack(goal)
-    if scout and scout.get("candidates") and fb.candidates is not None:
-        fb = copy.copy(fb)
+    # Planning failed twice: never pass another journey off as this one. Offline (fakes) the nearest example
+    # keeps demo walks working; for real, a minimal generic plan, marked as not planned.
+    fb = nearest_pack(goal) if os.environ.get("GIST_FAKE") == "1" else generic_plan(goal)
+    fb = copy.copy(fb)
+    fb.planned = False
+    if scout and scout.get("candidates"):
         fb.candidates = {**(fb.candidates or {}), "seed": [str(c) for c in scout["candidates"]][:8]}
     return fb
