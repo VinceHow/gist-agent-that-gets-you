@@ -79,16 +79,21 @@ the bottom builds your intent as you go.
 
 ![Where does the budget really top out?](docs/images/3-budget.png)
 
-**3. Agents do the legwork.** A team of agents works real sites side by side: Ofsted reports, Google Maps, Rightmove.
+**3. You see yourself.** Before anything runs, Gist plays your goal back in plain words: your priorities, your
+deal-breakers, the trade-offs you'd make. You fix any line, then go.
+
+![Your goal, played back](docs/images/2b-brief.png)
+
+**4. Agents do the legwork.** A team of agents works real sites side by side: Ofsted reports, Google Maps, Rightmove.
 When the world doesn't fit what you asked for, Gist comes back with one sharp question instead of guessing.
 
 ![Agents at work, and Gist needs you](docs/images/4-agents.png)
 
-**4. You choose.** The three that fit you best, with the facts you said matter, each backed by what the agents found.
+**5. You choose.** The three that fit you best, with the facts you said matter, each backed by what the agents found.
 
 ![The 3 that fit you best](docs/images/5-shortlist.png)
 
-**5. It acts with your OK.** Gist checks your calendar for free times and fills in each viewing request, then stops.
+**6. It acts with your OK.** Gist checks your calendar for free times and fills in each viewing request, then stops.
 Nothing goes out until you press Send on that card.
 
 ![Request a viewing](docs/images/6-act.png)
