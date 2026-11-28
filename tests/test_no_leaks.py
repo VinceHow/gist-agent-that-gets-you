@@ -94,3 +94,10 @@ def test_shots_recorded_to_disk_and_served_offline(client, monkeypatch):  # noqa
         assert r.headers["x-gist-shot"] == "real" and r.content.startswith(b"\x89PNG")
     r = client.get("/api/shot", params={"u": "https://agp.hcompany.ai/never-seen.png"})
     assert r.status_code == 200 and r.headers["x-gist-shot"] == "placeholder"
+
+
+def test_sponsor_ids_are_masked_too(monkeypatch):
+    monkeypatch.setenv("GIST_INCIDENT_SOURCE_ID", "src-SENTINEL-77777")
+    monkeypatch.setenv("GIST_PAYMENT_VAULT", "vault-SENTINEL-88888")
+    out = events.scrub("posting to src-SENTINEL-77777 with vault-SENTINEL-88888")
+    assert "SENTINEL" not in out

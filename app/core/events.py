@@ -22,7 +22,7 @@ def scrub(s: str, name_parts: bool = False) -> str:
                 if len(digits) >= 12:
                     s = re.sub(r"[ -]?".join(digits), "[card]", s)
     for name in ("HAI_API_KEY", "ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "GIST_ICAL_URL", "COGNEE_API_KEY",
-                 "GIST_INCIDENT_TOKEN",
+                 "GIST_INCIDENT_TOKEN", "GIST_INCIDENT_SOURCE_ID", "GIST_PAYMENT_VAULT",
                  "COGNEE_BASE_URL"):
         v = os.environ.get(name)
         if v and len(v) > 6:
