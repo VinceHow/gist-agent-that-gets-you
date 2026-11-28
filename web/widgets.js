@@ -216,16 +216,30 @@ export function scale(inv) {
 }
 
 // ------------------------------------------------------------------ tristate chips
-const TRI = [
+const TRI3 = [
   { key: 'none', label: 'Not set', icon: '' },
   { key: 'must', label: 'Must have', icon: '★' },
   { key: 'nice', label: 'Nice to have', icon: '+' },
   { key: 'no', label: 'No thanks', icon: '✕' },
 ];
+// A question asked as yes or no ("Do you need…?", "Is … a must?") gets Yes / No per option, not must / nice / no.
+const YES_NO = [
+  { key: 'none', label: 'Not set', icon: '' },
+  { key: 'must', label: 'Yes', icon: '✓' },
+  { key: 'no', label: 'No', icon: '✕' },
+];
+const isYesNo = (inv) => /^\s*(do|does|did|is|are|was|will|would|can|could|should|must|have|has|need|shall)\b/i.test(String(inv.prompt || ''));
+// A list of things to rule out (deal-breakers, hard nos) is one tap per option: a cross, or nothing. No cycling.
+const RULE_OUT = [
+  { key: 'none', label: 'Not set', icon: '' },
+  { key: 'no', label: 'Hard no', icon: '✕' },
+];
+const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.test(`${inv.dimension || ''} ${inv.id || ''}`);
 export function tristate(inv) {
+  const TRI = isRuleOut(inv) ? RULE_OUT : isYesNo(inv) ? YES_NO : TRI3;
   const st = new Map((inv.options || []).map((o) => [o, 0]));
   const d = inv.default;
-  const IDX = { must: 1, nice: 2, no: 3 };
+  const IDX = TRI === RULE_OUT ? { no: 1 } : TRI === YES_NO ? { must: 1, nice: 1, no: 2 } : { must: 1, nice: 2, no: 3 };
   if (d && typeof d === 'object') {
     for (const [k, x] of Object.entries(d)) {
       if (Array.isArray(x) && IDX[k]) x.forEach((o) => st.has(o) && st.set(o, IDX[k]));       // {must:[], nice:[], no:[]}
@@ -233,7 +247,7 @@ export function tristate(inv) {
     }
   }
   const legend = h('div', { class: 'tri-legend', 'aria-hidden': 'true' },
-    TRI.slice(1).map((t) => h('span', { class: `tri-key ${t.key}` }, h('i', {}, t.icon), t.label)), h('span', { class: 'tri-tip' }, 'tap to cycle'));
+    TRI.slice(1).map((t) => h('span', { class: `tri-key ${t.key}` }, h('i', {}, t.icon), t.label)), h('span', { class: 'tri-tip' }, TRI.length > 2 ? 'tap to cycle' : 'tap to mark'));
   const wrap = h('div', { class: 'tri-chips' });
   const body = comp('tristate', 'tristate', {}, legend, wrap);
   const chip = (o) => {

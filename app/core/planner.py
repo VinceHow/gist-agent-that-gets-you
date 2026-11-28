@@ -68,7 +68,9 @@ From their goal, write the whole journey as JSON:
   weekend" / "Next weekend" / "In a month"; a move: "As soon as possible" / "Within 3 months"), plus an optional
   date). Ask a timing question only when timing changes what is found or what is done next. Use text only for a genuinely open description, at most one per survey, and give it 3-5
   short example answers in "examples" (a few words each) so it is a tap, not a blank box, options (for choice/rank/toggle_set/tristate/points/swipe), unit/min/max/default for numbers
-  (a sensible slider range around what they said), plus prompt (one warm question) and why (one line).
+  (a sensible slider range around what they said, realistic for what is actually being bought or booked; money
+  in whole units of the currency, never in thousands: write 400000, not 400 or "400k"), plus prompt (one warm
+  question) and why (one line).
   EVERY dimension needs a default: numbers around what they said; a place defaults to the obvious spot from the
   goal (e.g. the city's main station or centre); choices to what they hinted at.
   Include their budget if money is involved, and a toggle_set of deal-breakers. Never ask them to choose among
