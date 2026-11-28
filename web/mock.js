@@ -40,6 +40,11 @@ export function createMock(qs) {
     { id: 'k10', widget: 'sparkles', dimension: 'other', prompt: 'An unknown widget falls back to a text box.', why: 'The engine may invent one; the page never breaks.' },
   ];
   if (qs.has('kit')) invs.splice(0, invs.length, ...kitInvs);
+  // ?mock=1&memory: what memory would bring back for a returning person.
+  const MEM = qs.has('memory');
+  const memFacts = ['They were looking for: a family car before the twins arrive.', 'A hard no: over 60,000 miles.', 'Trade-off they make: a huge boot beats seven seats.'];
+  const withMemory = (pb) => (MEM ? { ...pb, remembered: memFacts.map((f) => 'Remembered from last time: ' + f) } : pb);
+  const memInvs = (list) => (MEM ? list.map((q, k) => (k === 1 ? { ...q, remembered: memFacts[1], why: 'Remembered from last time: ' + memFacts[1] + ' ' + (q.why || '') } : q)) : list);
   let i = 0;
   const waiters = {};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -263,6 +268,7 @@ export function createMock(qs) {
     ];
     if (D.scout) { sp.splice(0, sp.length, ...D.scout.plan); Object.assign(st, D.scout.steps); }
     e('run.started', { plan: sp });
+    if (MEM) e('memory.recalled', { facts: memFacts });
     e('stage.started', { stage: 'scout' });
     await Promise.all(sp.map(async (p) => {
       e('agent.started', { source: p.source });
@@ -285,12 +291,12 @@ export function createMock(qs) {
       if (path === '/api/session') { i = 0; scoutDoneAt = 0; D = /shoe|trainer|running|marathon/i.test(body.goal || '') ? datasets.shoe : datasets.car; const p = D === datasets.shoe ? { name: 'generated', title: D.planReady.title, goal: body.goal } : packs.find((x) => x.name === body.pack) || packs[0]; return { id: 'mock1', pack: p, scout_run: 'mockscout' + Date.now(), planning: !!D.planning, invitation: null }; }
       if (path.endsWith('/survey')) {
         if (!scoutDoneAt || Date.now() - scoutDoneAt < 800) return { status: 'pending' };
-        return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: D.invs, grounded_in: D.scout ? D.scout.facts : scoutFacts } };
+        return { status: 'ready', survey: { title: 'A few questions, grounded in what we found', intro: 'Answer what you can. Every question is here because of something we saw on the sites.', questions: memInvs(D.invs), grounded_in: D.scout ? D.scout.facts : scoutFacts } };
       }
-      if (path.endsWith('/answers')) { window.__mockAnswers = body; return D.playback || playback; }
+      if (path.endsWith('/answers')) { window.__mockAnswers = body; return withMemory(D.playback || playback); }
       if (path.endsWith('/answer')) { i++; return { invitation: D.invs[i] || null, ready: i >= 4, progress: { asked: i, total: D.invs.length } }; }
-      if (path.endsWith('/playback')) return D.playback || playback;
-      if (path.endsWith('/go')) return { run: 'mockrun' + Date.now() };
+      if (path.endsWith('/playback')) return withMemory(D.playback || playback);
+      if (path.endsWith('/go')) { window.__mockGo = body; return { run: 'mockrun' + Date.now() }; }
       if (path === '/api/replay') return { run: 'mockreplay' + Date.now() };
       throw new Error('mock: unknown ' + path);
     },
