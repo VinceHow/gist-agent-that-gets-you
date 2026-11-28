@@ -1,9 +1,11 @@
 """Record a full journey for the stage fallback: scout -> brief (agent picks the places) -> plan, saved to docs/recorded/.
 
     python scripts/record_run.py --intent docs/recorded/intents/<name>.json [--goal "..."] [--reply first|"text"]
+    python scripts/record_run.py --goal "We need running shoes for a first marathon"   # the planner plans it
     GIST_FAKE=1 python scripts/record_run.py --intent ... --dry     # same path with fakes, nothing saved
 
-The intent file holds the answers a person would give ({pack, values, priorities, deal_breakers, trade_offs, notes}).
+With --goal alone, the planner builds the journey from the goal and each question gets its default answer
+(or first option), as a person accepting the suggestions would. The intent file holds the answers a person would give ({pack, values, priorities, deal_breakers, trade_offs, notes}).
 Check-in questions get --reply (default: their first option) after a short pause, as a person tapping would.
 Prints per-source timings at the end.
 """
@@ -57,11 +59,38 @@ def timings(run):
     return "\n".join(out)
 
 
+def default_answers(pack) -> dict:
+    """Each scripted question's default, else its first option: a person accepting every suggestion."""
+    vals = {}
+    for inv in pack.scripted or []:
+        dim = inv.get("dimension")
+        if not dim or dim in vals:
+            continue
+        if inv.get("default") is not None:
+            vals[dim] = inv["default"]
+        elif inv.get("options"):
+            vals[dim] = list(inv["options"]) if inv.get("widget") == "rank" else inv["options"][0]
+    return vals
+
+
+async def planned(goal: str):
+    from app.core.planner import plan_journey
+    budget = {"max_agents": executor.MAX_PER_RUN, "max_minutes": executor.MAX_MINUTES}
+    pack = await plan_journey(goal, None, budget)
+    print("PLANNED", pack.name, "|", pack.title, "|", [(s["id"], s.get("stage"), s.get("url")) for s in pack.sources],
+          flush=True)
+    return pack, Intent(pack=pack.name, values=default_answers(pack), notes=goal)
+
+
 async def main(a):
-    raw = json.loads(Path(a.intent).read_text())
-    pack = load_pack(raw.get("pack", "house"))
-    intent = Intent(**raw)
-    goal = a.goal or raw.get("goal") or pack.persona.get("opening", "")
+    if a.intent:
+        raw = json.loads(Path(a.intent).read_text())
+        pack = load_pack(raw.get("pack", "house"))
+        intent = Intent(**{k: v for k, v in raw.items() if k != "goal"})
+        goal = a.goal or raw.get("goal") or pack.persona.get("opening", "")
+    else:
+        goal = a.goal
+        pack, intent = await planned(goal)
     t0 = time.time()
     sc = new_run()
     print("SCOUT", sc, flush=True)
@@ -95,9 +124,11 @@ async def main(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--intent", required=True)
+    ap.add_argument("--intent", help="saved answers for an existing pack")
     ap.add_argument("--goal")
     ap.add_argument("--reply", default="first")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
+    if not (a.intent or a.goal):
+        ap.error("give --intent or --goal")
     asyncio.run(main(a))

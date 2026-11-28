@@ -104,6 +104,7 @@ class HoloRun:
         self.max_seconds, self.start_url, self.pack = max_seconds, start_url, pack
         self.view_url: str | None = None
         self.steps = 0
+        self.deadline: float | None = None   # monotonic time at which the run wants what it has, queued or not
         self.shots: list[str] = []      # latest screenshot URLs, newest last
         self._q: asyncio.Queue = asyncio.Queue()
         self._reply: asyncio.Queue = asyncio.Queue()
@@ -276,6 +277,8 @@ class HoloRun:
                         return "queue"
                     if started is not None and time.monotonic() - started > self.max_seconds:
                         return "time"
+                    if self.deadline is not None and time.monotonic() > self.deadline:
+                        return "time" if started is not None else "queue"
 
             ct, cl = asyncio.create_task(consume()), asyncio.create_task(clock())
             done, pending = await asyncio.wait({ct, cl}, return_when=asyncio.FIRST_COMPLETED)
