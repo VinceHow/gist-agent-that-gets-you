@@ -129,3 +129,20 @@ def test_messy_model_cannot_sneak_in(monkeypatch):
     assert "also_listed_on" in seen_user[0]
     assert [t["title"] for t in out["top"]] == ["Penroy Avenue, Didsbury M20"]
     assert {e["source"] for e in out["top"][0]["reasons"][0]["evidence"]} == {"Rightmove", "Zoopla"}
+
+
+def test_real_shape_price_and_area_from_prose():
+    # shapes seen on a real run: facts null, price only in the summary, "(Offers Over)"
+    f = [{"source": "listings-1", "lens": "Homes", "site": "Portal", "stage": "listing", "url": "https://p/",
+          "data": {"findings": [
+              {"subject": "Lily Close, Stockport SK3 8QH", "facts": None, "url": "https://p/1",
+               "summary": "3 bed detached house, £320,000. Freehold, large rear garden."},
+              {"subject": "Property 1 - Alberbury Avenue, Timperley", "facts": None, "url": "https://p/2",
+               "summary": "4 bed terraced house, freehold, with private garden, £400,000 (Offers Over)."}]}},
+         {"source": "check-1", "lens": "Viewing", "site": "Listing", "stage": "check", "url": "https://p/2",
+          "data": {"note": "Draft viewing request..."}}]
+    i = Intent(pack="house", values={"budget": 400000, "places": ["Stockport", "Altrincham"]})
+    out = asyncio.run(P.propose(load_pack("house"), i, f))
+    assert [t["title"] for t in out["top"]] == ["Lily Close, Stockport SK3 8QH"]
+    assert out["top"][0]["price"] == "£320,000" and out["top"][0]["area"] == "Stockport"
+    assert any("Alberbury" in r["title"] and "over" in r["why"].lower() for r in out["ruled_out"])

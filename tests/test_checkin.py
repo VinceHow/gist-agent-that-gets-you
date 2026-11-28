@@ -67,3 +67,12 @@ def test_money_facts_all_over():
     f = [{"data": {"findings": [{"subject": "A", "facts": {"price": "£520,000"}},
                                 {"subject": "B", "facts": {"price": "£450,000"}}]}}]
     assert "A is £520,000" in checkin.limit_conflict(p, Intent(pack="house", values={"budget": 400000}), f)["question"]
+
+
+def test_keyed_facts_name_the_candidate():
+    # shape seen on a real run: one finding whose facts are keyed by candidate name
+    f = [{"data": {"findings": [{"subject": "Public Transport Journey Times (8am)", "summary": "...",
+                                 "facts": {"Stockport": "26 min - Train", "Altrincham": "30 min - Tram",
+                                           "Macclesfield": "45 min - Train"}}]}}]
+    out = checkin.limit_conflict(load_pack("house"), _intent(), f)
+    assert out["question"].startswith("Macclesfield is 45 min") and out["options"][0] == "Drop Macclesfield"

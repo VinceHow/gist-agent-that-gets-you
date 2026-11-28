@@ -117,6 +117,37 @@ def _price(x) -> tuple[float | None, bool]:
     return (max(vals) if vals else None), bool(AT_LEAST.search(str(x or "")))
 
 
+def _text_price(text: str) -> str:
+    m = re.search(r"([£$€]\s?\d[\d,]*(?:\.\d+)?\s*[kKmM]?(?![a-zA-Z]))", text)
+    if not m:
+        return ""
+    around = text[max(0, m.start() - 25):m.end() + 25]
+    hit = AT_LEAST.search(around)
+    return m.group(1).strip() + (f" ({hit.group(0)})" if hit and not hit.group(0).lower().startswith("from") else "")
+
+
+def _place_names(pack, intent) -> list[str]:
+    names = list((pack.candidates or {}).get("seed") or [])
+    for d in pack.dimensions:
+        v = intent.values.get(d.id)
+        if getattr(d, "from_scout", False) and isinstance(v, list):
+            names += [str(x) for x in v]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _fill_area(items: list[dict], names: list[str]) -> None:
+    """Give each candidate the place it is in: a known place named in its text, else its address's locality."""
+    for it in items:
+        if it["facts"].get("area"):
+            continue
+        text = (it["subject"] + " " + it["summary"]).lower()
+        hit = next((n for n in sorted(names, key=len, reverse=True) if n.lower() in text), None)
+        if not hit and "," in it["subject"]:
+            hit = re.sub(r"\b[A-Z]{1,2}\d{1,2}[A-Z]?( \d[A-Z]{2})?\b", "", it["subject"].split(",")[-1]).strip()
+        if hit:
+            it["area"] = hit
+
+
 def _known(v) -> bool:
     return not (v is None or (isinstance(v, str) and v.strip().lower() in UNKNOWN))
 
@@ -128,7 +159,7 @@ def _codes(text: str) -> set[str]:
 def _norm_addr(text: str) -> str:
     """The street part of an address, normalised: 'Penroy Avenue, Didsbury, M20' -> 'penroy ave'."""
     segs = []
-    for seg in str(text or "").split(","):
+    for seg in re.split(r",|\s[-–:]\s", str(text or "")):
         t = re.sub(r"[^a-z0-9 ]", " ", seg.lower())
         t = re.sub(r"\b[a-z]{1,2}\d{1,2}[a-z]?( \d[a-z]{2})?\b", "", t)
         t = " ".join(ABBR.get(w, w) for w in t.split() if not w.isdigit())
@@ -239,7 +270,12 @@ def _items(findings: list) -> list[dict]:
             if unknown:
                 facts["unknown"] = ", ".join(unknown)
             subject = str(_pick(r, "subject", "title", "name", "address") or "")
+            subject = re.sub(r"^[A-Za-z]+ \d+\s+[-–:]\s+", "", subject).strip()   # "Item 1 - X" -> "X"
             summary = str(_pick(r, "summary", "description", "text", "answer", "note") or "")
+            if "price" not in facts:              # real agents often only say the price in prose
+                tp = _text_price(subject + " " + summary)
+                if tp:
+                    facts["price"] = tp
             price = facts.get("price", "")
             pv, _ = _price(price) if price != "" else (None, False)
             out.append({"i": len(out), "source": f.get("source", ""), "lens": f.get("lens", ""),
@@ -276,8 +312,16 @@ def _evidence(item: dict, fact: str | None = None) -> dict:
 
 def _cand(it: dict) -> dict:
     title = it["subject"] or it["url"] or f"#{it['i']}"
-    return {"title": title, "price": str(it["facts"].get("price", "")), "area": str(it["facts"].get("area", "")),
+    return {"title": title, "price": str(it["facts"].get("price", "")),
+            "area": str(it["facts"].get("area") or it.get("area") or ""),
             "url": it["url"], "facts": it["facts"]}
+
+
+def _candidates(pack, items: list[dict]) -> list[dict]:
+    """What can be proposed: named findings from the candidate stages. Verification (check) findings are
+    evidence, not new candidates."""
+    named = [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout", "check")]
+    return named or [it for it in items if it["subject"] and _stage_of(pack, it) not in ("area", "scout")]
 
 
 def _stage_of(pack, item) -> str:
@@ -291,10 +335,11 @@ def _stage_of(pack, item) -> str:
 
 def fallback_propose(pack, intent: Intent, findings: list) -> dict:
     items = _items(findings)
+    _fill_area(items, _place_names(pack, intent))
     lines = _brief_lines(pack, intent)
     limits, words = _limits(pack, intent), _breaker_words(pack, intent)
     area_items = [it for it in items if _stage_of(pack, it) in ("area", "scout")]
-    cand_items = [it for it in items if _stage_of(pack, it) not in ("area", "scout")] or items
+    cand_items = _candidates(pack, items)
 
     areas = {}
     for it in area_items:
@@ -332,13 +377,14 @@ def fallback_propose(pack, intent: Intent, findings: list) -> dict:
 async def propose(pack, intent: Intent, findings: list) -> dict:
     base = fallback_propose(pack, intent, findings)
     items = _items(findings)
+    _fill_area(items, _place_names(pack, intent))
     if not items:
         return base
     lines = _brief_lines(pack, intent)
     limits, words = _limits(pack, intent), _breaker_words(pack, intent)
     pri = list(intent.priorities)
     stages = {it["i"]: _stage_of(pack, it) for it in items}
-    canon, dupes = _dedupe([it for it in items if stages[it["i"]] not in ("area", "scout")])
+    canon, dupes = _dedupe(_candidates(pack, items))
     places = _place_codes(items, pack)
     shown = [it for it in items if stages[it["i"]] in ("area", "scout")] + canon
     compact = []
@@ -381,7 +427,7 @@ async def propose(pack, intent: Intent, findings: list) -> dict:
         out = await asyncio.wait_for(call_model(SYSTEM, user, schema, model=PROPOSE_MODEL,
                                                 timeout=PROPOSE_TIMEOUT), PROPOSE_TIMEOUT)
         return _validate(out, items, lines, limits, words, pri, base, dupes, places,
-                         [it for it in items if stages[it["i"]] not in ("area", "scout")])
+                         _candidates(pack, items))
     except Exception:
         return base
 
