@@ -129,11 +129,11 @@ export function createMock(qs) {
       top: [
         { title: '2021 Skoda Octavia Estate SE L', price: 17495, area: 'Harrogate', url: 'https://example.com/1', photo: '/web/mock-assets/pick-1.svg',
           glance: [{ key: 'price', label: 'Asking price', value: '£17,495', kind: 'money', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' },
-            { key: 'mileage', label: 'Mileage', value: '31,200', kind: 'size', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' },
+            { key: 'mileage', label: 'Mileage', value: '31,200', kind: 'count', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' },
             { key: 'safety', label: 'Safety rating', value: '5 stars', kind: 'rating', source: 'Euro NCAP', url: 'https://www.euroncap.com/' },
-            { key: 'drive', label: 'Drive from Leeds', value: '25 min', kind: 'minutes', source: 'Google Maps', url: 'https://www.google.com/maps' },
-            { key: 'seats', label: 'Seats', value: 5, kind: 'count', source: 'AutoTrader' },
-            { key: 'history', label: 'Service history', value: 'Full', kind: 'tenure', source: 'AutoTrader' }], facts: { price: '£17,495', mileage: '31,200', gearbox: 'Automatic', boot_litres: 640, owners: 1 },
+            { key: 'drive', label: 'Drive from Leeds', value: 25, kind: 'minutes', source: 'Google Maps', url: 'https://www.google.com/maps' },
+            { key: 'isofix', label: 'Two ISOFIX points', value: 'Yes', kind: 'yesno', source: 'Euro NCAP' },
+            { key: 'history', label: 'Service history', value: 'Full', kind: 'text', source: 'AutoTrader' }], facts: { price: '£17,495', mileage: '31,200', gearbox: 'Automatic', boot_litres: 640, owners: 1 },
           reasons: [
             { text: 'Biggest boot in budget, room for two prams', brief_line: 'Boot space', evidence: [{ lens: 'Reviews', fact: '640 litre boot', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/', shot: sh('reviews', 1) }] },
             { text: 'Five-star safety, top of your list', brief_line: 'Safety rating', evidence: [{ lens: 'Safety', fact: 'Five stars, 92% adult occupant', source: 'Euro NCAP', url: 'https://www.euroncap.com/', shot: sh('safety', 2) }] },
@@ -141,11 +141,11 @@ export function createMock(qs) {
           ], },
         { title: '2020 Toyota Corolla Touring Sports Hybrid', price: 16950, area: 'Wakefield', url: 'https://example.com/2', photo: '/web/mock-assets/pick-2.svg',
           glance: [{ key: 'price', label: 'Asking price', value: '£16,950', kind: 'money', source: 'AutoTrader' },
-            { key: 'mileage', label: 'Mileage', value: '42,800', kind: 'size', source: 'AutoTrader' },
-            { key: 'safety', label: 'Safety rating', value: '5 stars', kind: 'rating', source: 'Euro NCAP' },
-            { key: 'drive', label: 'Drive from Leeds', value: '20 min', kind: 'minutes', source: 'Google Maps' },
-            { key: 'seats', label: 'Seats', value: 5, kind: 'count', source: 'AutoTrader' },
-            { key: 'history', label: 'Service history', value: null, kind: 'tenure', source: 'AutoTrader' }], facts: { mileage: '42,800', gearbox: 'Automatic', mpg: 58 },
+            { key: 'mileage', label: 'Mileage', value: '42,800', kind: 'count', source: 'AutoTrader' },
+            { key: 'safety', label: 'Safety rating', value: '5 stars', kind: 'rating', source: 'Euro NCAP', url: '' },
+            { key: 'drive', label: 'Drive from Leeds', value: 20, kind: 'minutes', source: 'Google Maps' },
+            { key: 'isofix', label: 'Two ISOFIX points', value: 'Yes', kind: 'yesno', source: 'Euro NCAP' },
+            { key: 'history', label: 'Service history', value: null, kind: 'text', source: 'AutoTrader' }], facts: { mileage: '42,800', gearbox: 'Automatic', mpg: 58 },
           reasons: [
             { text: 'Lowest running costs on long trips', brief_line: 'Running costs', evidence: [{ lens: 'Running costs', fact: '58 mpg, £180 a year tax', source: 'gov.uk', url: 'https://www.gov.uk/', shot: sh('costs', 2) }] },
             { text: 'Most reliable model we found', brief_line: 'Reliability', evidence: [{ lens: 'Reliability', fact: 'Top of owner satisfaction', source: 'What Car?', url: 'https://www.whatcar.com/', shot: sh('reliability', 1) }] },
@@ -153,11 +153,11 @@ export function createMock(qs) {
           ] },
         { title: '2019 Volkswagen Golf Estate Life', price: 15800, area: 'Bradford', url: 'https://example.com/3', photo: '/web/mock-assets/pick-3.svg',
           glance: [{ key: 'price', label: 'Asking price', value: '£15,800', kind: 'money', source: 'AutoTrader' },
-            { key: 'mileage', label: 'Mileage', value: '55,100', kind: 'size', source: 'AutoTrader' },
-            { key: 'safety', label: 'Safety rating', value: '5 stars', kind: 'rating', source: 'Euro NCAP' },
-            { key: 'drive', label: 'Drive from Leeds', value: '15 min', kind: 'minutes', source: 'Google Maps' },
-            { key: 'seats', label: 'Seats', value: 5, kind: 'count', source: 'AutoTrader' },
-            { key: 'history', label: 'Service history', value: 'Full', kind: 'tenure', source: 'AutoTrader' }], facts: { mileage: '55,100', gearbox: 'Automatic', owners: 2 },
+            { key: 'mileage', label: 'Mileage', value: '55,100', kind: 'count', source: 'AutoTrader' },
+            { key: 'safety', label: 'Safety rating', value: '5 stars', kind: 'rating', source: 'Euro NCAP', url: '' },
+            { key: 'drive', label: 'Drive from Leeds', value: 15, kind: 'minutes', source: 'Google Maps' },
+            { key: 'isofix', label: 'Two ISOFIX points', value: 'Yes', kind: 'yesno', source: 'Euro NCAP' },
+            { key: 'history', label: 'Service history', value: 'Full', kind: 'text', source: 'AutoTrader' }], facts: { mileage: '55,100', gearbox: 'Automatic', owners: 2 },
           reasons: ['Full service history, as you asked', 'Quiet on the motorway per two reviews'],
           evidence: [{ lens: 'Cars for sale', fact: 'Full dealer history listed', source: 'AutoTrader', url: 'https://www.autotrader.co.uk/' }, { lens: 'Reviews', fact: 'Quiet cabin at 70 mph', source: 'Auto Express', url: 'https://www.autoexpress.co.uk/' }, { lens: 'Safety', fact: 'Five stars (2019)', source: 'Euro NCAP', url: 'https://www.euroncap.com/' }] },
       ],
@@ -170,14 +170,10 @@ export function createMock(qs) {
         { title: '2018 Ford S-Max Titanium', why: '£21,400 is over your limit of £18,000', brief_line: 'Budget: no more than £18,000' },
         { title: '2019 Kia Ceed Sportswagon', why: 'Hard no: Manual gearbox', brief_line: 'No: Manual gearbox' },
       ],
-      note: 'Three test drive requests are drafted and waiting for you. Nothing has been sent.',
+      note: 'Ask each seller for the full MOT history. Check the cambelt was changed on schedule. Confirm the tyres are a matching set.',
     });
     await sleep(T(300));
-    e('run.done', { stats: { agents: plan.length, sites: 4, steps: total, seconds: 412 },
-      scoreboard: {
-        gist: { questions_asked: 8, constraints_followed: 6, sites: 9, agents: plan.length, steps: total, minutes: 6.9, over_limit_picks: 0 },
-        baseline: { questions_asked: 0, constraints_followed: 2, sites: 1, agents: 1, steps: 14, minutes: 2.1, over_limit_picks: 2 },
-      } });
+    e('run.done', { stats: { agents: plan.length, sites: 4, steps: total, seconds: 412 } });
     await actScript(runId, e);
   }
 
@@ -185,6 +181,7 @@ export function createMock(qs) {
   const playback = {
         headline: 'A safe, roomy automatic estate for two new babies, around £18k',
         summary: 'You want space and safety first, low running costs for the long drives to family, and no surprises from the seller.',
+        focus: { label: 'Areas we’ll search first', items: ['Harrogate', 'Wakefield', 'Bradford'], why: 'Most automatic estates in budget within 40 minutes of Leeds.', line: '', field: 'focus' },
         priorities: ['Safety rating', 'Boot space', 'Running costs', 'Reliability', 'Low mileage'],
         deal_breakers: ['Manual gearbox', 'No service history'],
         trade_offs: ['A huge boot beats seven seats', 'Will go a little older for a lower mileage'],

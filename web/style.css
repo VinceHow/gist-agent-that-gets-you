@@ -398,14 +398,14 @@ a.src:hover { color: var(--accent); }
 a.ev-chip:hover { border-color: var(--accent); color: var(--accent); }
 .ev-label { font-size: 12px; color: var(--muted); }
 
-/* ---- data hooks added for screenshots, proposal, scoreboard (functional sizing only; restyle freely) ---- */
+/* ---- data hooks added for screenshots, proposal (functional sizing only; restyle freely) ---- */
 .tile-shot img { display: block; width: 100%; max-height: 140px; object-fit: cover; object-position: top; border-radius: 6px; margin: 6px 0; }
 .ev-thumb { width: 22px; height: 16px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
 .tag-indicative { font-size: 11px; padding: 1px 6px; border: 1px dashed currentColor; border-radius: 8px; opacity: .7; margin-left: 4px; }
 .serves { display: inline-block; font-size: 12px; opacity: .7; margin-left: 6px; }
-.by-priority table, .scoreboard table { border-collapse: collapse; width: 100%; }
-.by-priority th, .by-priority td, .scoreboard th, .scoreboard td { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(0,0,0,.08); }
-.ruled-out, .by-priority, .scoreboard { margin-top: 24px; }
+.by-priority table { border-collapse: collapse; width: 100%; }
+.by-priority th, .by-priority td { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(0,0,0,.08); }
+.ruled-out, .by-priority { margin-top: 24px; }
 .acts { margin-top: 32px; }
 .act-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .act-card { padding: 16px; border: 1px solid rgba(0,0,0,.1); border-radius: 12px; background: #fff; }
@@ -452,3 +452,28 @@ a.glance-item:hover { background: var(--accent-soft); }
 .act-card.spotlight { animation: spot 1.6s ease-out; }
 @keyframes spot { 0% { box-shadow: 0 0 0 0 rgba(200, 100, 59, .55); } 100% { box-shadow: 0 0 0 18px rgba(200, 100, 59, 0); } }
 @media (max-width: 1100px) { .glance { grid-template-columns: 1fr; } }
+
+/* ---- run view in steps: agents → shortlist → next steps; check-ins float on top (restyle freely) ---- */
+.checkpoints { position: sticky; top: 12px; z-index: 20; }
+.step-foot { display: flex; justify-content: flex-end; margin-top: 32px; }
+.step-back { background: none; border: 0; padding: 0; margin: 0 0 18px; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.step-back:hover { color: var(--accent); }
+.run-summary { margin: 18px 0 8px; padding: 18px 22px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); font-size: 17px; color: var(--ink-2); }
+.run-summary .summary-text { font-weight: 600; color: var(--ink); }
+.summary-toggle { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
+.more-row { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 28px; align-items: flex-start; }
+.more-detail > summary { cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; color: var(--ink-2); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
+.more-detail > summary::-webkit-details-marker { display: none; }
+.more-detail > summary:hover { color: var(--accent); border-color: var(--accent-2); }
+.more-detail[open] { flex-basis: 100%; }
+.more-detail[open] > summary { color: var(--accent); }
+.more-body { margin-top: 14px; padding: 18px 22px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.more-body .areas, .more-body .by-priority, .more-body .ruled-out { margin-top: 0; box-shadow: none; padding: 0; }
+.more-body .by-priority { margin-top: 18px; }
+.checks { margin: 0; padding-left: 20px; line-height: 1.6; }
+.pb-focus { margin: 4px 0 22px; padding: 16px 18px; border-radius: 14px; background: var(--accent-soft); }
+.focus-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.focus-items { display: contents; list-style: none; margin: 0; padding: 0; }
+.focus-items li { padding: 4px 12px; border-radius: 999px; background: var(--card); font-weight: 500; outline: none; }
+.focus-items li.edited { box-shadow: 0 0 0 2px var(--accent-2); }
+.focus-why { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
