@@ -79,6 +79,7 @@ export const shoeData = {
     title: 'Running shoes for your first half marathon',
     lenses: plan.filter((p) => p.url).map(({ lens, name, url }) => ({ lens, name, url })),
     questions: 5,
+    built_on: ['Trail shoes for a first ultra'],
     actions: ['Buy your favourite pair, stopping at the payment page for your OK'],
   },
   planning: true,

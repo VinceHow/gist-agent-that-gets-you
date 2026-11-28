@@ -159,7 +159,7 @@ export function createMock(qs) {
     e('act.proposed', { actions });
     const wait = (key) => new Promise((r) => { acts[runId + key] = r; });
     await Promise.all(actions.map(async (a) => {
-      const verb = await wait(a.id);
+      const verb = a.kind === 'calendar' ? 'approve' : await wait(a.id);   // the calendar starts on its own
       if (verb === 'decline') { e('act.declined', { id: a.id }); return; }
       e('act.approved', { id: a.id });
       if (a.kind === 'calendar') {
