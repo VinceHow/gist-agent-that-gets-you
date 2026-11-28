@@ -228,3 +228,32 @@ def test_agent_sdk_sees_key_from_env_file(tmp_path, monkeypatch):
     c = hai.AsyncClient()
     w = getattr(c, "_client_wrapper", None)
     assert w is not None and w.get_headers()["Authorization"] == "Bearer hai-test-from-file-123456"
+
+
+def test_playback_gets_the_scout_and_go_focus_edits_reach_the_intent(client, monkeypatch):
+    from app import sessions
+    from app.core import engine
+    seen = {}
+    real = engine.playback
+
+    async def spy(pack, intent, scout=None):
+        seen["scout"] = scout
+        return await real(pack, intent, scout)
+    monkeypatch.setattr(engine, "playback", spy)
+    s = client.post("/api/session", json={"goal": "moving north", "pack": "house"}).json()
+    for _ in range(100):
+        sv = client.get(f"/api/session/{s['id']}/survey").json()
+        if sv["status"] == "ready":
+            break
+        time.sleep(0.02)
+    answers = [{"invitation_id": q["id"], "dimension": q["dimension"], "value": _value(q)}
+               for q in sv["survey"]["questions"]]
+    brief = client.post(f"/api/session/{s['id']}/answers", json={"answers": answers}).json()
+    assert isinstance(seen["scout"], dict) and "candidates" in seen["scout"]   # the scout reached the brief
+    sess = sessions.SESSIONS[s["id"]]
+    dim = sess.intent.values.get(engine.FOCUS_DIM_KEY)
+    r = client.post(f"/api/session/{s['id']}/go", json={"edits": {"focus": ["Somewhere", "Elsewhere"]}})
+    assert r.status_code == 200
+    assert dim == "places"   # the engine picked the house pack's places to research first
+    assert sess.intent.values[dim] == ["Somewhere", "Elsewhere"]
+    assert "focus" not in brief or isinstance(brief["focus"], (list, dict))

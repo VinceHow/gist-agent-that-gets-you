@@ -73,7 +73,7 @@ class AnswerIn(BaseModel):
 
 
 class GoIn(BaseModel):
-    edits: dict[str, list[str]] | None = None
+    edits: dict[str, object] | None = None   # brief fields -> [str]; also focus -> [candidate names]
     mode: str = "live"          # live | replay (the newest recorded run, sped up; the act stage stays live)
     speed: float | None = None
 
@@ -136,7 +136,7 @@ async def answers(sid: str, body: AnswersIn):
         if not isinstance(a, dict) or "invitation_id" not in a or "dimension" not in a:
             raise HTTPException(422, "each answer needs invitation_id and dimension")
     sessions.apply_answers(s, body.answers)
-    return await sessions.playback(s.pack, s.intent)
+    return await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
 
 
 @app.post("/api/session/{sid}/answer")
@@ -149,7 +149,7 @@ async def answer(sid: str, body: AnswerIn):
 @app.get("/api/session/{sid}/playback")
 async def playback(sid: str):
     s = _session(sid)
-    return await sessions.playback(s.pack, s.intent)
+    return await sessions.playback(s.pack, s.intent, sessions.session_scout(s))
 
 
 @app.post("/api/session/{sid}/go")
