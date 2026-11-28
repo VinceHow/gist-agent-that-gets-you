@@ -11,3 +11,22 @@ def test_replay_only_for_example_goals(tmp_path, monkeypatch):
         assert mine.status_code == 200 and mine.json()["planning"] is True
         ex = c.post("/api/session", json={"goal": examples()[0], "mode": "replay"})
         assert ex.status_code == 200 and ex.json()["planning"] is False
+
+
+def test_go_on_a_new_goal_never_plays_someone_elses_recording(tmp_path, monkeypatch):
+    monkeypatch.setattr(events, "RUNS", tmp_path / "runs")
+    from app import sessions
+    from app.server import app
+    calls = []
+    async def fake_replay(*a, **k):
+        calls.append("replay")
+    monkeypatch.setattr(sessions, "replay_plan", fake_replay)
+    with TestClient(app) as c:
+        s = c.post("/api/session", json={"goal": "I want to rent a flat in London", "mode": "replay"}).json()
+        sess = sessions.SESSIONS[s["id"]]
+        for _ in range(200):
+            if sess.planned:
+                break
+            import time; time.sleep(0.05)
+        r = c.post(f"/api/session/{s['id']}/go", json={"mode": "replay"})
+        assert r.status_code == 200 and not calls

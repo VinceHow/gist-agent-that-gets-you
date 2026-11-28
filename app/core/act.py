@@ -8,12 +8,14 @@ event. Screenshots of an act agent are served live through /api/run/{run}/act/{i
 recordings and replays of this stage show the placeholder.
 """
 from __future__ import annotations
-import asyncio, json, os, re, time
+import asyncio, json, logging, os, re, time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from app.core import events, holo
 from app.core.events import log_event, read_events
+
+_log = logging.getLogger("gist.act")
 SEND_WAIT = float(os.environ.get("GIST_SEND_WAIT", "600"))   # how long a filled form waits for the Send tap
 MAX_PICKS = 3
 # before the Send tap, any click on these stops the agent (on top of the core stop words)
@@ -260,8 +262,35 @@ async def _run_action(run_id: str, st: ActState, a: Action) -> None:
             raise RuntimeError(f"unknown action kind {a.kind}")
     except Exception as exc:
         a.status = "error"
-        log_event(run_id, "act.error", {"id": a.id, "error": events.scrub(str(exc), name_parts=True)[:200]})
+        raw = events.scrub(str(exc), name_parts=True)[:300]
+        _log.warning("action %s in run %s stopped: %s", a.id, run_id, raw)   # the detail for us, not the page
+        log_event(run_id, "act.error", {"id": a.id, "error": plain_act_error(raw, a)})
     _maybe_close(run_id, st)
+
+
+def _site(a: "Action") -> str:
+    from urllib.parse import urlsplit
+    host = urlsplit(str(a.pick.get("url") or "")).hostname or ""
+    return host.removeprefix("www.") or "the site"
+
+
+def plain_act_error(raw: str, a: "Action") -> str:
+    """One plain line for a failed action: what happened and that nothing went out. The raw cause stays in the log."""
+    low = (raw or "").lower()
+    if "stopped before paying" in low:   # the spend cap: kept recognisable ("stopped before paying … limit")
+        why = raw.split(":", 1)[1].strip() if ":" in raw else "the total was over your limit"
+        return f"Nothing was bought: stopped before paying, because {why}."
+    if "contact details" in low:
+        return "Your contact details aren't set up yet (in .env.local), so nothing was sent."
+    if "delivery details" in low:
+        return "Your delivery details aren't set up yet (in .env.local), so nothing was bought."
+    if "needs an account" in low:
+        return f"{_site(a)} wants an account, so Holo stopped there; nothing was bought."
+    if a.kind == "checkout":
+        return f"Couldn't finish checking out on {_site(a)}; nothing was bought."
+    if a.kind == "calendar":
+        return "Couldn't read the calendar; using your saved free times."
+    return f"Couldn't finish this step on {_site(a)}; nothing was sent."
 
 
 async def _slots(st: ActState) -> list[dict]:

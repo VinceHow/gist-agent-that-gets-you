@@ -179,3 +179,21 @@ def test_a_short_card_code_inside_a_number_never_breaks_an_event(card, tmp_path,
     assert json.loads(line)["t"] == 1764337371.737 and ev["data"]["price"] == 737
     assert "cvv [card]" in ev["data"]["summary"] and "1737" in ev["data"]["summary"]
     assert ev["run"] == run
+
+
+def test_errors_are_plain_and_the_spend_cap_still_alerts(client, card, monkeypatch, caplog):  # noqa: F811
+    from app import incidents
+    monkeypatch.setenv("GIST_MAX_SPEND", "50")
+    run = _shop_run()
+    client.post(f"/api/run/{run}/act/buy-1/approve")
+    err = _wait(client, run, "act.error", "buy-1")[0]
+    text = err["data"]["error"]
+    assert text.startswith("Nothing was bought: stopped before paying") and "over your £50 limit" in text
+    assert "RuntimeError" not in text and "Traceback" not in text
+    assert incidents.alert_for({**err, "run": run})["kind"] == "spend_cap"
+    a = act.ACTS[run].actions["buy-1"]
+    assert act.plain_act_error("the agent stopped before finishing", a) == \
+        "Couldn't finish checking out on shop.example.invalid; nothing was bought."
+    assert act.plain_act_error("the shop needs an account", a).endswith("nothing was bought.")
+    assert incidents.alert_for({"run": run, "type": "act.error", "data": {
+        "id": "x", "error": act.plain_act_error("boom", a)}})["kind"] == "action_failed"
