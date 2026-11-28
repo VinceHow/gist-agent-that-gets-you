@@ -1,0 +1,151 @@
+"""HTTP API: packs, sessions (invitations, playback, go), runs (SSE stream, replies, replay)."""
+from __future__ import annotations
+import asyncio, json
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from app import sessions
+from app.core import events
+from app.core.packs import list_packs, load_pack
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "web"
+HEARTBEAT = 15.0
+
+app = FastAPI(title="Gist")
+if WEB.is_dir():
+    app.mount("/web", StaticFiles(directory=WEB), name="web")
+
+
+def _pack_card(p) -> dict:
+    persona = p.persona or {}
+    return {"name": p.name, "title": p.title, "goal": p.goal,
+            "persona": {k: persona.get(k, "") for k in ("name", "situation", "opening")}}
+
+
+def _session(sid: str) -> sessions.Session:
+    s = sessions.SESSIONS.get(sid)
+    if not s:
+        raise HTTPException(404, "no such session")
+    return s
+
+
+class NewSession(BaseModel):
+    pack: str
+
+
+class AnswerIn(BaseModel):
+    invitation_id: str
+    dimension: str
+    value: object = None
+
+
+class GoIn(BaseModel):
+    edits: dict[str, list[str]] | None = None
+
+
+class ReplyIn(BaseModel):
+    source: str
+    text: str
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    if (WEB / "index.html").exists():
+        return FileResponse(WEB / "index.html")
+    return HTMLResponse("<!doctype html><title>Gist</title><p>UI not built yet.</p>")
+
+
+@app.get("/api/packs")
+def packs():
+    return [_pack_card(load_pack(n)) for n in list_packs()]
+
+
+@app.post("/api/session")
+async def new_session(body: NewSession):
+    if body.pack not in list_packs():
+        raise HTTPException(404, "no such pack")
+    s = await sessions.create(body.pack)
+    return {"id": s.id, "pack": _pack_card(s.pack), "invitation": s.invitation,
+            "progress": sessions.progress(s.pack, s.intent)}
+
+
+@app.post("/api/session/{sid}/answer")
+async def answer(sid: str, body: AnswerIn):
+    s = _session(sid)
+    inv = await sessions.answer(s, body.invitation_id, body.dimension, body.value)
+    return {"invitation": inv, "ready": inv is None, "progress": sessions.progress(s.pack, s.intent)}
+
+
+@app.get("/api/session/{sid}/playback")
+async def playback(sid: str):
+    s = _session(sid)
+    return await sessions.playback(s.pack, s.intent)
+
+
+@app.post("/api/session/{sid}/go")
+async def go(sid: str, body: GoIn | None = None):
+    s = _session(sid)
+    if body and body.edits:
+        s.intent = sessions.apply_edits(s.intent, body.edits)
+    run = events.new_run()
+    s.runs.append(run)
+    sessions.background(sessions.run_plan(run, s.pack, s.intent))
+    return {"run": run}
+
+
+@app.get("/api/run/{run}")
+def run_events(run: str):
+    return {"events": events.read_events(run)}
+
+
+@app.get("/api/run/{run}/stream")
+async def stream(run: str, request: Request):
+    async def gen():
+        q = events.subscribe(run)  # subscribe first so nothing slips between backlog and live
+        try:
+            seen = set()
+            for ev in events.read_events(run):
+                seen.add((ev["t"], ev["type"], json.dumps(ev["data"], sort_keys=True)))
+                yield f"data: {json.dumps(ev)}\n\n"
+                if ev["type"] == "run.done":
+                    return
+            while True:
+                if await request.is_disconnected():
+                    return
+                try:
+                    ev = await asyncio.wait_for(q.get(), HEARTBEAT)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                key = (ev["t"], ev["type"], json.dumps(ev["data"], sort_keys=True))
+                if key in seen:
+                    continue
+                yield f"data: {json.dumps(ev)}\n\n"
+                if ev["type"] == "run.done":
+                    return
+        finally:
+            events.unsubscribe(run, q)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/run/{run}/reply")
+async def reply(run: str, body: ReplyIn):
+    await sessions.reply(run, body.source, body.text)
+    return {"ok": True}
+
+
+@app.get("/api/replay")
+async def replay():
+    files = sorted(sessions.RECORDED.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
+    if not files:
+        raise HTTPException(404, "no recorded run")
+    run = events.new_run()
+    sessions.background(sessions.replay(run, files[-1].stem))
+    return {"run": run}
