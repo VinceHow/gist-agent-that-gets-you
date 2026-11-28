@@ -114,6 +114,12 @@ Keep every URL https and real. Never ask for payment details. Here are two finis
 
 # ---------- helpers ----------
 
+def _unit(v) -> str:
+    """A unit as shown after a number; the model sometimes writes the words null/none for no unit."""
+    u = str(v or "").strip()
+    return "" if u.lower() in ("null", "none", "n/a", "na", "-", "undefined") else u
+
+
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(s).lower()).strip("_")[:40] or "x"
 
@@ -299,7 +305,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
             dflt = _num(d.get("default"))
             dflt = dflt if dflt is not None and lo <= dflt <= hi else (lo + hi) / 2
             step = max(1, round((hi - lo) / 50, -len(str(int((hi - lo) / 50))) + 1)) if hi - lo > 50 else 1
-            inv.update(min=lo, max=hi, step=step, default=dflt, unit=str(d.get("unit") or ""))
+            inv.update(min=lo, max=hi, step=step, default=dflt, unit=_unit(d.get("unit")))
             for k in ("min", "max", "default"):
                 inv[k] = int(inv[k]) if float(inv[k]).is_integer() else inv[k]
         elif d.get("default") not in (None, ""):
@@ -318,7 +324,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
         if hint == "swipe":
             inv["examples"] = list(opts)
         dims.append(Dimension(id=did, label=str(d.get("label") or did), kind=kind, hint=hint, options=opts,
-                              unit=str(d.get("unit") or ""), min=lo, max=hi))
+                              unit=_unit(d.get("unit")), min=lo, max=hi))
         if kind == "place":
             roles[did] = d.get("role") if d.get("role") in ("destination", "search_area") else "search_area"
         scripted.append(inv)

@@ -453,7 +453,7 @@ function buildWidget(inv) {
       const paint = () => {
         const v = Number(range.value);
         const at = (x) => ((x - min) / (max - min || 1)) * 100;
-        const unit = inv.unit || '';
+        const unit = (['null','none','undefined','n/a','-'].includes(String(inv.unit ?? '').trim().toLowerCase()) ? '' : (inv.unit || ''));
         const big = (x) => (CURRENCY.has(unit) || !unit ? fmtNum(x, unit) : [Number(x).toLocaleString('en-GB'), h('small', {}, unit)]);
         const { lo, hi } = band(v, fz);
         // the filled bar fades out across the band instead of stopping at the handle
@@ -481,7 +481,7 @@ function buildWidget(inv) {
       range.addEventListener('input', paint);
       range.addEventListener('dblclick', () => { fuzzy = !fuzzy; ease(); toast(fuzzy ? 'Fuzzy: a rough range around this.' : 'Back to an exact figure.'); });
       const wrap = h('div', { class: 'slider-wrap' }, num, h('div', { class: 'range-track' }, fuzzEl, range),
-        h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, inv.unit)), h('span', {}, fmtNum(max, inv.unit))));
+        h('div', { class: 'range-ends' }, h('span', {}, fmtNum(min, unit)), h('span', {}, fmtNum(max, unit))));
       paint();
       body = wrap;
       getValue = () => { const v = Number(range.value); if (!fuzzy) return v; const { lo, hi } = band(v); return { min: lo, max: hi }; };
@@ -680,7 +680,7 @@ const isRuleOut = (inv) => /deal.?breaker|hard.?no|rule.?out|avoid|exclude/i.tes
 const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 // A short phrase for an answer, for the reply line and the brief sentence. Domain-free: it reads only the value's shape.
 function phraseOf(inv, v) {
-  const unit = inv.unit || '';
+  const unit = (['null','none','undefined','n/a','-'].includes(String(inv.unit ?? '').trim().toLowerCase()) ? '' : (inv.unit || ''));
   const clip = (s) => { s = String(s).trim(); return s.length > 48 ? s.slice(0, 46).trimEnd() + '…' : s; };
   if (v == null || v === '') return '';
   if (typeof v === 'number') return fmtNum(v, unit);

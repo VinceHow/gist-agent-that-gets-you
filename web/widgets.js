@@ -5,6 +5,8 @@
 // Domain-free: every label comes from the invitation.
 
 const CURRENCY = new Set(['£', '$', '€', '¥']);
+const NO_UNIT = new Set(['null', 'none', 'undefined', 'n/a', '-']);
+const unitOf = (inv) => { const u = String(inv.unit ?? '').trim(); return NO_UNIT.has(u.toLowerCase()) ? '' : u; };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const snap = (v, min, step) => Math.round((v - min) / step) * step + min;
 const num = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
@@ -33,7 +35,7 @@ const svg = (tag, attrs = {}) => {
   return el;
 };
 // Plain numbers (no thousands comma) when there is no unit and the scale stays under 10,000: years, counts.
-const plainOf = (inv) => inv.plain === true || (!inv.unit && Math.abs(num(inv.max, 0)) < 10000);
+const plainOf = (inv) => inv.plain === true || (!unitOf(inv) && Math.abs(num(inv.max, 0)) < 10000);
 function fmt(v, unit, plain) {
   const n = Number(v);
   const s = plain ? String(Math.round(n * 100) / 100) : Number.isInteger(n) ? n.toLocaleString('en-GB') : n.toLocaleString('en-GB', { maximumFractionDigits: 2 });
@@ -44,7 +46,7 @@ function fmt(v, unit, plain) {
 function bigNum(el, v, unit) {
   const n = Number(v).toLocaleString('en-GB', { maximumFractionDigits: 2 });
   if (unit && CURRENCY.has(unit)) el.replaceChildren(h('small', { class: 'pre' }, unit), n);
-  else el.replaceChildren(n, unit ? h('small', {}, unit) : null);
+  else el.replaceChildren(...[n, unit ? h('small', {}, unit) : null].filter(Boolean));
 }
 const answered = (el) => el.closest('.qcard')?.classList.add('answered');
 const comp = (name, cls, attrs = {}, ...kids) => h('div', { class: `wk ${cls}`, 'data-component': `widget-${name}`, ...attrs }, ...kids);
@@ -73,15 +75,15 @@ export function dial(inv) {
   const big = h('div', { class: 'dial-num' });
   const hint = h('div', { class: 'dial-hint' }, 'drag, scroll or use arrow keys');
   const face = h('div', { class: 'dial-face', role: 'slider', tabindex: '0', 'aria-valuemin': min, 'aria-valuemax': max, 'aria-label': inv.prompt || 'Value' },
-    s, h('div', { class: 'dial-centre' }, big, h('div', { class: 'dial-ends' }, fmt(min, inv.unit), ' – ', fmt(max, inv.unit))));
+    s, h('div', { class: 'dial-centre' }, big, h('div', { class: 'dial-ends' }, fmt(min, unitOf(inv)), ' – ', fmt(max, unitOf(inv)))));
   const body = comp('dial', 'dial', { 'data-state': 'idle' }, face, hint);
   const paint = () => {
     const t = (v - min) / (max - min || 1), a = START + SWEEP * t;
     fill.setAttribute('d', t <= 0.001 ? '' : arc(C, C, R, START, a));
     const [x, y] = polar(C, C, R, a);
     knob.setAttribute('cx', x); knob.setAttribute('cy', y);
-    bigNum(big, v, inv.unit);
-    face.setAttribute('aria-valuenow', v); face.setAttribute('aria-valuetext', fmt(v, inv.unit));
+    bigNum(big, v, unitOf(inv));
+    face.setAttribute('aria-valuenow', v); face.setAttribute('aria-valuetext', fmt(v, unitOf(inv)));
   };
   const set = (nv) => {
     nv = clamp(snap(nv, min, step), min, max);
@@ -125,11 +127,11 @@ function track2(inv, { names, labels, klass, initial }) {
   const trackEl = h('div', { class: 'tk-track' }, rail, fill, fade, thumbs);
   const body = comp(klass, `track2 ${klass}`, { 'data-state': 'idle' },
     h('div', { class: 'tk-reads' }, reads), trackEl,
-    h('div', { class: 'range-ends' }, h('span', {}, fmt(min, inv.unit, plainOf(inv))), h('span', {}, fmt(max, inv.unit, plainOf(inv)))));
+    h('div', { class: 'range-ends' }, h('span', {}, fmt(min, unitOf(inv), plainOf(inv))), h('span', {}, fmt(max, unitOf(inv), plainOf(inv)))));
   const paint = () => {
     const [a, b] = vals.map(pct);
-    thumbs.forEach((t, i) => { t.style.left = `${pct(vals[i])}%`; t.setAttribute('aria-valuenow', vals[i]); t.setAttribute('aria-valuetext', fmt(vals[i], inv.unit, plainOf(inv))); });
-    reads.forEach((r, i) => { r.querySelector('b').textContent = fmt(vals[i], inv.unit, plainOf(inv)); });
+    thumbs.forEach((t, i) => { t.style.left = `${pct(vals[i])}%`; t.setAttribute('aria-valuenow', vals[i]); t.setAttribute('aria-valuetext', fmt(vals[i], unitOf(inv), plainOf(inv))); });
+    reads.forEach((r, i) => { r.querySelector('b').textContent = fmt(vals[i], unitOf(inv), plainOf(inv)); });
     if (klass === 'budget') { fill.style.left = '0%'; fill.style.width = `${a}%`; fade.style.left = `${a}%`; fade.style.width = `${Math.max(0, b - a)}%`; }
     else { fill.style.left = `${a}%`; fill.style.width = `${Math.max(0, b - a)}%`; fade.style.width = '0'; }
     body.dataset.state = body.dataset.state === 'dragging' ? 'dragging' : (vals[0] === vals[1] ? 'collapsed' : 'idle');
@@ -407,8 +409,8 @@ export function stepper(inv) {
   const plus = h('button', { type: 'button', class: 'st-btn', 'aria-label': 'More', onclick: () => set(v + step) }, '+');
   const body = comp('stepper', 'stepper', {}, minus, val, plus);
   const paint = (dir) => {
-    val.replaceChildren(h('span', { class: 'st-digit' + (dir ? ` ${dir}` : '') }, v), inv.unit ? h('small', {}, inv.unit) : null);
-    val.setAttribute('aria-valuenow', v); val.setAttribute('aria-valuetext', inv.unit ? `${v} ${inv.unit}` : String(v));
+    val.replaceChildren(...[h('span', { class: 'st-digit' + (dir ? ` ${dir}` : '') }, v), unitOf(inv) ? h('small', {}, unitOf(inv)) : null].filter(Boolean));
+    val.setAttribute('aria-valuenow', v); val.setAttribute('aria-valuetext', unitOf(inv) ? `${v} ${unitOf(inv)}` : String(v));
     minus.disabled = v <= min; plus.disabled = v >= max;
     body.dataset.state = v <= min ? 'min' : v >= max ? 'max' : 'mid';
   };
