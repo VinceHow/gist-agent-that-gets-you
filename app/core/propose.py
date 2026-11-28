@@ -245,7 +245,8 @@ def _items(findings: list) -> list[dict]:
             out.append({"i": len(out), "source": f.get("source", ""), "lens": f.get("lens", ""),
                         "site": f.get("site", ""), "stage": f.get("stage", ""),
                         "url": _pick(r, "url", "link", "href") or f.get("url", ""), "page": f.get("url", ""),
-                        "shot": shots[0] if shots else None, "subject": subject, "summary": summary,
+                        "shot": ((r.get("shots") or [None])[0] if isinstance(r.get("shots"), list) else None)
+                        or (shots[0] if shots else None), "subject": subject, "summary": summary,
                         "score": r.get("score"), "facts": facts,
                         "key": (_norm_addr(facts.get("address") or subject), round(pv) if pv else None)})
     return out
