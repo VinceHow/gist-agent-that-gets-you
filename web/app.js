@@ -2,6 +2,11 @@
 // ?mock=1 swaps the network for an in-page mock (generic demo data).
 
 const qs = new URLSearchParams(location.search);
+// Stage switches: ?research=replay plays today's recorded research run (labelled) at ?speed= (default 8);
+// ?scout=replay does the same for the scout. Everything else, including the actions, stays live.
+const RESEARCH_MODE = qs.get('research') === 'replay' ? 'replay' : 'live';
+const SCOUT_MODE = qs.get('scout') === 'replay' ? 'replay' : 'live';
+const SPEED = Number(qs.get('speed')) || 8;
 const MOCK = qs.has('mock');
 let mock = null;
 const $app = document.getElementById('app');
@@ -178,6 +183,7 @@ async function startSession(goal) {
   try {
     const body = { goal };
     if (state.pack) body.pack = state.pack.name;
+    if (SCOUT_MODE === 'replay') Object.assign(body, { mode: 'replay', speed: SPEED });
     const s = await api('POST', '/api/session', body);
     state.session = s.id;
     state.goal = goal;
@@ -451,7 +457,9 @@ function collectEdits() {
 async function sendGo() {
   const edits = collectEdits();
   try {
-    const r = await api('POST', `/api/session/${state.session}/go`, Object.keys(edits).length ? { edits } : {});
+    const goBody = Object.keys(edits).length ? { edits } : {};
+    if (RESEARCH_MODE === 'replay') Object.assign(goBody, { mode: 'replay', speed: SPEED });
+    const r = await api('POST', `/api/session/${state.session}/go`, goBody);
     startRunView(r.run, false);
   } catch (e) { toast('Could not start the agents.'); }
 }
