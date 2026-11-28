@@ -121,6 +121,7 @@ function show(screenEl, dotKey, revisit) {
   state.screen = dotKey;
   screenEl.dataset.screen = dotKey;
   setDots(dotKey);
+  syncBrief(dotKey);
   const old = $app.firstElementChild;
   const put = () => {
     screenEl.classList.remove('leave');
@@ -373,7 +374,7 @@ function buildWidget(inv) {
           e.currentTarget.classList.add('picked');
           e.currentTarget.closest('.qcard')?.classList.add('answered');
         },
-      }, tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : null, o));
+      }, tot ? h('span', { class: 'tot-glyph' }, i === 0 ? 'A' : 'B') : i < 26 ? h('span', { class: 'key-hint', 'aria-hidden': 'true' }, String.fromCharCode(65 + i)) : null, o));
       body = tot ? h('div', { class: 'tot' }, btns, h('span', { class: 'tot-or' }, 'or')) : h('div', { class: 'choices' }, btns);
       getValue = () => picked;
       break;
@@ -566,52 +567,179 @@ async function mountMap(inv, mapEl, input, pin) {
 }
 
 // ---------------------------------------------------------------- screen 3: survey
+// A short phrase for an answer, for the reply line and the brief sentence. Domain-free: it reads only the value's shape.
+function phraseOf(inv, v) {
+  const unit = inv.unit || '';
+  const clip = (s) => { s = String(s).trim(); return s.length > 48 ? s.slice(0, 46).trimEnd() + '…' : s; };
+  if (v == null || v === '') return '';
+  if (typeof v === 'number') return fmtNum(v, unit);
+  if (typeof v === 'string') return clip(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return '';
+    if (inv.widget === 'rank') return `${v[0]} first`;
+    return clip(v.slice(0, 3).join(', ') + (v.length > 3 ? '…' : ''));
+  }
+  if (typeof v === 'object') {
+    if (v.label) return clip(v.label);
+    if (v.place) return clip(typeof v.place === 'object' ? v.place.label || '' : v.place);
+    if ('min' in v && 'max' in v) return `${fmtNum(v.min, unit)} to ${fmtNum(v.max, unit)}`;
+    if ('comfort' in v) return `${fmtNum(v.comfort, unit)}${v.stretch != null && v.stretch !== v.comfort ? `, ${fmtNum(v.stretch, unit)} at a stretch` : ''}`;
+    const keen = Object.entries(v).filter(([, x]) => x === true || x === 'must' || x === 'yes').map(([k]) => k);
+    return keen.length ? clip(keen.slice(0, 3).join(', ')) : '';
+  }
+  return '';
+}
+
+const REPLIES = ['Got it', 'Noted', 'Good to know', 'Makes sense'];
+const SINGLE_PICK = new Set(['this_or_that', 'choice']);
+
+// The brief sentence along the bottom: grows a phrase per answer during the questions, then carries the
+// played-back headline through the run and the shortlist.
+const $brief = h('div', { class: 'brief-bar', hidden: true });
+document.body.append($brief);
+const briefPhrases = new Map();   // invitation id -> phrase, in question order
+let briefOrder = [];
+let briefNew = null;
+function syncBrief(key) {
+  const k = key || state.screen;
+  let label = null, kids = [];
+  if (k === 'survey') {
+    const ps = briefOrder.filter((id) => briefPhrases.get(id));
+    if (ps.length) {
+      label = 'So far';
+      ps.forEach((id, i) => {
+        if (i) kids.push(', ');
+        kids.push(h('span', { class: 'brief-phrase' + (id === briefNew ? ' new' : '') }, briefPhrases.get(id)));
+      });
+    }
+  } else if (inRun(k) && state.playback && state.playback.headline) {
+    label = 'Your brief';
+    kids = [state.playback.headline];
+  }
+  $brief.hidden = !label;
+  document.body.classList.toggle('has-brief', !!label);
+  if (label) {
+    $brief.replaceChildren(h('div', { class: 'brief-inner' }, h('span', { class: 'brief-label' }, label), h('p', { class: 'brief-text' }, kids)));
+    document.body.style.setProperty('--brief-h', `${$brief.offsetHeight}px`);   // the survey's Next row sits just above it
+  }
+}
+
 function screenSurvey(survey) {
   const qsList = survey.questions || [];
   const widgets = qsList.map((inv) => ({ inv, ...buildWidget(inv) }));
-  const cards = widgets.map(({ inv, body }, i) => h('article', { class: 'qcard', 'data-id': inv.id, style: `animation-delay:${0.06 * i}s` },
-    h('div', { class: 'qnum' }, i + 1),
-    h('div', { class: 'qmain' },
-      h('h2', {}, inv.prompt),
-      inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
-      h('div', { class: 'widget' }, body))));
-  const submitBtn = h('button', { class: 'btn lg', 'data-redo': 'Play it back', onclick: () => submit() }, 'Play it back');
+  briefPhrases.clear(); briefNew = null;
+  briefOrder = qsList.map((inv) => inv.id);
+  const total = widgets.length;
+  let at = 0;
+  let advanceT = null;
+
+  const cards = widgets.map((w, i) => {
+    const { inv, body } = w;
+    const reply = h('p', { class: 'reply', 'aria-live': 'polite' });
+    const card = h('article', { class: 'qcard', 'data-id': inv.id, hidden: i !== 0 },
+      h('div', { class: 'qmain' },
+        h('h2', {}, inv.prompt),
+        inv.why && h('p', { class: 'why' }, h('b', {}, 'Why we ask: '), inv.why),
+        h('div', { class: 'widget' }, body),
+        reply));
+    w.card = card;
+    // Any touch on the widget counts as an answer: reply, grow the brief, and move on for a single pick.
+    w.refresh = () => {
+      const phrase = phraseOf(inv, w.getValue());
+      if (!phrase) return false;
+      card.classList.add('answered');
+      reply.textContent = `${REPLIES[i % REPLIES.length]}: ${phrase}.`;
+      if (briefPhrases.get(inv.id) !== phrase) { briefPhrases.set(inv.id, phrase); briefNew = inv.id; }
+      syncBrief('survey');
+      return true;
+    };
+    const touched = (e) => setTimeout(() => {
+      if (!w.refresh()) return;
+      if (SINGLE_PICK.has(inv.widget) && e.type === 'click' && e.target.closest('button') && i === at && i < total - 1) {
+        clearTimeout(advanceT);
+        advanceT = setTimeout(() => { if (at === i) go(i + 1); }, 900);
+      }
+    }, 0);
+    ['click', 'input', 'change', 'keyup', 'pointerup'].forEach((t) => body.addEventListener(t, touched));
+    return card;
+  });
+
+  const missingPick = (w) => SINGLE_PICK.has(w.inv.widget) && (w.getValue() == null || w.getValue() === '');
+  const flagMissing = (w) => {
+    w.card.classList.add('missing');
+    setTimeout(() => w.card.classList.remove('missing'), 1600);
+    toast('Pick one to carry on.');
+  };
+  const backBtn = h('button', { class: 'link-btn', type: 'button', onclick: () => go(at - 1) }, '← Back');
+  const count = h('span', { class: 'q-count' });
+  const nextBtn = h('button', { class: 'btn lg', type: 'button', 'data-redo': 'Play it back', onclick: () => next() }, 'Next');
+  const head = h('div', { class: 'survey-head' },
+    h('h1', {}, survey.title || 'A few questions'),
+    survey.intro && h('p', { class: 'survey-intro' }, survey.intro));
+
+  const go = (i) => {
+    clearTimeout(advanceT);
+    if (i < 0 || i >= total) return;
+    // Some answers settle a moment after the tap (a place name looked up for a pin): read the one we leave again.
+    if (widgets[at].card.classList.contains('answered')) widgets[at].refresh();
+    at = i;
+    cards.forEach((c, j) => { c.hidden = j !== i; });
+    head.hidden = i !== 0;
+    backBtn.style.visibility = i === 0 ? 'hidden' : 'visible';
+    count.textContent = `${i + 1} of ${total}`;
+    nextBtn.textContent = i === total - 1 ? 'Play it back' : 'Next';
+    cards[i].classList.remove('enter'); void cards[i].offsetWidth; cards[i].classList.add('enter');
+    window.dispatchEvent(new Event('resize'));   // a map in a card that was hidden measures itself again
+    window.scrollTo({ top: 0 });
+  };
+  const next = () => {
+    if (missingPick(widgets[at])) { flagMissing(widgets[at]); return; }
+    if (at < total - 1) go(at + 1); else submit();
+  };
   const submit = async () => {
     const answers = [];
-    for (const w of widgets) {
-      const v = w.getValue();
-      const empty = v == null || v === '' && w.inv.widget !== 'text';
-      if (empty && (w.inv.widget === 'this_or_that' || w.inv.widget === 'choice')) {
-        const card = document.querySelector(`.qcard[data-id="${CSS.escape(w.inv.id)}"]`);
-        card.classList.add('missing'); card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setTimeout(() => card.classList.remove('missing'), 1600);
-        toast('One more pick, then we’re done.');
-        return;
-      }
-      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: v, ...(w.getExtra ? w.getExtra() : {}) });
+    for (const [i, w] of widgets.entries()) {
+      if (missingPick(w)) { go(i); flagMissing(w); return; }
+      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: w.getValue(), ...(w.getExtra ? w.getExtra() : {}) });
     }
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Putting it into words…';
+    nextBtn.disabled = true;
+    nextBtn.textContent = 'Putting it into words…';
     try {
       const pb = await api('POST', `/api/session/${state.session}/answers`, { answers });
       goPlayback(pb && pb.headline ? pb : null);
-    } catch (e) { toast('Hmm, that did not save. Try again.'); submitBtn.disabled = false; submitBtn.textContent = 'Play it back'; }
+    } catch (e) { toast('Hmm, that did not save. Try again.'); nextBtn.disabled = false; nextBtn.textContent = 'Play it back'; }
   };
+
   const grounded = survey.grounded_in || [];
   const el = h('section', { class: 'screen survey' },
     h('div', { class: 'survey-main' },
-      h('div', { class: 'survey-head' },
-        h('div', { class: 'eyebrow' }, `${qsList.length} quick questions`),
-        h('h1', {}, survey.title || 'A few questions'),
-        survey.intro && h('p', { class: 'survey-intro' }, survey.intro)),
+      head,
       cards,
-      h('div', { class: 'survey-foot' }, h('span', { class: 'note' }, 'Nothing is sent anywhere yet.'), submitBtn)),
+      h('div', { class: 'survey-foot' }, backBtn, count, nextBtn),
+      h('p', { class: 'note survey-note' }, 'Nothing is sent anywhere yet.')),
     grounded.length > 0 && h('aside', { class: 'found' },
       h('h3', {}, 'What we found'),
       h('p', { class: 'found-sub' }, 'Real facts from the sites, so the questions fit your situation.'),
       h('ul', { class: 'facts-live' }, grounded.map(factItem))));
+
+  // Keys: A, B, C pick an option on a single-pick question; Enter moves on. Neither fires while typing.
+  surveyKeys = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    const w = widgets[at];
+    if (SINGLE_PICK.has(w.inv.widget) && /^[a-z]$/i.test(e.key)) {
+      const b = [...w.card.querySelectorAll('.tot-card, .choice')][e.key.toLowerCase().charCodeAt(0) - 97];
+      if (b) { e.preventDefault(); b.click(); }
+    } else if (e.key === 'Enter' && t.tagName !== 'BUTTON') {
+      e.preventDefault(); next();
+    }
+  };
+  go(0);
   show(el, 'survey');
 }
+let surveyKeys = null;
+document.addEventListener('keydown', (e) => { if (state.screen === 'survey' && surveyKeys) surveyKeys(e); });
 
 // ---------------------------------------------------------------- screen 4: brief
 const PB_FIELDS = [
