@@ -271,3 +271,14 @@ async def act_shot(run: str, act_id: str):
         if got:
             body, ctype = got
     return Response(body, media_type=ctype, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/photo")
+async def photo(u: str = ""):
+    """The main photo of a page an agent found (only pages named in a run or recording). 404 → use the screenshot."""
+    from app import photos
+    hit = await photos.get(u)
+    if hit is None:
+        raise HTTPException(404, "no photo")
+    body, ctype = hit
+    return Response(body, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
