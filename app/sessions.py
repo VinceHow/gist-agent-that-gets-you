@@ -329,6 +329,9 @@ async def replay_scout(run_id: str, pack: Pack, goal: str, speed: float = REPLAY
 
 
 async def reply(run_id: str, source: str, text: str) -> None:
+    from app.core import act
+    if await act.reply(run_id, source, text):
+        return
     x = _executor()
     if x and hasattr(x, "reply"):
         await x.reply(run_id, source, text)
