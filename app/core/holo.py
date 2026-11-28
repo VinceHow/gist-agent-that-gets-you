@@ -99,6 +99,7 @@ class HoloRun:
         self.max_seconds, self.start_url, self.pack = max_seconds, start_url, pack
         self.view_url: str | None = None
         self.steps = 0
+        self.shots: list[str] = []      # latest screenshot URLs, newest last
         self._q: asyncio.Queue = asyncio.Queue()
         self._reply: asyncio.Queue = asyncio.Queue()
         self._handle = None
@@ -159,6 +160,10 @@ class HoloRun:
                         await self._q.put({"kind": "step", "text": "Agent started"})
                     if typ == "AgentEvent":
                         kind = d.get("kind")
+                        if kind == "observation_event":
+                            src = ((d.get("image") or {}).get("source")) if isinstance(d.get("image"), dict) else None
+                            if isinstance(src, str) and src.startswith("http"):
+                                self.shots = (self.shots + [src])[-3:]
                         if kind == "policy_event":
                             self.steps += 1
                             act = _action_text(d)
