@@ -186,3 +186,5 @@ The microphone needs a secure page: `localhost` or https.
 
 ### Next steps, one decision per pick (replaces "Approve all")
 No approve-all and no "choose individually": the hero reads "Which should we go ahead with?" with "<action>, one at a time." leading the line below (one pick: "<action>?"). The calendar row starts on its own ("Checking your calendar…", pill "checking", then the free-slot chips; no Approve / Skip). Each pick's card has its own Approve / Not now → form filled (screenshot blurred in privacy mode) → its own Send / Don't send. Nothing sends without that card's taps.
+
+Update (owner): "Approve all" is back. With 2+ requests the hero reads "<action> for all N?" with `button.act-all` (`approve-all`), which POSTs `/act/{id}/approve` for each request still waiting (never the calendar, never Send; the server's approve_all route is gone) and hides once none is waiting. Each card keeps its own Approve / Not now and always stops at its own Send. The calendar row has no buttons and runs by itself. `plan.ready.built_on` (titles) adds `p.plan-built-on` (`built-on`) "Built on a past journey: …" to the plan card.

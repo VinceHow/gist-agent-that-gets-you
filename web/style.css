@@ -968,3 +968,5 @@ textarea:focus-visible, input[type="text"]:focus-visible, input:not([type]):focu
 ::placeholder { color: var(--muted); opacity: 1; }
 @media (max-width: 640px) { .run-head { flex-wrap: wrap; align-items: flex-start; } .stages .tiles { grid-template-columns: minmax(0, 1fr); } }
 .top3 .rcard:not(:first-child) { box-shadow: 0 0 0 1.5px var(--ink); }
+.plan-built-on { font-size: 13px; color: var(--good); margin: -6px 0 14px; }
+.act-choose { font-size: 13px; color: var(--ink-2); }
