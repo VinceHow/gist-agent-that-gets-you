@@ -382,6 +382,27 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                 item[k] = [str(x) for x in g[k]]
         glance.append(item)
     glance = glance[:6]
+    for g in glance:                                  # every fact must be readable from what agents return
+        if g["kind"] in ("count", "yesno") and not g.get("words"):
+            g["words"] = [w for w in re.findall(r"[a-z]{3,}", g["label"].lower())][:2] or [g["key"]]
+        if g["kind"] in ("rating", "text") and g["from"] == "area" and not g.get("options"):
+            g["kind"] = "text"
+            g["options"] = []
+    for src in by["area"]:                            # research agents return their facts under the same keys
+        keys = [g for g in glance if g["from"] == "area" and g.get("lens") == src["lens"]]
+        if keys:
+            src["task"] += (" Put these in facts, using exactly these keys: "
+                            + "; ".join(f'{g["key"]} ({g["label"]})' for g in keys) + ".")
+    listing_keys = [g for g in glance if g["from"] == "listing"]
+    result_schema = copy.deepcopy(RESULT_SCHEMA)
+    if listing_keys:
+        result_schema["properties"]["findings"]["items"]["properties"]["facts"] = {
+            "type": "object", "properties": {g["key"]: {"type": "string"} for g in listing_keys}}
+        ask = "; ".join(f'{g["key"]} ({g["label"]})' for g in listing_keys)
+        for src in sources:
+            if src["stage"] in ("listing", "check"):
+                src["task"] += (f" For each result give the page link as url and put these in facts, using exactly "
+                                f"these keys: {ask}. Write \"unknown\" when the page doesn't say.")
 
     a = raw.get("act") or {}
     act, actions = {}, []
@@ -440,7 +461,7 @@ def build(raw: dict, goal: str, scout: dict | None, budget: dict) -> tuple[Pack 
                 dimensions=dims, scripted=scripted, sources=sources,
                 task_template=TASK_TEMPLATE.replace("{role}", str(raw.get("role") or "someone").strip()),
                 synthesis=str(raw.get("synthesis") or "Rank against the brief: deal-breakers first, then priorities."),
-                guardrails=guard, result_schema=copy.deepcopy(RESULT_SCHEMA), act=act,
+                guardrails=guard, result_schema=result_schema, act=act,
                 candidates={"label": str(cands.get("label") or "option"), "seed": seed[:8]},
                 glance=glance, agent=RUN_AGENT)
     return pack, []
