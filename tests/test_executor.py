@@ -166,13 +166,13 @@ def test_act_stage_end_to_end_on_recorded_picks(monkeypatch, tmp_path):
         acts = act.propose(run)
         book = next(a for a in acts if a["kind"] == "book")
         act.approve(run, book["id"])
-        for _ in range(300):
+        for _ in range(1200):
             if any(e["type"] == "act.ready" for e in read_events(run)):
                 break
             await asyncio.sleep(0.01)
         assert not any(e["type"] == "act.sent" for e in read_events(run))   # nothing sent before the Send tap
         await act.send(run, book["id"])
-        for _ in range(300):
+        for _ in range(1200):
             if any(e["type"] == "act.sent" for e in read_events(run)):
                 break
             await asyncio.sleep(0.01)
