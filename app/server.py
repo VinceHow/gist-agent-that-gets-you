@@ -58,6 +58,8 @@ def _session(sid: str) -> sessions.Session:
 class NewSession(BaseModel):
     goal: str = ""
     pack: str | None = None
+    mode: str = "live"          # live | replay (replays the newest recorded scout)
+    speed: float | None = None
 
 
 class AnswersIn(BaseModel):
@@ -72,6 +74,8 @@ class AnswerIn(BaseModel):
 
 class GoIn(BaseModel):
     edits: dict[str, list[str]] | None = None
+    mode: str = "live"          # live | replay (the newest recorded run, sped up; the act stage stays live)
+    speed: float | None = None
 
 
 class ReplyIn(BaseModel):
@@ -110,7 +114,10 @@ async def new_session(body: NewSession):
     if not body.pack and not body.goal.strip():
         raise HTTPException(422, "give a goal or a pack")
     pack = body.pack or await sessions.classify(body.goal, names)
-    s = await sessions.create(pack, body.goal.strip(), scout=bool(body.goal.strip()))
+    if body.mode not in ("live", "replay"):
+        raise HTTPException(422, "mode is live or replay")
+    s = await sessions.create(pack, body.goal.strip(), scout=bool(body.goal.strip()), replay=body.mode == "replay",
+                              speed=body.speed or sessions.REPLAY_SPEED)
     return {"id": s.id, "pack": _pack_card(s.pack), "scout_run": s.scout_run,
             # kept for the one-at-a-time flow
             "invitation": s.invitation, "progress": sessions.progress(s.pack, s.intent)}
@@ -149,10 +156,19 @@ async def go(sid: str, body: GoIn | None = None):
     s = _session(sid)
     if body and body.edits:
         s.intent = sessions.apply_edits(s.intent, body.edits)
+    mode = body.mode if body else "live"
+    if mode not in ("live", "replay"):
+        raise HTTPException(422, "mode is live or replay")
+    if mode == "replay" and sessions.newest_recording(sessions.RECORDED, s.pack) is None:
+        raise HTTPException(404, "no recorded run")
     run = events.new_run()
     s.runs.append(run)
-    sessions.background(sessions.run_plan(run, s.pack, s.intent))
-    return {"run": run}
+    if mode == "replay":
+        sessions.background(sessions.replay_plan(run, s.pack, s.intent, (body.speed if body else None)
+                                                 or sessions.REPLAY_SPEED))
+    else:
+        sessions.background(sessions.run_plan(run, s.pack, s.intent))
+    return {"run": run, "mode": mode}
 
 
 @app.get("/api/run/{run}")
