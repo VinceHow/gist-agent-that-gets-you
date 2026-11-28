@@ -138,3 +138,25 @@ def test_survey_model_grounds_and_keeps_all(monkeypatch):
     assert s["questions"][0]["dimension"] == "budget" and "380k" in s["questions"][0]["why"]
     assert s["questions"][0]["max"] == 600000
     assert len(s["questions"]) == len(load_pack("house").scripted) and s["grounded_in"][0]["url"] == "https://example.org/p"
+
+
+def test_from_scout_options():
+    pack = load_pack("house")
+    dim = next((d for d in pack.dimensions if getattr(d, "from_scout", False)), None)
+    if not dim:
+        pytest.skip("no from_scout dimension in the pack")
+
+    async def good(system, user, schema, **k):
+        return {"title": "Your move, grounded", "intro": "We looked at prices and areas first.", "questions": []}
+
+    fb = asyncio.run(engine.make_survey(pack, "help me", SCOUT))      # fakes: fallback keeps the pack's options
+    scripted = next(q for q in pack.scripted if q["dimension"] == dim.id)
+    assert next(q for q in fb["questions"] if q["dimension"] == dim.id)["options"] == scripted["options"]
+    import app.core.engine as e
+    orig = e.call_model
+    e.call_model = good
+    try:
+        s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
+    finally:
+        e.call_model = orig
+    assert next(q for q in s["questions"] if q["dimension"] == dim.id)["options"] == SCOUT["candidates"]
