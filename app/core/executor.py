@@ -8,7 +8,7 @@ import asyncio, json, os, re, time
 from urllib.parse import urlparse
 
 from app.core import holo
-from app.core.events import log_event, read_events, scrub
+from app.core.events import log_event, scrub
 from app.core.guardrails import rules_for
 from app.core.model import call_model
 
@@ -498,24 +498,7 @@ async def run_plan(run_id: str, pack, intent) -> None:
     log_event(run_id, "synthesis", synth)
     done = {"stats": {"agents": stats["agents"], "sites": len(stats["sites"]),
                       "steps": stats["holo_steps"] or stats["steps"], "seconds": round(time.monotonic() - t0)}}
-    board = await _scoreboard(pack, intent, read_events(run_id), done)
-    if board is not None:
-        done["scoreboard"] = board
     log_event(run_id, "run.done", done)
-
-
-async def _scoreboard(pack, intent, events: list[dict], done: dict):
-    """The intent builder's scoreboard (this run against the baseline), when it is there; failures leave it out."""
-    try:
-        from app.core.scoreboard import scoreboard
-    except ImportError:
-        return None
-    try:
-        evs = [e for e in events if e.get("type") != "run.done"] + [{"type": "run.done", "data": done}]
-        out = scoreboard(evs, intent, pack=pack)
-        return await out if asyncio.iscoroutine(out) else out
-    except Exception:
-        return None
 
 
 async def recompute_checkins(pack, intent, recorded: list[dict], reply: str | None = None) -> list[dict]:
@@ -573,11 +556,7 @@ async def resynthesise(pack, intent, recorded: list[dict]) -> tuple[dict, dict]:
     synth = _add_glance(pack, await _synthesise(pack, intent_words(pack, intent), results, areas, listings, intent),
                         results)
     old = next((e["data"] for e in recorded if e["type"] == "run.done"), {"stats": {}})
-    done = {"stats": old.get("stats", {})}
-    evs = [{**e, "data": synth} if e["type"] == "synthesis" else e for e in recorded]
-    board = await _scoreboard(pack, intent, evs, done)
-    if board is not None:
-        done["scoreboard"] = board
+    done = {"stats": old.get("stats", {})}   # no scoreboard: the side-by-side was dropped
     return synth, done
 
 
