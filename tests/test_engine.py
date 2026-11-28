@@ -100,3 +100,41 @@ def test_engine_is_domain_free():
     src = Path(engine.__file__).read_text().lower()
     for w in ("house", "home", "school", "garden", "commute", "bedroom", "car ", "budget", "tom", "maya"):
         assert not re.search(r"\b" + w.strip() + r"\b", src), w
+
+
+SCOUT = {"facts": [{"fact": "3-beds in the suburbs typically ask around 380,000", "source": "Price site",
+                    "url": "https://example.org/p"}],
+         "candidates": ["Alpha", "Beta", "Gamma"],
+         "ranges": {"budget": {"min": 100000, "max": 900000, "typical": 382000}, "commute_max": {"min": 20, "max": 60}}}
+
+
+@pytest.mark.parametrize("name", ["house", "car"])
+def test_survey_fallback_shape(name):
+    pack = load_pack(name)
+    s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
+    assert s["title"] and s["intro"] and s["grounded_in"] == []
+    assert [q["dimension"] for q in s["questions"]] == [q["dimension"] for q in pack.scripted]
+
+
+def test_survey_ranges_clamped_to_pack():
+    pack = load_pack("house")
+    s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
+    b = next(q for q in s["questions"] if q["dimension"] == "budget")
+    assert (b["min"], b["max"], b["default"]) == (250000, 600000, 380000)
+    c = next(q for q in s["questions"] if q["dimension"] == "commute_max")
+    assert (c["min"], c["max"]) == (20, 60)
+
+
+def test_survey_model_grounds_and_keeps_all(monkeypatch):
+    async def good(system, user, schema, **k):
+        return {"title": "Your move, grounded", "intro": "We looked at prices and areas first.",
+                "questions": [{"dimension": "budget", "widget": "slider", "prompt": "Where does it really top out?",
+                               "why": "Typical 3-beds ask about 380k, per the price site.", "fact": 0},
+                              {"dimension": "nope", "widget": "slider", "prompt": "xxxxxxxxxx", "why": "yyyyyyyyy",
+                               "fact": 5}]}
+    monkeypatch.setattr(engine, "call_model", good)
+    pack = load_pack("house")
+    s = asyncio.run(engine.make_survey(pack, "help me", SCOUT))
+    assert s["questions"][0]["dimension"] == "budget" and "380k" in s["questions"][0]["why"]
+    assert s["questions"][0]["max"] == 600000
+    assert len(s["questions"]) == 7 and s["grounded_in"][0]["url"] == "https://example.org/p"
