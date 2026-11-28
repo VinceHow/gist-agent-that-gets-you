@@ -100,6 +100,7 @@ def journey(client, goal, pack=None, bodies=None):
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(events, "RUNS", tmp_path / "runs")
     from app.server import app
+    app.state.tmp = str(tmp_path)
     with TestClient(app) as c:
         yield c
 

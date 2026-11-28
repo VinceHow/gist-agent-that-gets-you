@@ -44,17 +44,20 @@ def _mock_upstream(monkeypatch, status=200):
 
 
 def test_shot_sends_key_upstream_but_never_back(client, monkeypatch):  # noqa: F811
-    from app import server
-    server.SHOT_CACHE.clear()
+    from app import shots
+    shots.CACHE.clear()
+    monkeypatch.setattr(shots, "DISK", Path(client.app.state.tmp) / "shots")
     monkeypatch.setenv("HAI_API_KEY", SENTINEL)
     seen = _mock_upstream(monkeypatch, status=500)
     r = client.get("/api/shot", params={"u": "https://agp.eu.hcompany.ai/api/v1/trajectories/t/x.png"})
-    assert r.status_code == 502 and SENTINEL not in r.text and seen == [f"Bearer {SENTINEL}"]
+    assert r.status_code == 200 and r.headers["x-gist-shot"] == "placeholder" and r.content == shots.PLACEHOLDER
+    assert SENTINEL.encode() not in r.content and seen == [f"Bearer {SENTINEL}"]
 
 
 def test_shot_allowlist_and_cache(client, monkeypatch):  # noqa: F811
-    from app import server
-    server.SHOT_CACHE.clear()
+    from app import shots
+    shots.CACHE.clear()
+    monkeypatch.setattr(shots, "DISK", Path(client.app.state.tmp) / "shots")
     seen = _mock_upstream(monkeypatch)
     for bad in ["https://example.com/x.png", "http://agp.hcompany.ai/x.png", "https://agp.hcompany.ai.evil.com/x",
                 "https://user@agp.hcompany.ai/x", "https://agp.hcompany.ai:8443/x", "https://agp.hcompany.ai/../x",
@@ -64,3 +67,30 @@ def test_shot_allowlist_and_cache(client, monkeypatch):  # noqa: F811
     a, b = client.get("/api/shot", params={"u": u}), client.get("/api/shot", params={"u": u})
     assert a.status_code == b.status_code == 200 and a.headers["content-type"] == "image/png"
     assert "max-age" in a.headers["cache-control"] and len(seen) == 1  # second came from the cache
+
+
+def test_shots_recorded_to_disk_and_served_offline(client, monkeypatch):  # noqa: F811
+    import httpx
+    from app import shots
+    shots.CACHE.clear()
+    disk = Path(client.app.state.tmp) / "shots"
+    monkeypatch.setattr(shots, "DISK", disk)
+    monkeypatch.setenv("GIST_RECORD_SHOTS", "1")
+    _mock_upstream(monkeypatch)
+    u = "https://agp.eu.hcompany.ai/api/v1/trajectories/t/rec.png"
+    live = client.get("/api/shot", params={"u": u})
+    assert live.headers["x-gist-shot"] == "real" and shots.disk_path(u).is_file()
+    # a run that names a screenshot the UI never asked for also gets it saved
+    u2 = "https://agp.hcompany.ai/api/v1/trajectories/t/other.png"
+    import asyncio
+    assert asyncio.run(shots.save_all([{"data": {"text": f"see {u2}"}}, {"data": {"shot": u}}])) == 2
+    # now the network is gone: both still come back real, from disk
+    shots.CACHE.clear()
+    real = httpx.AsyncClient
+    offline_client = lambda **kw: real(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("offline"))), **kw)
+    monkeypatch.setattr(httpx, "AsyncClient", offline_client)
+    for x in (u, u2):
+        r = client.get("/api/shot", params={"u": x})
+        assert r.headers["x-gist-shot"] == "real" and r.content.startswith(b"\x89PNG")
+    r = client.get("/api/shot", params={"u": "https://agp.hcompany.ai/never-seen.png"})
+    assert r.status_code == 200 and r.headers["x-gist-shot"] == "placeholder"
