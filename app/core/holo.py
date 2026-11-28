@@ -182,8 +182,9 @@ class HoloRun:
                             await self._q.put({"kind": "answer", "data": parse_answer(d.get("answer"))})
                             return
                         elif kind == "error_event":
-                            msg = d.get("message") or d.get("error") or d.get("content") or "agent error"
-                            await self._q.put({"kind": "step", "text": _short(f"Hit a snag: {msg}")})
+                            msg = str(d.get("message") or d.get("error") or d.get("content") or "")
+                            if len(msg) > 12:   # bare "Error" is the agent retrying a step; not worth a line
+                                await self._q.put({"kind": "step", "text": _short(f"Retrying: {msg}")})
                     elif typ in ("AgentErrorEvent",):
                         await self._q.put({"kind": "error", "error": _short(str(d.get("error") or d), 200)})
                         return
