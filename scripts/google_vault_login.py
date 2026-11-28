@@ -28,21 +28,28 @@ from hai_agents import Client, VaultCreateRequestProviderConfig_Internal  # noqa
 
 client = Client()
 email = input("Google email: ").strip()
-password = getpass.getpass("Google password (hidden): ")
-if not email or not password:
-    sys.exit("Need both.")
+password = getpass.getpass("Google password (hidden; press Enter if you sign in with your phone or a passkey): ")
+if not email:
+    sys.exit("Need your Google email.")
 
-vault = client.vaults.create_vault(name=f"gist-google-{int(time.time())}",
-                                   provider_config=VaultCreateRequestProviderConfig_Internal())
-client.vaults.create_vault_item(vault.id, name="Google", values={"email": email, "username": email, "password": password},
-                                urls=["https://accounts.google.com", "https://calendar.google.com"])
+vault = None
+if password:
+    vault = client.vaults.create_vault(name=f"gist-google-{int(time.time())}",
+                                       provider_config=VaultCreateRequestProviderConfig_Internal())
+    client.vaults.create_vault_item(vault.id, name="Google",
+                                    values={"email": email, "username": email, "password": password},
+                                    urls=["https://accounts.google.com", "https://calendar.google.com"])
+    print(f"Vault ready: {vault.id}")
 del password
-print(f"Vault ready: {vault.id}")
 
 W = "agent.environments[kind=web]"
 task = (
-    "Sign in to Google so the calendar opens. Use only the saved credentials (fill_secret_at); never type a "
-    "password or code yourself, and never change any account setting. If Google shows a phone prompt "
+    f"Sign in to Google as {email} so the calendar opens. "
+    + ("Use only the saved credentials (fill_secret_at) for the password. " if vault else
+       "There is no password: after entering the email, if Google offers a passkey or security key, choose "
+       "'Try another way' and pick 'Tap Yes on your phone or tablet' (or 'Get a verification code' if that is "
+       "the only option). ")
+    + "Never type a password yourself, and never change any account setting. If Google shows a phone prompt "
     "('Check your phone' / 'Is it you?'), wait: check the page every 10 seconds for up to 4 minutes while the "
     "user taps Yes. If Google asks for a typed verification code, call ask_user with the question "
     "'Google wants a code: what is it?' and type exactly the code you are given. If Google offers "
@@ -65,12 +72,13 @@ handle = client.start_session(
     tools=[tool(ask_user)],
     overrides={
         f"{W}.start_url": "https://calendar.google.com/calendar/r/week",
-        f"{W}.vault_id": vault.id,
         f"{W}.use_default_browser_profile": True,
+        **({f"{W}.vault_id": vault.id} if vault else {}),
     },
 )
 print("Watch it here:", getattr(handle, "agent_view_url", None) or f"https://platform.hcompany.ai/agents/sessions/{handle.id}")
 print("Keep your phone handy for Google's 'Is it you?' prompt.")
 result = handle.wait_for_completion()
 print("Agent says:", getattr(result, "answer", None) or getattr(result, "latest_answer", None))
-print(f"\nPut this in .env.local:  GIST_CALENDAR_VAULT={vault.id}")
+if vault:
+    print(f"\nPut this in .env.local:  GIST_CALENDAR_VAULT={vault.id}")
