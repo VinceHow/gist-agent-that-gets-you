@@ -201,3 +201,27 @@ def test_request_send_event_carries_button_and_fields():
         return ev, await t
     ev, ans = asyncio.run(go())
     assert ev["send"] and ev["button"] == "Send email" and ev["fields"] == {"name": "x"} and ans == "Approved"
+
+
+@pytest.mark.parametrize("raw", ["ReadError:", "TimeoutError: ", "ConnectError: [Errno 111]", "Traceback (most recent call",
+                                 "HTTP 502 Bad Gateway", "", "httpx.RemoteProtocolError: peer closed"])
+def test_technical_agent_errors_read_as_one_plain_line(raw, tmp_path, monkeypatch):
+    from app.core import events as ev
+    monkeypatch.setattr(ev, "RUNS", tmp_path)
+    executor._meta["owners"] = {"name": "Parkers"}
+    run = new_run()
+    executor._agent_error(run, "owners", raw)
+    err = read_events(run)[-1]["data"]["error"]
+    assert err == "Couldn't finish reading Parkers; carrying on with the other sites."
+    for bad in ("Error", "Traceback", "502", "httpx", "Errno"):
+        assert bad not in err
+
+
+def test_known_stops_keep_their_meaning(tmp_path, monkeypatch):
+    from app.core import events as ev
+    monkeypatch.setattr(ev, "RUNS", tmp_path)
+    run = new_run()
+    executor._agent_error(run, "x", "stopped before an irreversible step: Send enquiry")
+    executor._agent_error(run, "x", "ran out of time after 200s")
+    errs = [e["data"]["error"] for e in read_events(run)]
+    assert "can't be undone" in errs[0] and "Ran out of time" in errs[1]
