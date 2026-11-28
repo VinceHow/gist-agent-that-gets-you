@@ -250,6 +250,7 @@ function factItem(f) {
 // ---------------------------------------------------------------- widgets
 function buildWidget(inv) {
   let getValue = () => null;
+  let getExtra = null;
   let body;
   switch (inv.widget) {
     case 'this_or_that':
@@ -335,11 +336,16 @@ function buildWidget(inv) {
       break;
     }
     case 'map_pin': {
-      const input = h('input', { type: 'text', value: inv.default || '', placeholder: 'Type a place' });
-      body = h('label', { class: 'place' },
+      const input = h('input', { type: 'text', value: inv.default || '', placeholder: 'Type a place, then Enter' });
+      const label = h('label', { class: 'place' },
         h('span', { html: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-7.1 7-12.5A7 7 0 0 0 5 9.5C5 14.9 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.5"/></svg>' }),
         input);
+      const mapEl = h('div', { class: 'map', 'data-slot': 'map', hidden: true });
+      body = h('div', { class: 'map-wrap' }, mapEl, label);
+      const pin = { lat: null, lng: null };
+      mountMap(inv, mapEl, input, pin);
       getValue = () => input.value.trim();
+      getExtra = () => (pin.lat != null ? { lat: pin.lat, lng: pin.lng } : {});
       break;
     }
     default: {
@@ -349,7 +355,106 @@ function buildWidget(inv) {
       getValue = () => ta.value.trim();
     }
   }
-  return { body, getValue };
+  return { body, getValue, getExtra };
+}
+
+// ---------------------------------------------------------------- map widget (Leaflet + OpenStreetMap, Nominatim)
+const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+let leafletP = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletP) return leafletP;
+  leafletP = new Promise((resolve, reject) => {
+    document.head.append(h('link', { rel: 'stylesheet', href: LEAFLET + 'leaflet.min.css' }));
+    const sc = h('script', { src: LEAFLET + 'leaflet.min.js' });
+    sc.onload = () => (window.L ? resolve(window.L) : reject(new Error('no leaflet')));
+    sc.onerror = () => reject(new Error('leaflet failed to load'));
+    setTimeout(() => reject(new Error('leaflet timed out')), 8000);
+    document.head.append(sc);
+  });
+  leafletP.catch(() => { leafletP = null; });
+  return leafletP;
+}
+
+// Nominatim allows one request a second: every call goes through this queue.
+let nomLast = 0, nomChain = Promise.resolve();
+function nominatim(path, params) {
+  const run = async () => {
+    const wait = nomLast + 1100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    nomLast = Date.now();
+    const q = new URLSearchParams({ format: 'json', ...params });
+    const r = await fetch(`https://nominatim.openstreetmap.org/${path}?${q}`, { headers: { 'Accept-Language': 'en' } });
+    if (!r.ok) throw new Error('geocoder ' + r.status);
+    return r.json();
+  };
+  const p = nomChain.then(run, run);
+  nomChain = p.catch(() => {});
+  return p;
+}
+
+function placeLabel(d) {
+  const a = (d && d.address) || {};
+  const first = d.name || a.road || a.railway || a.neighbourhood || a.suburb || a.hamlet || '';
+  const town = a.city || a.town || a.village || a.municipality || a.county || '';
+  const parts = [first, a.suburb && a.suburb !== first ? a.suburb : '', town].filter(Boolean);
+  return [...new Set(parts)].slice(0, 3).join(', ') || d.display_name || '';
+}
+
+async function geocode(text, inv) {
+  if (MOCK) return mock.geocode(text, inv);
+  const r = await nominatim('search', { limit: 1, q: text });
+  return r && r[0] ? { lat: Number(r[0].lat), lng: Number(r[0].lon) } : null;
+}
+
+async function reverseGeocode(lat, lng) {
+  if (MOCK) return mock.reverse(lat, lng);
+  return placeLabel(await nominatim('reverse', { lat, lon: lng, zoom: 16, addressdetails: 1 }));
+}
+
+const UK_VIEW = { lat: 54.2, lng: -2.6, zoom: 5 };
+
+async function mountMap(inv, mapEl, input, pin) {
+  let L;
+  try { L = await loadLeaflet(); } catch (e) { return; }      // offline: keep the plain text box
+  mapEl.hidden = false;
+  mapEl.closest('.map-wrap')?.classList.add('has-map');
+  const map = L.map(mapEl, { scrollWheelZoom: false }).setView([UK_VIEW.lat, UK_VIEW.lng], UK_VIEW.zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  let marker = null, revTimer = null;
+  const place = (lat, lng, zoom) => {
+    pin.lat = Math.round(lat * 1e6) / 1e6; pin.lng = Math.round(lng * 1e6) / 1e6;
+    if (!marker) {
+      marker = L.marker([lat, lng], { draggable: true, autoPan: true }).addTo(map);
+      marker.on('dragend', () => { const p = marker.getLatLng(); place(p.lat, p.lng); lookup(); });
+    } else marker.setLatLng([lat, lng]);
+    if (zoom) map.setView([lat, lng], zoom);
+  };
+  const lookup = () => {      // debounced: the label follows the pin at most once a second
+    clearTimeout(revTimer);
+    revTimer = setTimeout(async () => {
+      const at = [pin.lat, pin.lng];
+      try { const lbl = await reverseGeocode(at[0], at[1]); if (lbl && pin.lat === at[0] && pin.lng === at[1]) input.value = lbl; } catch (e) { /* keep the text */ }
+    }, 1000);
+  };
+  map.on('click', (e) => { place(e.latlng.lat, e.latlng.lng); lookup(); });
+  const find = async (text, zoom) => {
+    if (!text) return false;
+    try { const g = await geocode(text, inv); if (g) { place(g.lat, g.lng, zoom); return true; } } catch (e) { /* fall through */ }
+    return false;
+  };
+  input.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!(await find(input.value.trim(), 14))) toast('Couldn’t find that place. Try dropping a pin.');
+  });
+  setTimeout(() => map.invalidateSize(), 300);
+  if (!(await find(inv.default, 13))) {
+    const c = Array.isArray(inv.center) ? { lat: inv.center[0], lng: inv.center[1] } : inv;
+    if (c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))) place(Number(c.lat), Number(c.lng), 12);
+  }
 }
 
 // ---------------------------------------------------------------- screen 3: survey
@@ -375,7 +480,7 @@ function screenSurvey(survey) {
         toast('One more pick, then we’re done.');
         return;
       }
-      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: v });
+      answers.push({ invitation_id: w.inv.id, dimension: w.inv.dimension, value: v, ...(w.getExtra ? w.getExtra() : {}) });
     }
     submitBtn.disabled = true;
     submitBtn.textContent = 'Putting it into words…';

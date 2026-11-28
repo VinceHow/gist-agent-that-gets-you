@@ -7,7 +7,7 @@ export function createMock(qs) {
     { name: 'trip', title: 'Plan a trip', goal: 'A week away that suits everyone.', persona: { name: 'Alex', situation: 'Two kids, one week in August.', opening: 'We want a holiday that is actually restful.' } },
   ];
   const invs = [
-    { id: 'q1', widget: 'map_pin', dimension: 'base', prompt: 'Where do you usually set off from?', why: 'Distances to dealers are measured from here.', default: 'Leeds city centre' },
+    { id: 'q1', widget: 'map_pin', dimension: 'base', prompt: 'Where do you usually set off from?', why: 'Distances to dealers are measured from here.', default: 'Leeds city centre', lat: 53.7955, lng: -1.5479 },
     { id: 'q2', widget: 'slider', dimension: 'budget', prompt: 'Where does the budget really top out?', why: 'We search a little under it and flag anything worth the stretch.', min: 8000, max: 35000, step: 500, unit: '£', default: 18000 },
     { id: 'q3', widget: 'this_or_that', dimension: 'body', prompt: 'If you can only have one, which wins?', why: 'This decides which listings we keep when the budget gets tight.', options: ['A huge boot', 'Seven seats'] },
     { id: 'q4', widget: 'slider', dimension: 'drive', prompt: 'How long is the longest regular drive?', why: 'Comfort and economy matter more on long runs.', min: 10, max: 240, step: 10, unit: 'min', default: 90 },
@@ -216,6 +216,9 @@ export function createMock(qs) {
       return () => { live = false; };
     },
     async reply(runId, source, text) { const w = waiters[runId + source]; if (w) w(text || true); return { ok: true }; },
+    // No network geocoding in mock mode: the default text maps to the invitation's own lat/lng.
+    async geocode(text, inv) { await sleep(fast ? 10 : 200); return inv && inv.lat != null ? { lat: inv.lat + (text === inv.default ? 0 : 0.01), lng: inv.lng } : { lat: 53.8, lng: -1.55 }; },
+    async reverse(lat, lng) { await sleep(fast ? 10 : 200); return `Pinned spot near ${lat.toFixed(3)}, ${lng.toFixed(3)}`; },
     async act(runId, id, verb) { await sleep(fast ? 10 : 150); const w = acts[runId + id]; delete acts[runId + id]; if (w) w(verb); return { status: verb }; },
   };
 }
